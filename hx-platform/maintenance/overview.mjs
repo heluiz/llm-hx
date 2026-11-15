@@ -2,8 +2,9 @@ import {loadConfig} from '../evaluation/config.mjs';
 import {tradingPause} from '../evaluation/policy.mjs';
 
 const states=new Set(['queued','loading','running','stopping','completed','checkpoint','cancelled','interrupted','blocked','skipped','error','timeout','output-limit']);
-export async function activityView({history,developer,terminal,network}){
+export async function activityView({history,developer,terminal,network,web}){
   const sources=[['chat','conversations',()=>history.list()],['developer','jobs',()=>developer.jobs()],['terminal','jobs',()=>terminal.jobs()],['network','reports',()=>network.list()]];
+  if(web)sources.push(['web','reports',()=>web.list()]);
   const results=await Promise.allSettled(sources.map(([, ,read])=>Promise.resolve().then(read))),events=[],unavailable=[];
   for(const [index,result] of results.entries()){
     const [kind,key]=sources[index];

@@ -22,7 +22,7 @@ $assets=@(foreach($hostNode in $hosts){
     if($ports.Count -gt 16){throw 'Excessive ports'}
     @{address=$addresses[0].GetAttribute('addr');state=$hostNode.status.state;ports=@(foreach($port in $ports){
         if($port.protocol -ne 'tcp'){throw 'Unexpected protocol'}
-        @{port=[int]$port.portid;state=$port.state.state;service=$port.service.name;method=$port.service.method}
+        @{port=[int]$port.portid;state=$port.state.state;service=$port.service.name;method=$port.service.method;product=([string]$port.service.product).Substring(0,[math]::Min(256,([string]$port.service.product).Length));version=([string]$port.service.version).Substring(0,[math]::Min(128,([string]$port.service.version).Length));cpe=@($port.SelectNodes('service/cpe') | Select-Object -First 8 | ForEach-Object {$_.InnerText.Substring(0,[math]::Min(256,$_.InnerText.Length))})}
     })}
 })
 @{engine='nmap-tcp-connect';version=$document.DocumentElement.GetAttribute('version');assets=$assets;finished=$document.nmaprun.runstats.finished.exit} | ConvertTo-Json -Depth 8 -Compress

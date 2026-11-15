@@ -10,7 +10,8 @@ export const catalog=[
   {id:'static-audit',name:'Triagem Python / MCP hx_audit_project',scope:'AST limitado, sem executar codigo; indicios exigem revisao.'},
   {id:'terminal',name:'Terminal offline',scope:'Comando autorizado em projeto somente leitura, sem rede.'},
   {id:'windows-documents',name:'Documentos Windows',scope:'Exportar documentos e abrir somente pasta/plano exportado.'},
-  {id:'network-inventory',name:'Inventario Nmap',scope:'Conexoes TCP em ate oito IPv4 privados exatos e dezesseis portas.'}
+  {id:'network-inventory',name:'Inventario Nmap / CVEs',scope:'TCP privado exato; sondagens leves exigem aprovacao adicional; CVEs candidatas pelo CPE detectado.'},
+  {id:'web-audit',name:'Auditoria web/API e laboratorio HTTP',scope:'Ate duas URLs privadas exatas, seis GETs sem credenciais; SQLi somente em laboratorio sintetico offline.'}
 ];
 const project=name=>typeof name==='string'&&/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name);
 export class ToolPolicies {

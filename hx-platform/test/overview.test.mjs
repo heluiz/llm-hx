@@ -6,7 +6,7 @@ import {panelPreferences,readPreferences} from '../public/preferences.js';
 import {createServer} from '../server.mjs';
 
 const id=n=>n.toString(16).padStart(32,'0'),at='2026-11-15T13:00:00.000Z';
-const sources=()=>({history:{list:async()=>({conversations:[]})},developer:{jobs:async()=>({jobs:[]}),close:async()=>{}},terminal:{jobs:async()=>({jobs:[]}),close:async()=>{}},network:{list:async()=>({reports:[]}),close:async()=>{}}});
+const sources=()=>({history:{list:async()=>({conversations:[]})},developer:{jobs:async()=>({jobs:[]}),close:async()=>{}},terminal:{jobs:async()=>({jobs:[]}),close:async()=>{}},web:{list:async()=>({reports:[]}),close:async()=>{}},network:{list:async()=>({reports:[]}),close:async()=>{}}});
 test('notificacoes publicam somente metadados limitados, ordenados e com falha parcial explicita',async()=>{
   const input=sources();input.history.list=async()=>({conversations:[null,{id:id(1),status:'completed',createdAt:at,title:'secret-prompt',messages:['secret-message']},{id:'bad',status:'completed',createdAt:at},{id:id(2),status:'invented',createdAt:at},{id:id(3),status:'error',createdAt:'invalid'}]});
   input.developer.jobs=async()=>({jobs:Array.from({length:45},(_,index)=>({id:id(index+10),project:'fixture',status:'checkpoint',createdAt:at,finishedAt:'2026-11-15T14:00:00.000Z',log:'secret-log'}))});

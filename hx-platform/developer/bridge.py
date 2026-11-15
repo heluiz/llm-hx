@@ -69,6 +69,13 @@ def overview(path):
 
 def main(request):
     action = request.get('action')
+    if action == 'security-lab':
+        source = request.get('labSource')
+        if not isinstance(source, str) or len(source) > 15000:
+            raise ValueError('Laboratorio invalido')
+        namespace = {'__name__': 'hx_security_lab'}
+        exec(compile(source, '<hx-security-lab>', 'exec'), namespace)
+        return namespace['run_lab'](request)
     if action == 'code-check':
         source = request.get('checkerSource')
         if not isinstance(source, str) or len(source) > 10000:

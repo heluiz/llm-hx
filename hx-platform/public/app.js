@@ -4,6 +4,7 @@ import './windows.js';
 import './browser.js';
 import './terminal.js';
 import './network.js';
+import './web-audit.js';
 import './backup.js';
 import './vm.js';
 import {renderQuality} from './quality.js';

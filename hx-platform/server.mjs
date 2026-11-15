@@ -20,6 +20,8 @@ import {reportPdf} from './security/pdf.mjs';
 import {BackupService} from './maintenance/backup.mjs';
 import {VmService} from './cyberlab/vm.mjs';
 import {ToolPolicies,catalog} from './tools/catalog.mjs';
+import {WebAuditService} from './security/web.mjs';
+import {CveService} from './security/cve.mjs';
 import {activityView,settingsView} from './maintenance/overview.mjs';
 
 const assets = new Map([
@@ -30,6 +32,7 @@ const assets = new Map([
   ['/windows.js', ['windows.js', 'text/javascript; charset=utf-8']],
   ['/browser.js', ['browser.js', 'text/javascript; charset=utf-8']],
   ['/terminal.js', ['terminal.js', 'text/javascript; charset=utf-8']],
+  ['/web-audit.js', ['web-audit.js', 'text/javascript; charset=utf-8']],
   ['/network.js', ['network.js', 'text/javascript; charset=utf-8']],
   ['/backup.js', ['backup.js', 'text/javascript; charset=utf-8']],
   ['/vm.js', ['vm.js', 'text/javascript; charset=utf-8']],
@@ -40,7 +43,7 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),security=new SecurityService({projects}),policies=new ToolPolicies({projects}),tools=new ToolGrants({browser,projects,security,authorize:(id,project)=>policies.require(id,project)}),developer=new DeveloperService({projects,tools}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),terminal=new TerminalService({projects}),network=new NetworkService({projects}),backup=new BackupService(),vm=new VmService(),settings=settingsView,windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),security=new SecurityService({projects}),policies=new ToolPolicies({projects}),tools=new ToolGrants({browser,projects,security,authorize:(id,project)=>policies.require(id,project)}),developer=new DeveloperService({projects,tools}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),terminal=new TerminalService({projects}),network=new NetworkService({projects}),web=new WebAuditService({projects}),cve=new CveService({network}),backup=new BackupService(),vm=new VmService(),settings=settingsView,windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   let maintenance=false,mutations=0;
   const server=http.createServer(async (req, res) => {
@@ -63,14 +66,16 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     const labWrite=req.method==='POST'&&['/api/security/audit','/api/cyberlab/answer','/api/cyberlab/lab'].includes(req.url);
     const windowsWrite=req.method==='POST'&&req.url==='/api/windows/run';
     const browserWrite=req.method==='POST'&&req.url==='/api/browser/read';
+    const webWrite=req.method==='POST'&&['/api/web/scan','/api/web/lab'].includes(req.url);
+    const cveWrite=req.method==='POST'&&req.url==='/api/network/cves';
     const networkWrite=req.method==='POST'&&req.url==='/api/network/scan';
     const backupWrite=req.method==='POST'&&['/api/backup/create','/api/backup/check'].includes(req.url);
     const vmWrite=req.method==='POST'&&['/api/lab-vm/open','/api/lab-vm/access'].includes(req.url);
     const policyWrite=req.method==='POST'&&req.url==='/api/tools/policy';
     const terminalWrite=req.method==='POST'&&(req.url==='/api/terminal/jobs'||/^\/api\/terminal\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const agentRequest=req.method==='POST'&&req.url==='/api/agent-tools';
-    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!networkWrite&&!backupWrite&&!vmWrite&&!policyWrite&&!terminalWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
-    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite||networkWrite||backupWrite||vmWrite||policyWrite||terminalWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
+    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!networkWrite&&!webWrite&&!cveWrite&&!backupWrite&&!vmWrite&&!policyWrite&&!terminalWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
+    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite||networkWrite||webWrite||cveWrite||backupWrite||vmWrite||policyWrite||terminalWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
     try {
       if(req.method==='GET'&&req.url==='/api/terminal/heartbeat'){
         const bearer=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');res.writeHead(terminal.heartbeat(bearer?.[1])?200:403).end();return;
@@ -89,7 +94,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Reabra o painel pelo atalho Windows para autorizar o acesso privado.'}));return;}
       }
       if(req.method==='GET'&&(req.url==='/api/activity'||req.url==='/api/settings')){
-        try{const result=req.url==='/api/activity'?await activityView({history,developer,terminal,network}):await settings();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));}
+        try{const result=req.url==='/api/activity'?await activityView({history,developer,terminal,network,web}):await settings();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));}
         catch{res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Resumo indisponivel. Os registros foram preservados.'}));}return;
       }
       if(req.url.startsWith('/api/tools/')){
@@ -101,7 +106,8 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             if(result.disabled.includes('developer'))await Promise.all((developer.queue||[]).filter(job=>job.record.project===result.project).map(job=>developer.cancel(job.id)));
             if(result.disabled.includes('terminal')&&terminal.active?.record.project===result.project)await terminal.cancel(terminal.active.id);
             if(result.disabled.includes('research')&&browser.active?.project===result.project)await browser.close();
-            if(result.disabled.includes('network-inventory')&&network.active?.project===result.project)await network.close();
+            if(result.disabled.includes('web-audit')&&web.active?.project===result.project)await web.close();
+            if(result.disabled.includes('network-inventory'))await Promise.all([network.active?.project===result.project?network.close():null,cve.active?.project===result.project?cve.close():null]);
           }else if(req.url==='/api/tools/catalog')result={tools:catalog,notice:'Habilitar nao concede execucao. Cada acao ainda exige seu escopo e autorizacao. Shell Linux e acoes externas nao sao controlados por esta politica.'};
           else if(/^\/api\/tools\/policy\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await policies.get(req.url.split('/').at(-1));
           else{res.writeHead(404).end('Nao encontrado');return;}
@@ -122,26 +128,44 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           if(backupWrite){
             if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
             const input=await readJson(req);
-            if(mutations>1||chat.pending||developer.queue?.length||developer.active||browser.active||terminal.active||network.active)throw Error('Operacoes ativas');
+            if(mutations>1||chat.pending||developer.queue?.length||developer.active||browser.active||terminal.active||network.active||web.active||cve.active)throw Error('Operacoes ativas');
             maintenance=true;try{result=req.url.endsWith('/create')?await backup.create(input):await backup.check(input);}finally{maintenance=false;}
           }else if(req.url==='/api/backup/list')result=await backup.list();
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
         }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Backup nao concluido. Feche execucoes ativas e confira autorizacao, limites e integridade.'}));}return;
       }
+      if(req.url.startsWith('/api/web/')){
+        try{
+          let result;
+          if(webWrite){
+            if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+            const input=await readJson(req),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
+            const {pending}=await policies.admit('web-audit',input.project,()=>({pending:req.url.endsWith('/lab')?web.lab(input,{signal:controller.signal}):web.scan(input,{signal:controller.signal})}));result=await pending;
+          }else if(req.url==='/api/web/reports')result=await web.list();
+          else if(/^\/api\/web\/reports\/[a-f0-9]{32}(?:\/(?:html|pdf))?$/.test(req.url)){
+            result=await web.load(req.url.split('/')[4]);
+            if(req.url.endsWith('/html')||req.url.endsWith('/pdf')){const pdf=req.url.endsWith('/pdf'),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const body=pdf?await reportPdf(reportHtml(result),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])}):reportHtml(result);res.writeHead(200,{'Content-Type':pdf?'application/pdf':'text/html; charset=utf-8'}).end(body);return;}
+          }else{res.writeHead(404).end('Nao encontrado');return;}
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
+        }catch{if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Auditoria nao concluida. Confira URLs privadas exatas, autorizacao, politica, TLS e limites.'}));}return;
+      }
       if(req.url.startsWith('/api/network/')){
         try{
           let result;
-          if(networkWrite){
+          if(cveWrite){
             if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
-            const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const input=await readJson(req);await policies.require('network-inventory',input.project);result=await network.scan(input,{signal:controller.signal});
+            const input=await readJson(req),report=await network.load(input.id),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const {pending}=await policies.admit('network-inventory',report.project,()=>({pending:cve.lookup({...input,project:report.project},{signal:controller.signal})}));result=await pending;
+          }else if(networkWrite){
+            if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+            const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const input=await readJson(req);const {pending}=await policies.admit('network-inventory',input.project,()=>({pending:network.scan(input,{signal:controller.signal})}));result=await pending;
           }else if(req.url==='/api/network/reports')result=await network.list();
           else if(/^\/api\/network\/reports\/[a-f0-9]{32}(?:\/(?:html|pdf))?$/.test(req.url)){
             result=await network.load(req.url.split('/')[4]);
             if(req.url.endsWith('/html')||req.url.endsWith('/pdf')){const pdf=req.url.endsWith('/pdf'),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const body=pdf?await reportPdf(reportHtml(result),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])}):reportHtml(result);res.writeHead(200,{'Content-Type':pdf?'application/pdf':'text/html; charset=utf-8'}).end(body);return;}
           }else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Inventario indisponivel. Confira autorizacao, IPs privados exatos, portas e Nmap.'}));}return;
+        }catch{if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:cveWrite?'Consulta CVE indisponivel. Aguarde sete segundos, confira CPE, autorizacao e internet/NVD. Evidencias anteriores preservadas.':'Inventario indisponivel. Confira autorizacao, IPs privados exatos, portas e Nmap.'}));}return;
       }
       if(req.url.startsWith('/api/terminal/')){
         try{
@@ -248,7 +272,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.11.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.12.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -258,7 +282,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
   });
   tools.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/agent-tools`:null;
   terminal.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/terminal/heartbeat`:null;
-  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close(),terminal.close(),network.close()]);};
+  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close(),terminal.close(),network.close(),web.close(),cve.close()]);};
   server.on('close',()=>{server.closeChat().catch(()=>{});});
   return server;
 }
@@ -287,12 +311,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const projects=new ProjectService(),browser=new BrowserService({root,projects}),security=new SecurityService({root,projects}),policies=new ToolPolicies({root,projects}),tools=new ToolGrants({browser,projects,security,authorize:(id,project)=>policies.require(id,project)});
   const developer=new DeveloperService({root,projects,tools});
   const terminal=new TerminalService({root,projects});
-  const network=new NetworkService({root,projects});
+  const network=new NetworkService({root,projects}),web=new WebAuditService({root,projects}),cve=new CveService({root,network});
   let recovery;
-  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile(),browser:await browser.reconcile(),terminal:await terminal.reconcile(),network:await network.reconcile()};}
+  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile(),browser:await browser.reconcile(),terminal:await terminal.reconcile(),network:await network.reconcile(),web:await web.reconcile()};}
   catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
   const windowsControl={key:null};
-  const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools,terminal,network,security,policies});
+  const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools,terminal,network,web,cve,security,policies});
   server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
   server.listen(port, '127.0.0.1', async () => {
     console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`);

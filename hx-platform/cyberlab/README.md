@@ -33,3 +33,7 @@ confirmar o UAC quando necessário; o painel não contorna a confirmação.
 Amostras desconhecidas, análise dinâmica de malware, egress de laboratório, regras
 YARA/Sigma e Caldera/Atomic Red Team continuam fora desta entrega. O kernel/hipervisor
 não é garantido por esta aplicação; não tratar a VM sintética como ambiente de detonação.
+
+Na versão 0.12, a seção Auditoria web/API acrescenta validação HTTP/SQLi
+sintética em namespace offline no WSL: falha reproduzida e parametrização
+verificada. Não usa a VM nem executa amostras; nenhum projeto é montado.

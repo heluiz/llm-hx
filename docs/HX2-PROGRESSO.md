@@ -1,5 +1,38 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: auditoria web e validação controlada 0.12
+
+Acrescentados serviços/versões Nmap com aprovação específica, correlação opcional
+CPE/NVD, auditoria HTTP/CORS/cabeçalhos, reteste web e laboratório SQLi em aplicação
+HTTP sintética offline. Sessão, chave Windows e políticas por projeto protegem as
+novas rotas. Escopo, evidências e limites acompanham HTML/PDF. Scripts NSE foram
+desativados para identificação de versões usando base própria vazia; o Nmap real
+confirmou zero scripts carregados.
+
+Validação integrada apenas em fixture própria localhost:
+
+- Banner Apache/2.4.49 deliberadamente simulado foi identificado pelo Nmap como
+  produto/versão/CPE. Não instala Apache nem confirma exploração de CVEs.
+- NVD retornou 88 candidatas; vinte armazenadas com truncamento, data, fonte e
+  hash explícitos. Consulta envia somente CPE e usa cache de 24 h.
+- Duas URLs, seis GETs: oito observações antes de endurecer a fixture e zero
+  depois. Reteste registrou oito não observadas, sem atestar segurança completa.
+- HTTP/SQLite no Bubblewrap offline: login inválido recusado, válido aceito,
+  desvio SQL reproduzido e entrada recusada após parametrização. Somente dados
+  sintéticos; nenhum projeto ou credencial real montado no laboratório.
+- 100 testes Node aprovados sem falhas ou ignorados na cópia instalada; 125 arquivos
+  sincronizados por hash. Regressão WSL da ponte, scanner e MCP também aprovada.
+- Pelo painel, serviços/versões e NVD funcionaram na fixture própria; auditoria web
+  8 → 0 e validação SQLi concluídas. PDF baixado e backup/restauração de 48 arquivos
+  conferido sem substituir estado ativo. As URLs temporárias foram limpas da tela
+  e o servidor sintético foi encerrado. Novas rotas recusaram chamadas do AgenteHX
+  sem chave Windows, mesmo com nonce e Origin forjados.
+
+Backup anterior: C:\LLM\Backups\hx2-v012-20261115-145855\painel-v011.zip.
+Não foram testados alvos externos, autenticação real, força bruta, elevação ou
+amostras. Não constitui pentest profissional completo. Consulte o
+[escopo técnico e uso](../hx-platform/security/README.md).
+
 ## Atualização de 15/11/2026: acompanhamento e preferências 0.11
 
 Voicebox revalidado sem trocar configuração: a porta 17493 estava novamente

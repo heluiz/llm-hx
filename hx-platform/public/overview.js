@@ -1,6 +1,6 @@
 import {windowsApi} from './windows.js';
 import {readPreferences} from './preferences.js';
-const el=id=>document.getElementById(id),kinds={chat:['Chat','#chat'],developer:['Developer','#developer'],terminal:['Terminal','#terminal'],network:['Inventário','#network']};
+const el=id=>document.getElementById(id),kinds={web:['Web/API','#web-security'],chat:['Chat','#chat'],developer:['Developer','#developer'],terminal:['Terminal','#terminal'],network:['Inventário','#network']};
 const states={queued:'na fila',loading:'carregando',running:'em execução',stopping:'interrompendo',completed:'concluído',checkpoint:'limite da rodada',cancelled:'cancelado',interrupted:'interrompido',blocked:'bloqueado',skipped:'já concluído',error:'com erro',timeout:'tempo esgotado','output-limit':'saída limitada'};
 let visible=[],seen=[];
 try{const saved=JSON.parse(localStorage.getItem('hx-activity-seen'));if(Array.isArray(saved))seen=saved.filter(key=>typeof key==='string'&&key.length<150).slice(-200);}catch{}

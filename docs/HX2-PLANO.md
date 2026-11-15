@@ -59,13 +59,14 @@ de pentest para redes externas.
 - [x] Backup do estado e restauração conferida em diretório novo.
 - [x] Notificações locais, preferências da interface e consulta privada dos limites operacionais.
 - [x] VM própria sem rede, testes sintéticos e restauração de snapshot comprovada.
+- [x] Auditoria web/API limitada, serviços/versões, CPE/NVD e validação HTTP/SQLi sintética.
 - [ ] Security profissional: adaptadores, ativos, CVEs, validação/reteste e PDF.
 - [ ] Cyberlab avançado: VMs, snapshots e análise de amostras isoladas.
 
-Estado 0.11: fase 4 com fila limitada e MCP de leitura/auditoria por trabalho;
+Estado 0.12: fase 4 com fila limitada e MCP de leitura/auditoria por trabalho;
 painel com notificações e preferências locais.
 Fase 5 parcial: documentos Windows e leitura pública com Playwright possuem
 autorizações delimitadas; terminal offline disponível, interações gerais ainda faltam. As entregas
 de 7/8 continuam delimitadas: inventário autorizado e VM sintética sem rede.
-Ainda faltam correlação de CVEs, análise avançada, automação geral, isolamento
+Ainda faltam validação autenticada/exploração genérica, análise avançada, automação geral, isolamento
 Unix por projeto do Developer, configuração avançada de execução e migração de histórico para PostgreSQL.

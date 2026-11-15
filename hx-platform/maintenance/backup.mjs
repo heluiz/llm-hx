@@ -7,12 +7,12 @@ import {controlDirectory} from '../windows/service.mjs';
 import {atomicJson,acquireLease} from '../evaluation/session.mjs';
 const zip=promisify(gzip),unzip=promisify(gunzip),idPattern=/^[a-f0-9]{32}$/;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const known=(area,path)=>area==='state'&&(/^(chat\/[a-f0-9]{32}\/conversation|developer\/[a-f0-9]{32}\/job|security\/[a-f0-9]{32}|research\/[a-f0-9]{32}|learning\/progress|evaluations\/(?:latest|quality-latest))\.json$/.test(path))||area==='private'&&/^(terminal\/[a-f0-9]{32}\/job|network\/[a-f0-9]{32}|tool-policies\/[a-z0-9][a-z0-9_-]{0,63})\.json$/.test(path);
+const known=(area,path)=>area==='state'&&(/^(chat\/[a-f0-9]{32}\/conversation|developer\/[a-f0-9]{32}\/job|security\/[a-f0-9]{32}|research\/[a-f0-9]{32}|learning\/progress|evaluations\/(?:latest|quality-latest))\.json$/.test(path))||area==='private'&&/^(terminal\/[a-f0-9]{32}\/job|(?:network|web-audit)\/[a-f0-9]{32}|tool-policies\/[a-z0-9][a-z0-9_-]{0,63})\.json$/.test(path);
 export class BackupService {
   constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',privateRoot=controlDirectory(root),data=join(privateRoot,'backups'),lease=()=>acquireLease(root,{purpose:'state-backup'})}={}){Object.assign(this,{root,privateRoot,data,lease});this.active=false;}
   async entries(){
     const entries=[];let total=0;
-    for(const [area,base,folders] of [['state',join(this.root,'HX-state'),['chat','developer','security','research','learning','evaluations']],['private',this.privateRoot,['terminal','network','tool-policies']]]){
+    for(const [area,base,folders] of [['state',join(this.root,'HX-state'),['chat','developer','security','research','learning','evaluations']],['private',this.privateRoot,['terminal','network','web-audit','tool-policies']]]){
       async function visit(path,relative,depth){
         let info;try{info=await lstat(path);}catch(error){if(error.code==='ENOENT')return;throw error;}
         if(info.isSymbolicLink())throw Error('Backup recusa links');

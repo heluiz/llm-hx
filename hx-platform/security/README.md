@@ -1,35 +1,80 @@
-# HX Security — triagem e inventário autorizado 0.10
+# HX Security — versão 0.12
 
-A análise local usa AST Python sem importar/executar o projeto. Exige projeto e
-aprovação. Seis regras sinalizam shell=True, eval/exec, pickle/marshal, SQL dinâmico,
-constantes sensíveis e debug. São indícios sujeitos a revisão, não vulnerabilidades
-comprovadas. Limites: 300 arquivos, 128 KiB por arquivo, 2 MiB totais e 200 indícios.
-Cobertura, hashes e limites ficam no JSON em C:\LLM\HX-state\security.
+O painel separa triagem estática, inventário, auditoria web/API, CVEs candidatas e
+validação sintética. Cada operação usa sessão, chave Windows e política do projeto.
+A autorização identifica responsável, janela e ativos; IP privado não prova propriedade.
 
-É possível comparar com um relatório anterior do mesmo projeto. A comparação usa
-arquivo/linha/regra/CWE: mudança de linha ou cobertura pode produzir “não observado”,
-sem demonstrar correção. HTML escapa os dados; PDF usa Edge com scripts desligados
-e rede bloqueada. Ambos incluem escopo, resumo executivo, evidências e limitações.
-O JSON original permanece como referência local.
+## Código Python
 
-## Inventário Nmap
+AST sem executar o projeto: seis regras, até 300 arquivos de 128 KiB, 2 MiB totais
+e 200 indícios. Reteste compara arquivo/linha/regra/CWE; mudar linha ou cobertura
+pode ocultar um indício. Relatórios e hashes mantidos em C:\LLM\HX-state\security.
 
-Informe projeto, referência da autorização, até oito IPv4 privados ou loopback
-exatos e até dezesseis portas TCP. A ação faz conexões ativas; um endereço privado
-não comprova propriedade. A API exige nonce, chave Windows, origem local, política
-habilitada e aprovação explícita. Não aceita DNS, CIDR, destinos públicos ou flags.
+## Rede e serviços
 
-Usa o Nmap já instalado com -sT, --unprivileged, -Pn, -n, uma repetição, até dez
-pacotes por segundo e vinte segundos por host. Não executa NSE, exploração,
-identificação de versão ou sistema operacional. O XML é limitado e processado com
-DTD/entidades/resolvedores desabilitados; IPs e portas retornados devem corresponder
-ao escopo. Relatórios privados registram autorização, portas, estado e hash do XML.
+Modo simples: até oito IPv4 privados/loopback exatos e dezesseis portas TCP,
+connect sem DNS, CIDR, UDP, identificação de SO ou exploração, até 20 s por host.
+Modo serviços: aprovação adicional, um IP e quatro portas, -sV --version-light,
+até 45 s por host. Envia mensagens de protocolo; reserve uma janela apropriada.
+Usa base script.db vazia própria via --datadir, desativando inclusive scripts NSE
+de versão normalmente selecionados por -sV. O Nmap real confirmou zero scripts.
+Não aceita flags arbitrárias. A taxa do levantamento TCP não limita com exatidão
+todas as sondagens internas de versão. XML limitado, sem DTD/entidades/resolvedores;
+resultados devem pertencer ao escopo. Produto, versão, CPE e SHA256 preservados.
+Interromper cancela o scanner próprio; queda forçada pode deixá-lo até seu timeout.
 
-Interromper cancela o scanner próprio. Após encerramento forçado do controlador,
-o Nmap pode continuar até seu limite por host; reiniciar nunca repete a varredura.
-Porta aberta não demonstra CVE. Falha/timeout não demonstra ausência de serviço.
+## CVEs candidatas
 
-A validação real desta entrega usou somente um servidor HTTP sintético próprio em
-127.0.0.1 e uma porta efêmera. Nenhuma rede de terceiros foi varrida. Correlação CVE,
-ZAP/Nuclei/OpenVAS e validação de exploração continuam pendentes de implementação e
-escopo específico. Não instalar ferramentas grandes sem adaptador e caso de uso.
+Selecione CPE efetivamente detectado e autorize seu envio ao NVD. Somente CPE sai
+da máquina; não envia IP, projeto ou credenciais. Exige produto e versão exatos
+em formato suportado, sem adivinhar. NVD API 2.0 com cpeName/isVulnerable: até vinte
+resultados, três CPEs por inventário, 6,5 s entre consultas novas, cache de 24 h.
+Registra total, truncamento, fonte, data, hash e CVSS disponível. Falhas de API,
+internet e cache são explícitas. Copia o inventário anterior antes de acrescentar
+resultados. Reabrir o mesmo CPE preserva a consulta histórica; um inventário novo
+permite nova consulta, respeitando o cache. Backports, banners falsos e condições de configuração exigem revisão;
+associação CPE/CVE não confirma exploração nem ausência de outras vulnerabilidades.
+
+## Auditoria web/API
+
+Na seção Auditoria web/API, conecte os projetos, escolha projeto, informe até duas
+URLs privadas da mesma origem e a autorização. Até seis GETs, incluindo duas
+origens .invalid para verificar reflexão CORS com credenciais. Sem cookies ou
+Authorization, formulários, parâmetros, descoberta de caminhos ou redirects.
+Recusa a porta do painel e destinos públicos. TLS sempre validado. Limites:
+256 KiB por resposta, 16 KiB de cabeçalhos, três segundos por GET e 35 s por operação.
+GET pode causar efeitos em aplicações mal implementadas: confirme o escopo.
+Verifica CSP/enquadramento em HTML, nosniff, HSTS em HTTPS, atributos de cookies e
+CORS. Não guarda corpos nem nomes/valores de cookies: apenas hashes, status e
+cabeçalhos selecionados. Ausência de cabeçalho é observação, não prova de exploração.
+Reteste exige mesmo projeto/URLs; conta repetidos, novos e não observados sem
+certificar correção completa.
+
+## Validação controlada pronta para uso
+
+Escolha projeto, marque aprovação do laboratório e clique Validar falha e correção
+no laboratório. HTTP/SQLite descartáveis no Bubblewrap existente, em namespace
+offline e pasta temporária própria; nenhum projeto é montado. Quatro requisições
+verificam login inválido recusado, válido aceito, desvio SQL na versão vulnerável
+e rejeição após parametrização. Não aceita alvo externo. Encerramento limitado a
+12 s; não é ambiente para malware ou código desconhecido.
+
+## Evidências e limites
+
+JSON web, inventário e CVEs ficam na pasta privada de controles. HTML/PDF contêm
+escopo, resumo, evidências, reteste e limites. PDF usa Edge com scripts/rede bloqueados.
+Backup inclui novos relatórios e exclui cache NVD auxiliar. Quedas não repetem trabalhos.
+Política revogada interrompe a auditoria ativa. Preservar JSON e hashes originais.
+
+`npm test` cobre limites, HTTP, cache, autorização e reteste.
+`node scripts/verify-security-web.mjs` requer o projeto demonstrativo hx-local-mcp-9562db:
+cria fixture localhost própria com banner Apache simulado, consulta CPE no NVD,
+aplica correção de cabeçalhos e executa o laboratório. Não explora Apache real.
+
+Faltam varredura autenticada, exploração genérica, força bruta, elevação, cadeias
+de ataque, ZAP/Nuclei/OpenVAS, SO e malware. Não equivale a pentest profissional completo.
+
+Fontes: [Nmap versão/NSE](https://nmap.org/book/nse-vscan.html),
+[sondagens leves](https://nmap.org/book/vscan-technique.html),
+[NVD API](https://nvd.nist.gov/developers/vulnerabilities),
+[OWASP CORS](https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/11-Client-side_Testing/07-Testing_Cross_Origin_Resource_Sharing).

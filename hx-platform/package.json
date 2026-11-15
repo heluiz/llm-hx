@@ -1,6 +1,6 @@
 {
   "name": "llm-hx-platform",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -22,6 +22,7 @@
     "verify-code-sandbox": "node scripts/verify-code-sandbox.mjs",
     "verify-developer-queue": "node scripts/verify-developer-queue.mjs",
     "verify-local-mcp": "node scripts/verify-local-mcp.mjs",
+    "verify-security-web": "node scripts/verify-security-web.mjs",
     "verify-network": "node scripts/verify-network.mjs",
     "verify-browser-redirects": "node scripts/verify-browser-redirects.mjs"
   },

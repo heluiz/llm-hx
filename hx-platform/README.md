@@ -1,4 +1,4 @@
-# Painel local — versão 0.11
+# Painel local — versão 0.12
 
 Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
 http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.
@@ -13,6 +13,9 @@ Inferência usa llama.cpp/CUDA e modelos locais, sem API paga.
 
 Disponível:
 
+- [Security](security/README.md): auditoria web/API limitada, serviços/versões com
+  aprovação adicional, CVEs candidatas NVD e laboratório HTTP/SQLi offline com
+  falha e correção verificadas. Relatórios HTML/PDF e reteste do mesmo escopo.
 - Notificações privadas de chat, Developer, terminal e inventário; até 40 estados
   recentes, sem prompts, comandos ou logs. Leitura marcada somente neste navegador.
 - Preferências de atualização (10/20/60 s) e movimento reduzido, persistidas neste
@@ -71,4 +74,4 @@ ficam fora do Git. Consulte [progresso](../docs/HX2-PROGRESSO.md).
 
 Continuam em desenvolvimento: interação geral Windows/formulários, servidores MCP
 arbitrários, isolamento de Developer por projeto, histórico PostgreSQL,
-configurações avançadas de execução, correlação CVE e pentest profissional, Cyberlab avançado.
+configurações avançadas de execução, correlação avançada e pentest autenticado/profissional, Cyberlab avançado.

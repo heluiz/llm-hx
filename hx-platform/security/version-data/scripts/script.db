@@ -1,0 +1,1 @@
+-- Intentionally empty: service probes may run, NSE scripts must not be selected.
