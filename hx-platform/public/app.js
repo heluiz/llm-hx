@@ -1,3 +1,5 @@
+import {updateDeveloperModels} from './developer.js';
+import './security-lab.js';
 const el = id => document.getElementById(id);
 const format = n => typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits:1 }) : '—';
 function card(label, value, detail) {
@@ -32,6 +34,7 @@ async function refresh() {
     if (!response.ok) throw Error('Coleta indisponível');
     const state=await response.json(); const m=state.metrics; const gpu=m.gpu?.[0];
     populateChatModels(state.models,state.preferredModel);
+    updateDeveloperModels(state.models,state.preferredModel);
     if(!historyLoaded){historyLoaded=true;loadHistory().catch(showHistoryError);renderRuntime().catch(()=>{});}
     const ram=m.memory;
     el('metrics').replaceChildren(

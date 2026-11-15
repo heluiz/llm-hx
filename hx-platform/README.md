@@ -1,4 +1,4 @@
-# Painel local — chat, observabilidade e avaliações
+# Painel local — versão 0.6
 
 Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
 Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
@@ -19,8 +19,9 @@ Dados vêm do disco e de uma coleta PowerShell fixa com timeout e cache de 15 s.
 O painel atualiza a cada 20 s enquanto a aba estiver visível.
 
 Mede CPU/RAM e NVIDIA GPU/VRAM e lista GGUFs e tuning histórico. Portas abertas
-não são testes de saúde. O inventário lista distros sem iniciá-las. Não lê logs,
-históricos de conversas, arquivos de credenciais, fotos ou projetos pessoais.
+não são testes de saúde. O inventário lista distros sem iniciá-las. Conectar ao
+Agente inicia o AgenteHX e lista somente projetos na pasta fixa do agente.
+Histórico, documentos e logs são consultados pelas respectivas telas com sessão.
 Falha de coleta é apresentada como indisponível, nunca como consumo zero.
 
 O chat carrega o modelo escolhido, responde progressivamente, aceita interrupção
@@ -32,7 +33,11 @@ do painel confere reservas anteriores e checkpoints; identidades ambíguas perma
 preservadas para revisão. Veja o [guia de recuperação](runtime/README.md).
 Veja o [guia do chat](chat/README.md) para os limites desta versão.
 
-Esta versão também oferece avaliação de modelos por comando local, com resultados
-no painel. Não oferece execução de agentes, terminal, instalação, exclusão
-ou pentest. Essas ações dependem do supervisor e das permissões descritos no plano.
+O [HX Developer](developer/README.md) cria projetos e executa uma rodada do
+OpenCode no AgenteHX, com tarefas, testes, Git, aprovação por projeto e interrupção.
+O [HX Security](security/README.md) faz triagem estática de Python e exporta HTML.
+O [Cyberlab e Professor](cyberlab/README.md) oferece aulas, exercícios e duas
+simulações sintéticas. São implementações iniciais: controle geral do Windows,
+navegação autônoma, terminal, adaptadores MCP, pentest de rede e gestão de VMs
+continuam pendentes. Nenhum botão executa essas funções ainda não implementadas.
 O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.

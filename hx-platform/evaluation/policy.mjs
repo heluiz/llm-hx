@@ -17,11 +17,12 @@ export function tradingPause(config, when = new Date()) {
     : (selected.includes(days[day]) && now>=start) || (selected.includes(days[(day+6)%7]) && now<end);
 }
 
-export function serverArguments(root, model, port, key) {
+export function serverArguments(root, model, port, key, context=4096) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(model.id) || !/^[^\\/]+\.gguf$/i.test(model.file)) throw Error('Modelo invalido');
   if (!Number.isInteger(port) || port<1024 || port>65535) throw Error('Porta invalida');
+  if(![4096,16384].includes(context))throw Error('Contexto invalido');
   return ['-m',join(root,'models',model.id,model.file),'-a',model.id,'--host','127.0.0.1','--port',String(port),
-    '--offline','--no-webui','--api-key',key,'-c','4096','--fit','on','--fit-target','768','--load-mode','none',
+    '--offline','--no-webui','--api-key',key,'-c',String(context),'--fit','on','--fit-target','768','--load-mode','none',
     '--cache-type-k','q8_0','--cache-type-v','q8_0','--parallel','1','--cache-ram','0',
     '--threads','8','-ub','512','--jinja','--reasoning','off'];
 }

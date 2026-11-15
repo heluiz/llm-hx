@@ -1,4 +1,55 @@
-# Progresso — primeiro incremento do LLM-HX 2.0
+# Progresso — LLM-HX 2.0
+
+## Atualização de 15/11/2026: Developer, Security e Professor 0.6
+
+Esta seção é o estado atual; as seções seguintes preservam o histórico de cada
+entrega. O painel agora cria projetos sem sobrescrever pastas, consulta tarefas,
+documentos e logs e executa uma rodada local do OpenCode no AgenteHX, com aprovação
+por projeto, tempo limitado, reserva de GPU, cancelamento e commits/checkpoints
+do loop existente. Os scripts e os projetos anteriores foram preservados.
+
+Security ganhou triagem AST de Python com seis regras, escopo explícito, limites,
+hashes e relatório HTML. São indícios heurísticos, sem execução de código,
+varredura de rede, confirmação de vulnerabilidade ou correlação CVE.
+Professor ganhou quatro aulas com exercícios/progresso e duas simulações em
+memória (SQL e integridade). Não executa malware nem provisiona VMs.
+
+Validação real em projetos demonstrativos próprios:
+
+- `hx-smoke-20261115-a94271`: Qwen3-Coder, 16.384 tokens de contexto, implementou
+  soma e testes em aproximadamente 88 s; uma tarefa concluída, quatro testes pytest
+  aprovados em verificação independente e commits/relatório locais.
+- `hx-cancel-20261115-1ddc8a`: rodada interrompida durante execução, processo Linux
+  parado e modelo/reserva liberados. Nova rodada retomou a tarefa pendente e
+  concluiu em aproximadamente 98 s; quatro testes pytest aprovados independentemente.
+- Triagem do projeto de soma: dois arquivos, 747 bytes, zero achados/arquivos
+  ignorados/erros de sintaxe. Esse resultado não é uma prova de segurança.
+- Laboratório SQL pela interface: entrada legítima retorna uma linha nos dois
+  caminhos; entrada de injeção retorna duas no inseguro e zero no parametrizado.
+  Nenhum exercício foi respondido em nome do usuário.
+
+39 testes Node aprovados, incluindo cancelamento antes do registro WSL, controles
+de origem/sessão, falha do modelo, escopo, HTML escapado e preservação de progresso
+danificado. Verificação Python no WSL aprovou criação sem sobrescrita, rejeição de
+travessia/links/FIFO, locks, seis regras, omissão de segredo, limites, dois labs e
+sintaxe Bash do loop. Interface Developer/Professor conferida no navegador.
+
+Instalação da Área de Trabalho atualizada para 0.6, com 51 arquivos do painel
+conferidos por SHA256. Backup anterior `painel-v04.zip` em
+`C:\LLM\Backups\hx2-baseline-20261114` (SHA256
+`2dd7b2701615349b19f4cf7fb1405f075f87f9305e8adffa57f589604c3df44c`).
+Loop anterior também preservado antes da cópia aditiva para o kit Windows.
+O painel responde na porta 8077 a partir da instalação, relatório HTML retornou
+HTTP 200, logs de erro estão vazios e a reserva/modelo ficaram liberados.
+O teste Python também passou executado da cópia instalada.
+Security e laboratório SQL conferidos nessa instalação pelo navegador.
+
+Limites: agentes compartilham as permissões do mesmo usuário Linux, sem sandbox
+por projeto; mantenha apenas código confiável e sem credenciais nesse usuário.
+Lançadores legados ainda podem competir pela GPU. A ponte Windows/navegador,
+adaptadores MCP, pentest profissional, VMs, histórico PostgreSQL e testes extensos
+de qualificação continuam pendentes. Nenhuma exclusão de modelo, alteração de
+tuned, reinstalação ou publicação/push foi realizada.
 
 ## Atualização de 15/11/2026: histórico e recuperação 0.4
 

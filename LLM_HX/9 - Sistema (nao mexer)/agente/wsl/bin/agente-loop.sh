@@ -11,7 +11,7 @@
 set -uo pipefail
 shopt -u patsub_replacement 2>/dev/null || true
 
-AQUI="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"   # resolve o atalho de /usr/local/bin
+AQUI="${AGENTE_HX_BIN:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)}"
 # shellcheck source=../lib/comum.sh
 . "$AQUI/../lib/comum.sh"
 
@@ -57,6 +57,8 @@ LOGS="$ESTADO/logs"
 ANTES="$ESTADO/antes"
 mkdir -p "$LOGS" "$ANTES"
 URL="http://127.0.0.1:$PORTA"
+CURL_AUTH=()
+if [ -n "${AGENTE_HX_API_KEY:-}" ]; then CURL_AUTH=(-H "Authorization: Bearer $AGENTE_HX_API_KEY"); fi
 LOG_LOOP="$LOGS/loop.log"
 SINAL="$ESTADO/CONCLUIDA"
 PROMPT_MODELO="$AGENTE_HX_DIR/prompts/rodada.md"
@@ -120,7 +122,7 @@ fi
 # ---------------------------------------------------------------- servidor
 MODELO="local"
 CTX=65536
-servidor_ok() { curl -sf -m 5 "$URL/health" >/dev/null 2>&1; }
+servidor_ok() { curl -sf -m 5 "${CURL_AUTH[@]}" "$URL/health" >/dev/null 2>&1; }
 esperar_servidor() {
   local ultimo=-100000
   while ! servidor_ok; do
@@ -135,8 +137,8 @@ esperar_servidor() {
 }
 info_modelo() {
   local m c
-  m="$(curl -sf -m 10 "$URL/v1/models" 2>/dev/null | jq -r '.data[0].id // empty' 2>/dev/null)"
-  c="$(curl -sf -m 10 "$URL/props" 2>/dev/null | jq -r '.default_generation_settings.n_ctx // empty' 2>/dev/null)"
+  m="$(curl -sf -m 10 "${CURL_AUTH[@]}" "$URL/v1/models" 2>/dev/null | jq -r '.data[0].id // empty' 2>/dev/null)"
+  c="$(curl -sf -m 10 "${CURL_AUTH[@]}" "$URL/props" 2>/dev/null | jq -r '.default_generation_settings.n_ctx // empty' 2>/dev/null)"
   [ -n "$m" ] && MODELO="$m"
   [[ "$c" =~ ^[0-9]+$ ]] && CTX="$c"
   return 0
@@ -226,7 +228,7 @@ Comece corrigindo isso."
 
 config_opencode() {   # gera o opencode.json desta corrida (fora do projeto)
   local cfg=$1
-  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$CTX" '{
+  jq -n --arg m "$MODELO" --arg url "$URL/v1" --arg key "${AGENTE_HX_API_KEY:-local}" --argjson ctx "$CTX" --argjson output "${AGENTE_HX_OUTPUT_TOKENS:-8192}" '{
     "$schema": "https://opencode.ai/config.json",
     model: ("llamacpp/" + $m),
     small_model: ("llamacpp/" + $m),
@@ -237,9 +239,9 @@ config_opencode() {   # gera o opencode.json desta corrida (fora do projeto)
       llamacpp: {
         npm: "@ai-sdk/openai-compatible",
         name: "llama-server (Predator)",
-        options: { baseURL: $url, apiKey: "local", timeout: 1800000 },
+        options: { baseURL: $url, apiKey: $key, timeout: 1800000 },
         models: { ($m): { name: $m, tool_call: true, reasoning: false,
-                          limit: { context: $ctx, output: 8192 } } }
+                          limit: { context: $ctx, output: $output } } }
       }
     },
     permission: {
@@ -267,7 +269,7 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
       opencode run --model "llamacpp/$MODELO" "${OC_SKIP[@]}" "$(cat "$pf")" < /dev/null > "$lg" 2>&1 9>&- &
   else
     env -u ANTHROPIC_API_KEY \
-      ANTHROPIC_BASE_URL="$URL" ANTHROPIC_AUTH_TOKEN="local-sem-chave" \
+      ANTHROPIC_BASE_URL="$URL" ANTHROPIC_AUTH_TOKEN="${AGENTE_HX_API_KEY:-local-sem-chave}" \
       ANTHROPIC_MODEL="$MODELO" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODELO" \
       ANTHROPIC_DEFAULT_OPUS_MODEL="$MODELO" ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODELO" \
       CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CTX" CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192 \

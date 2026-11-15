@@ -45,8 +45,8 @@ export async function requestJson(url, key, body, signal, timeoutMs=120000) {
 }
 
 export class ModelSession {
-  constructor({root, model, directory, config, signal, lease, port=8091}) {
-    Object.assign(this,{root,model,directory,config,signal,lease,port});
+  constructor({root, model, directory, config, signal, lease, port=8091, context=4096}) {
+    Object.assign(this,{root,model,directory,config,signal,lease,port,context});
     this.key=randomBytes(24).toString('hex');
     this.resources={samples:0,processPeakRamMiB:null,gpuPeakUsedMiB:null,minFreeRamMiB:null};
   }
@@ -66,13 +66,13 @@ export class ModelSession {
     await this.event('checking');
     const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-File',preflightScript],{timeout:15000,windowsHide:true,maxBuffer:65536});
     const free=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());
-    const needed=requiredFreeRamMiB(this.model.bytes,free.gpuTotalMiB);
+    const needed=requiredFreeRamMiB(this.model.bytes,free.gpuTotalMiB)+(this.context>4096?1024:0);
     if(free.existingLlamaProcesses || free.gpuUsedMiB>512 || free.freeRamMiB<needed)throw Error(`Recursos insuficientes: requer estimativa de ${needed} MiB de RAM livre e GPU desocupada`);
     this.before=free;
     this.signal?.throwIfAborted();
     const log=await open(join(this.directory,'server.log'),'a');
     try {
-      this.child=spawn(join(this.root,'llama.cpp','llama-server.exe'),serverArguments(this.root,this.model,this.port,this.key),{windowsHide:true,env:childEnvironment(),stdio:['ignore',log.fd,log.fd]});
+      this.child=spawn(join(this.root,'llama.cpp','llama-server.exe'),serverArguments(this.root,this.model,this.port,this.key,this.context),{windowsHide:true,env:childEnvironment(),stdio:['ignore',log.fd,log.fd]});
       this.exited=new Promise(resolve => {this.child.once('error',error=>{this.childError=error;resolve();});this.child.once('exit',(code,signal)=>{this.exitInfo={code,signal};resolve();});});
     } finally {await log.close();}
     await this.lease.attach(this.child.pid);
