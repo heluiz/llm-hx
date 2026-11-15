@@ -1,4 +1,4 @@
-# Painel local — observabilidade e avaliações
+# Painel local — chat, observabilidade e avaliações
 
 Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
 Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
@@ -12,7 +12,8 @@ no [guia da avaliação](evaluation/README.md) antes de repetir a rodada.
 
 `LLMHX_ROOT` permite apontar para outro diretório (padrão C:\LLM).
 `LLMHX_PORT` permite mudar a porta (padrão 8077). Não configurar na rede pública.
-O servidor fixa 127.0.0.1, confere Host/Origin, não habilita CORS e só aceita GET.
+O servidor fixa 127.0.0.1, confere Host/Origin e não habilita CORS. Monitoramento
+usa GET. Enviar chat exige POST JSON com origem local e nonce efêmero da sessão.
 Os arquivos estáticos são explicitamente permitidos; não existe endpoint de shell.
 Dados vêm do disco e de uma coleta PowerShell fixa com timeout e cache de 15 s.
 O painel atualiza a cada 20 s enquanto a aba estiver visível.
@@ -22,7 +23,13 @@ não são testes de saúde. O inventário lista distros sem iniciá-las. Não l�
 históricos de conversas, arquivos de credenciais, fotos ou projetos pessoais.
 Falha de coleta é apresentada como indisponível, nunca como consumo zero.
 
-Esta versão oferece avaliação de modelos por comando local, com resultados no
-painel. Não oferece chat, execução de agentes, terminal, instalação, exclusão
+O chat carrega o modelo escolhido, responde progressivamente, aceita interrupção
+e descarrega o modelo ao concluir. Até quatro pedidos podem aguardar na fila,
+incluindo o ativo. O contexto é medido pelo próprio modelo antes da geração.
+Conversas ficam em `C:\LLM\HX-state\chat`, sem publicação ou serviços externos.
+Veja o [guia do chat](chat/README.md) para os limites desta versão.
+
+Esta versão também oferece avaliação de modelos por comando local, com resultados
+no painel. Não oferece execução de agentes, terminal, instalação, exclusão
 ou pentest. Essas ações dependem do supervisor e das permissões descritos no plano.
 O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.

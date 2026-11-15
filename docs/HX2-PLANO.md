@@ -39,7 +39,9 @@ de pentest para redes externas.
 - [ ] Avaliação mais ampla de geração de código com testes em sandbox e múltiplas repetições.
 - [ ] Supervisor: estado idle/loading/running/pausing/stopping/error, com PID próprio.
 - [ ] Fila e lock exclusivo da GPU compatíveis com os lançadores existentes.
-- [ ] Chat via API local com limites de tokens e cancelamento.
+- [x] Chat via API local com streaming, limites de tokens e cancelamento.
+- [x] Fila de chat e histórico local por pedido, com supervisor de sessão.
+- [ ] Recuperação após queda, reabertura do histórico e integração das travas com os lançadores legados.
 - [ ] Persistir tarefas/eventos e registrar aprovação por ação e projeto.
 - [ ] Testar retomada do agente com projeto descartável e servidor local.
 - [ ] Só depois liberar ações Windows, Security e Cyberlab em incrementos separados.

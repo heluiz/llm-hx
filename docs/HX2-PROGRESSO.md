@@ -1,5 +1,22 @@
 # Progresso — primeiro incremento do LLM-HX 2.0
 
+## Atualização: chat local 0.3
+
+Chat no painel com escolha do modelo, resposta progressiva, fila limitada,
+cancelamento por botão/desconexão, validação do contexto pelo llama.cpp e histórico
+local por pedido. Não executa ferramentas. Aplicadas verificação de origem e nonce
+para POST, limites de entrada e saída, exibição de texto sem HTML e redirecionamentos
+HTTP proibidos no acesso à inferência.
+
+23 testes automatizados passaram. Smoke real via serviço devolveu `HX_LOCAL_OK`;
+teste pela interface no navegador devolveu `HX_CHAT_OK`. O modelo foi descarregado
+ao fim. Cancelamento de uma conversa real via HTTP também foi exercitado: a conexão
+foi interrompida durante a execução, e o servidor próprio e a trava foram liberados.
+Pausa do pregão e reserva de RAM permanecem ativas. O modelo padrão original
+continua preservado. O guia do chat detalha histórico e limitações de recuperação.
+HX Developer, ponte Windows, Security, Cyberlab, retomada após queda e histórico
+reaberto na interface continuam pendentes.
+
 ## Atualização: observabilidade e avaliação 0.2
 
 Os oito modelos completaram a suíte local de 48 casos na execução

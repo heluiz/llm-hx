@@ -36,7 +36,8 @@ estado de sessão e resultados são gravados localmente em
 `C:\LLM\HX-state\evaluations\<execucao>`. O histórico é compartilhado entre a cópia
 do repositório e o painel da Área de Trabalho. `latest.json` aponta para o último
 resultado; rodadas anteriores são mantidas. Nenhum histórico é enviado ao GitHub.
-O painel HTTP continua somente leitura: não inicia avaliações por requisição web.
+As rotas de monitoramento continuam somente leitura: avaliações são iniciadas pelo
+comando local. O chat possui uma rota POST própria, com sessão e origem verificadas.
 
 O controlador obtém uma trava exclusiva em C:\LLM, recusa outro llama-server ou
 llama-bench e VRAM já ocupada acima de 512 MiB. A reserva prévia de RAM considera

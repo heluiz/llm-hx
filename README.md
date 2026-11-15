@@ -2,12 +2,13 @@
 
 ## Modernização 2.0 — em andamento
 
-O primeiro incremento é o [painel local de diagnóstico](hx-platform/README.md):
+O incremento atual é o [painel com chat local e diagnóstico](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
-Ele mostra recursos e modelos sem iniciar, excluir ou reconfigurar os componentes.
+Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
+envia uma mensagem. Descarrega o modelo ao terminar e preserva os ajustes existentes.
 Veja o [diagnóstico inicial](docs/HX2-DIAGNOSTICO.md), o
 [plano por fases](docs/HX2-PLANO.md) e o [registro de validação](docs/HX2-PROGRESSO.md).
-Chat, controle de agentes, Security e Cyberlab ainda estão planejados.
+Chat já disponível; controle de agentes, Security e Cyberlab ainda estão planejados.
 
 > **Repositório público.** Guarda só os atalhos, scripts, workflows e guias da IA local. Ficam de fora os modelos, a instalação do ComfyUI, a distro do agente, as fotos de referência e os resultados, as amostras de voz e os logs. Nunca envie credenciais, inventários pessoais ou backups para o GitHub.
 

@@ -31,6 +31,7 @@ async function refresh() {
     const response=await fetch('/api/state', { signal:AbortSignal.timeout(20000) });
     if (!response.ok) throw Error('Coleta indisponível');
     const state=await response.json(); const m=state.metrics; const gpu=m.gpu?.[0];
+    populateChatModels(state.models,state.preferredModel);
     const ram=m.memory;
     el('metrics').replaceChildren(
       card('CPU', `${format(m.cpuPercent)} %`, 'Carga atual do processador'),
@@ -58,3 +59,51 @@ async function refresh() {
 }
 el('refresh').addEventListener('click',refresh);
 refresh(); setInterval(() => { if (!document.hidden) refresh(); },20000);
+
+let conversation=[],activeChat=null,chatModel='';
+function populateChatModels(models,preferred) {
+  const select=el('chat-model');
+  if(activeChat)return;
+  const previous=select.value;
+  if(Array.from(select.options).map(o=>o.value).join('|')!==models.map(m=>m.id).join('|')){
+    select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id;return option;}));
+    select.value=models.some(m=>m.id===previous)?previous:models.some(m=>m.id===preferred)?preferred:models[0]?.id||'';
+  }
+  select.disabled=!models.length;el('chat-send').disabled=!models.length;
+}
+function addMessage(label,text='') {
+  const article=document.createElement('article');article.className='chat-message';
+  const title=document.createElement('strong');title.textContent=label;
+  const content=document.createElement('div');content.className='chat-text';content.textContent=text;
+  article.append(title,content);el('chat-log').append(article);return content;
+}
+function clearChat(){conversation=[];el('chat-log').replaceChildren();el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
+el('chat-new').addEventListener('click',clearChat);
+el('chat-model').addEventListener('change',clearChat);
+el('chat-cancel').addEventListener('click',()=>activeChat?.abort());
+el('chat-form').addEventListener('submit',async event=>{
+  event.preventDefault();if(activeChat)return;
+  const text=el('chat-input').value.trim(),model=el('chat-model').value;if(!text||!model)return;
+  if(chatModel!==model){conversation=[];chatModel=model;}
+  const messages=[...conversation.slice(-8),{role:'user',content:text}];
+  addMessage('Você',text);const answer=addMessage(model);let output='',completed=false;
+  activeChat=new AbortController();el('chat-send').disabled=true;el('chat-cancel').disabled=false;el('chat-model').disabled=true;el('chat-new').disabled=true;
+  try{
+    const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
+    const {token}=await auth.json();
+    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token},body:JSON.stringify({model,messages}),signal:activeChat.signal});
+    if(!response.ok)throw Error(`Falha na sessão (${response.status}). Atualize o painel.`);
+    const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+    while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();
+      for(const line of lines){if(!line.trim())continue;const entry=JSON.parse(line);
+        if(entry.type==='state')el('chat-status').textContent={queued:'Na fila local…',loading:'Carregando o modelo…',running:'Respondendo no seu computador…'}[entry.status]||entry.status;
+        if(entry.type==='delta'){output+=entry.text;answer.textContent=output;}
+        if(entry.type==='error')throw Error(entry.message);
+        if(entry.type==='done'){completed=true;el('chat-status').textContent=entry.finishReason==='length'?'Limite de resposta atingido. Você pode pedir para continuar.':'Resposta concluída. Modelo descarregado; conversa salva localmente.';}
+      }
+    }
+    if(!completed)throw Error('A resposta foi interrompida.');
+    conversation=[...messages,{role:'assistant',content:output}];el('chat-input').value='';
+  }catch(error){el('chat-status').textContent=activeChat.signal.aborted?'Conversa interrompida. O modelo será descarregado.':error.message;if(!output)answer.textContent='Sem resposta concluída.';}
+  finally{activeChat=null;el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;}
+});

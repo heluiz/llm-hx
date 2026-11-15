@@ -2,6 +2,7 @@ import { readdir, readFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { loadConfig } from './evaluation/config.mjs';
 
 const execute = promisify(execFile);
 const metricScript = new URL('./collect-metrics.ps1', import.meta.url);
@@ -55,10 +56,11 @@ export function createState({ root = process.env.LLMHX_ROOT || 'C:\\LLM', metric
     if (cached && Date.now() < expires) return cached;
     if (pending) return pending;
     pending = (async () => {
-      const [files, measurement] = await Promise.all([
-        inventory(root), metrics().catch(() => ({ warnings: ['Falha na coleta de telemetria; tente novamente'] }))
+      const [files, measurement, config] = await Promise.all([
+        inventory(root), metrics().catch(() => ({ warnings: ['Falha na coleta de telemetria; tente novamente'] })), loadConfig().catch(()=>null)
       ]);
-      cached = { version: '0.2.0', mode: 'read-only', sampledAt: new Date().toISOString(), ...files,
+      cached = { version: '0.3.0', mode: 'local-chat', sampledAt: new Date().toISOString(), ...files,
+        preferredModel: typeof config?.modeloPadrao==='string' ? config.modeloPadrao : null,
         metrics: measurement, warnings: [...files.warnings, ...(measurement.warnings || [])] };
       expires = Date.now()+ttl;
       return cached;
