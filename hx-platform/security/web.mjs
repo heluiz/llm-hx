@@ -7,6 +7,8 @@ import {controlDirectory} from '../windows/service.mjs';
 import {atomicJson} from '../evaluation/session.mjs';
 import {inspectProcess} from '../runtime/lease.mjs';
 import {setTimeout} from 'node:timers/promises';
+import {CredentialVault} from './credentials.mjs';
+import {accessFields,auditAccess} from './access.mjs';
 
 export function webScope(input){
   if(input?.allowWebAudit!==true||!Array.isArray(input.urls)||!input.urls.length||input.urls.length>2)throw Error('Autorize ate duas URLs exatas');
@@ -17,14 +19,15 @@ export function webScope(input){
     return url.href;
   });
   if(new Set(urls.map(value=>new URL(value).origin)).size!==1)throw Error('Use somente uma origem autorizada');
-  return {project:input.project,authorization:input.authorization.trim(),urls:[...new Set(urls)]};
+  if(input.credentialId!=null&&(input.allowAuthenticatedAudit!==true||typeof input.credentialId!=='string'||!/^[a-f0-9]{32}$/.test(input.credentialId)))throw Error('Autorize o uso da credencial selecionada');
+  return {project:input.project,authorization:input.authorization.trim(),urls:[...new Set(urls)],...(input.credentialId?{credentialIds:[input.credentialId]}:{})};
 }
 const origins=['https://hx-probe.invalid','https://hx-check.invalid'];
-export async function auditWeb(scope,{signal,read=readHttp,delay=()=>setTimeout(250,undefined,{signal})}={}){
+export async function auditWeb(scope,{authorization,signal,read=readHttp,delay=()=>setTimeout(250,undefined,{signal})}={}){
   const responses=[],findings=[];let requests=0;
   for(const value of scope.urls){
     const url=new URL(value),samples=[];
-    for(const origin of [null,...origins]){signal?.throwIfAborted();samples.push(await read(url,{origin,signal}));requests++;await delay();}
+    for(const origin of [null,...origins]){signal?.throwIfAborted();samples.push(await read(url,{origin,authorization,signal}));requests++;await delay();}
     const [base,a,b]=samples,h=base.headers,html=String(h['content-type']||'').includes('text/html');
     const finding=(rule,cwe,severity,message,evidence,verified=false)=>findings.push({rule,file:value,line:'GET',cwe,severity,message,evidence,verified});
     if(a.headers['access-control-allow-origin']===origins[0]&&b.headers['access-control-allow-origin']===origins[1]&&[a,b].every(sample=>sample.headers['access-control-allow-credentials']==='true'))finding('cors-reflection','CWE-942','media','Restringir origens CORS. Reflexao de duas origens arbitrarias com credenciais foi observada; impacto autenticado exige validacao adicional.','Duas origens .invalid refletidas com Access-Control-Allow-Credentials: true',true);
@@ -37,20 +40,30 @@ export async function auditWeb(scope,{signal,read=readHttp,delay=()=>setTimeout(
     const cookies=(h['set-cookie']||[]).slice(0,20).map(cookie=>({secure:/;\s*secure(?:;|$)/i.test(cookie),httpOnly:/;\s*httponly(?:;|$)/i.test(cookie),sameSite:/;\s*samesite=(strict|lax|none)/i.exec(cookie)?.[1]?.toLowerCase()||null}));
     if(cookies.some(cookie=>!cookie.httpOnly||!cookie.sameSite||url.protocol==='https:'&&!cookie.secure))finding('cookie-attributes','CWE-614','baixa','Revisar finalidade e atributos dos cookies; cookies acessiveis a scripts podem ser intencionais.','Atributos ausentes; nomes e valores de cookies nao armazenados');
     const headers=Object.fromEntries(['content-type','server','x-powered-by','content-security-policy','x-frame-options','x-content-type-options','strict-transport-security','referrer-policy'].filter(name=>typeof h[name]==='string').map(name=>[name,h[name].slice(0,1024)]));
-    responses.push({url:value,status:base.status,bytes:base.bytes,bodySha256:base.sha256,redirectBlocked:base.status>=300&&base.status<400,headers,cookies});
+    responses.push({url:value,status:base.status,bytes:base.bytes,bodySha256:base.sha256,redirectBlocked:[301,302,303,307,308].includes(base.status),...(authorization?{headerPresence:Object.fromEntries(Object.keys(headers).map(name=>[name,true]))}:{headers}),cookies});
   }
-  return {findings,responses,coverage:{urls:scope.urls.length,requests,bodyBytesLimit:262144,methods:['GET'],redirectsFollowed:0}};
+  return {findings,responses,coverage:{urls:scope.urls.length,requests,bodyBytesLimit:262144,methods:['GET'],redirectsFollowed:0,authenticated:!!authorization},...(authorization?{authenticationNotice:'Bearer enviado manualmente pelo teste; CORS observado nao demonstra que um site externo obtem o token. Valores de cabecalhos e corpos nao foram armazenados.'}:{})};
 }
 export class WebAuditService {
-  constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',data=join(controlDirectory(root),'web-audit'),projects,scanner=auditWeb,inspect=inspectProcess}={}){Object.assign(this,{data,projects,scanner,inspect});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};}
+  constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',data=join(controlDirectory(root),'web-audit'),projects,vault=new CredentialVault({root,projects}),scanner=auditWeb,inspect=inspectProcess}={}){Object.assign(this,{data,projects,vault,scanner,inspect});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};}
   async scan(input,{signal}={}){
     const scope=webScope(input);return this.execute(scope,async combined=>{
       const previous=input.previous?await this.load(input.previous):null;
-      if(previous&&(previous.engine!=='http-bounded'||previous.project!==scope.project||JSON.stringify([...previous.urls].sort())!==JSON.stringify([...scope.urls].sort())))throw Error('Reteste exige o mesmo projeto e URLs');
-      const result=await this.scanner(scope,{signal:combined});
+      if(previous&&(previous.engine!=='http-bounded'||previous.project!==scope.project||JSON.stringify(previous.credentialIds||[])!==JSON.stringify(scope.credentialIds||[])||JSON.stringify([...previous.urls].sort())!==JSON.stringify([...scope.urls].sort())))throw Error('Reteste exige o mesmo projeto, credenciais e URLs');
+      const credential=scope.credentialIds?.length?await this.vault.resolve(scope.credentialIds[0],scope.project,scope.urls,{signal:combined}):undefined;
+      combined.throwIfAborted();const result=await this.scanner(scope,{signal:combined,authorization:credential?.authorization});if(credential)result.authContexts=[credential.context];
       if(previous){const key=f=>JSON.stringify([f.rule,f.file]),before=new Set(previous.findings.map(key)),after=new Set(result.findings.map(key));result.comparison={previous:previous.id,remaining:[...after].filter(key=>before.has(key)).length,new:[...after].filter(key=>!before.has(key)).length,notObserved:[...before].filter(key=>!after.has(key)).length,notice:'Nao observado neste reteste nao comprova correcao completa; compare escopo, status HTTP e cobertura.'};}
       return result;
     },{signal});
+  }
+  async access(input,{signal}={}){
+    const fields=accessFields(input),base=webScope({...input,allowWebAudit:true,credentialId:undefined});if(base.urls.length!==2)throw Error('Informe duas URLs distintas');const scope={...base,...fields,expectedPolicy:'A pode acessar somente A; B pode acessar somente B'};
+    return this.execute(scope,async combined=>{
+      const previous=input.previous?await this.load(input.previous):null;
+      if(previous&&(previous.engine!=='http-access-check'||previous.project!==scope.project||['urls','credentialIds','expectedIds','idKey'].some(key=>JSON.stringify(previous[key])!==JSON.stringify(scope[key]))))throw Error('Reteste exige a mesma matriz, contas e objetos');
+      const resolved=await Promise.all(scope.credentialIds.map(id=>this.vault.resolve(id,scope.project,scope.urls,{signal:combined})));combined.throwIfAborted();const result=await auditAccess(scope,{authorizations:resolved.map(item=>item.authorization),signal:combined});result.authContexts=resolved.map(item=>item.context);
+      if(previous){const key=f=>JSON.stringify([f.rule,f.file]),before=new Set(previous.findings.map(key)),after=new Set(result.findings.map(key));result.comparison={previous:previous.id,remaining:[...after].filter(key=>before.has(key)).length,new:[...after].filter(key=>!before.has(key)).length,notObserved:[...before].filter(key=>!after.has(key)).length,notice:'Comparacao somente para a matriz declarada; nao atesta outros objetos, contas ou configuracoes.'};}return result;
+    },{signal,engine:'http-access-check'});
   }
   async lab(input,{signal}={}){
     if(input?.allowLab!==true)throw Error('Autorize o laboratorio sintetico');
@@ -63,10 +76,10 @@ export class WebAuditService {
       return {lab:proof,coverage:{synthetic:true,requests:4,sourceSha256:createHash('sha256').update(labSource).digest('hex')},findings:[{file:'HTTP sintetico /vulnerable',line:'GET',rule:'synthetic-sqli',cwe:'CWE-89',severity:'alta no laboratorio',verified:true,evidence:'Login invalido recusado; entrada SQL sintetica aceita na versao vulneravel e recusada apos parametrizacao.',message:'Usar parametros no driver. A validacao se aplica exclusivamente a este laboratorio descartavel.'}]};
     },{lab:true,signal});
   }
-  async execute(scope,operation,{signal,lab=false}={}){
+  async execute(scope,operation,{signal,lab=false,engine=lab?'http-lab-synthetic':'http-bounded'}={}){
     if(this.active)throw Error('Auditoria web ocupada');const controller=new AbortController(),combined=AbortSignal.any([controller.signal,AbortSignal.timeout(35000),...(signal?[signal]:[])]);let finish;
-    this.active={controller,project:scope.project,done:new Promise(resolve=>finish=resolve)};
-    const record={id:randomBytes(16).toString('hex'),...scope,engine:lab?'http-lab-synthetic':'http-bounded',controller:this.controller,createdAt:new Date().toISOString(),status:'running',limitations:['Somente URLs privadas exatas; ate seis GETs, sem cookies, credenciais, formularios, descoberta de caminhos ou redirecionamentos.','Ausencia de indicios nao comprova seguranca. Configuracoes observadas nao demonstram acesso a dados ou exploracao autenticada.','O laboratorio SQLi testa somente uma aplicacao sintetica em namespace offline; nao aceita alvo externo nem amostras.']};
+    this.active={controller,project:scope.project,credentialIds:scope.credentialIds||[],done:new Promise(resolve=>finish=resolve)};
+    const record={id:randomBytes(16).toString('hex'),...scope,engine,controller:this.controller,createdAt:new Date().toISOString(),status:'running',limitations:['Somente URLs privadas exatas; ate seis GETs, sem cookies, formularios, descoberta de caminhos ou redirecionamentos.',scope.credentialIds?.length?'Bearer selecionado exige aprovacao propria e fica restrito ao projeto, origem e prefixo; somente HTTPS fora do loopback.':'Nenhuma credencial enviada.','Ausencia de indicios nao comprova seguranca. A matriz de acesso e declarada pelo operador; variacoes de resposta podem ser inconclusivas.','O laboratorio SQLi testa somente aplicacao sintetica em namespace offline; nao aceita amostras.']};
     try{await this.projects.detail(scope.project);await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);combined.throwIfAborted();const result=await operation(combined);combined.throwIfAborted();Object.assign(record,result,{status:'completed'});return record;}
     catch(error){record.status=combined.aborted?'cancelled':'error';record.error='Auditoria interrompida ou indisponivel';throw error;}
     finally{record.finishedAt=new Date().toISOString();try{await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);}finally{this.active=null;finish();}}

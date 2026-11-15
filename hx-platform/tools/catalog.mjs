@@ -11,7 +11,8 @@ export const catalog=[
   {id:'terminal',name:'Terminal offline',scope:'Comando autorizado em projeto somente leitura, sem rede.'},
   {id:'windows-documents',name:'Documentos Windows',scope:'Exportar documentos e abrir somente pasta/plano exportado.'},
   {id:'network-inventory',name:'Inventario Nmap / CVEs',scope:'TCP privado exato; sondagens leves exigem aprovacao adicional; CVEs candidatas pelo CPE detectado.'},
-  {id:'web-audit',name:'Auditoria web/API e laboratorio HTTP',scope:'Ate duas URLs privadas exatas, seis GETs sem credenciais; SQLi somente em laboratorio sintetico offline.'}
+  {id:'authenticated-audit',name:'Auditoria autenticada e matriz de acesso',scope:'Bearer protegido por DPAPI, projeto/origem/prefixo; ate seis GETs na auditoria ou quatro na matriz de dois objetos.'},
+  {id:'web-audit',name:'Auditoria web/API e laboratorio HTTP',scope:'Ate duas URLs privadas exatas, seis GETs; Bearer exige politica propria; SQLi somente em laboratorio sintetico offline.'}
 ];
 const project=name=>typeof name==='string'&&/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name);
 export class ToolPolicies {

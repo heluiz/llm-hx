@@ -1,5 +1,51 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: auditoria autenticada delimitada 0.13
+
+Entregues cofre Bearer DPAPI CurrentUser e matriz declarada de duas contas/dois
+objetos. O token fica restrito a projeto/origem/prefixo, com HTTPS validado fora
+do loopback, política adicional e aprovação da ação. Somente metadados são lidos
+pela interface/API; não existe rota de recuperação do segredo. Não envia tokens
+a LLMs nem os inclui no backup de estado. DPAPI não isola outros processos da
+mesma conta Windows. Revogação registra horário, interrompe uso ativo e bloqueia
+novos testes no painel; invalidação no emissor continua sendo necessária.
+
+Verificação concluída na cópia instalada:
+
+- 110 testes Node aprovados, sem falhas ou ignorados; 131 arquivos conferidos por
+  SHA256. Sem dependências adicionais. Arquivos JavaScript também passaram no
+  verificador de sintaxe.
+- DPAPI real: cifrar/abrir, recusa de contexto alterado, projeto/prefixo incorretos
+  e credencial revogada. A abertura do segredo também recebe o sinal de cancelamento.
+- HTTP real próprio: token ecoado em cabeçalho/corpo não aparece no relatório;
+  redirecionamento não recebe nova requisição nem encaminha Bearer.
+- Matriz A/A, B/B, A/B, B/A: dois achados antes e duas recusas 403 após corrigir a
+  aplicação sintética. Controles dos titulares continuam 200. Resultado variável
+  ou sem controles válidos é inconclusivo; 403 com corpo completo não é aceito
+  como proteção.
+- Pela interface instalada: auditoria autenticada, matriz vulnerável e reteste
+  concluídos; PDF baixado. Os relatórios preservam contas por ID, contexto, status
+  e hashes, sem corpos ou tokens. Credenciais de teste revogadas, fixture parada,
+  campos temporários e aprovações limpos. Novos pedidos com o ID revogado foram
+  recusados antes de acessar o alvo.
+- Revogar política web ou autenticada cancela a matriz ativa. As duas políticas
+  são conferidas na mesma admissão serializada. O AgenteHX recebeu 403 nas três
+  novas rotas testadas sem chave Windows, mesmo com nonce e Origin forjados.
+- Backup de 61 arquivos restaurado e conferido em nova pasta, preservando estado
+  ativo e excluindo o cofre. Os doze pesos/projetores mantêm caminho, tamanho e
+  data do inventário inicial; nenhum conteúdo de peso foi regravado.
+
+Backup anterior: C:\LLM\Backups\hx2-v013-20261115-155231\painel-v012.zip.
+Validação exclusivamente em API loopback própria com contas e objetos sintéticos.
+Bearer manual e matriz declarada não equivalem a login por formulário, exploração
+genérica ou pentest profissional. Detalhes no [guia Security](../hx-platform/security/README.md).
+
+O [ARTEX foi avaliado](HX2-ARTEX-AVALIACAO.md) por leitura de código em commit
+fixado: cobertura, evidências versionadas, reteste e orçamentos são referências
+úteis. Nenhum código incorporado ou instalador executado. Licença AGPLv3 requer
+revisão de compatibilidade antes de copiar/adaptar código; execução e desempenho
+com nosso llama.cpp não foram testados.
+
 ## Atualização de 15/11/2026: auditoria web e validação controlada 0.12
 
 Acrescentados serviços/versões Nmap com aprovação específica, correlação opcional

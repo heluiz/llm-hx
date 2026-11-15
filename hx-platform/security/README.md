@@ -1,4 +1,4 @@
-# HX Security — versão 0.12
+# HX Security — versão 0.13
 
 O painel separa triagem estática, inventário, auditoria web/API, CVEs candidatas e
 validação sintética. Cada operação usa sessão, chave Windows e política do projeto.
@@ -40,15 +40,50 @@ associação CPE/CVE não confirma exploração nem ausência de outras vulnerab
 Na seção Auditoria web/API, conecte os projetos, escolha projeto, informe até duas
 URLs privadas da mesma origem e a autorização. Até seis GETs, incluindo duas
 origens .invalid para verificar reflexão CORS com credenciais. Sem cookies ou
-Authorization, formulários, parâmetros, descoberta de caminhos ou redirects.
+Authorization por padrão; Bearer opcional exige o cofre e autorização própria.
+Sem formulários, parâmetros, descoberta de caminhos ou redirects.
 Recusa a porta do painel e destinos públicos. TLS sempre validado. Limites:
 256 KiB por resposta, 16 KiB de cabeçalhos, três segundos por GET e 35 s por operação.
 GET pode causar efeitos em aplicações mal implementadas: confirme o escopo.
 Verifica CSP/enquadramento em HTML, nosniff, HSTS em HTTPS, atributos de cookies e
 CORS. Não guarda corpos nem nomes/valores de cookies: apenas hashes, status e
 cabeçalhos selecionados. Ausência de cabeçalho é observação, não prova de exploração.
-Reteste exige mesmo projeto/URLs; conta repetidos, novos e não observados sem
+Em modo autenticado, omite também valores de cabeçalhos para impedir vazamento
+por respostas que ecoem o token. CORS com Bearer enviado manualmente não prova
+roubo de credencial por um navegador externo.
+Reteste exige mesmo projeto/URLs/IDs de credenciais; conta repetidos, novos e não observados sem
 certificar correção completa.
+
+## Bearer e matriz de acesso declarada
+
+Em Credenciais de auditoria, selecione projeto, rótulo e prefixo de destino antes
+de guardar o token sem o texto `Bearer `. DPAPI CurrentUser cifra o segredo no
+perfil Windows; a entropia associa ID, projeto e prefixo. A API retorna somente
+metadados, sem rota para abrir o token. Outros processos do mesmo usuário Windows
+não são isolados por DPAPI: não constitui cofre contra comprometimento da conta.
+Não enviar tokens em prompts, autorizações, URLs, rótulos ou logs.
+
+Destinos IPv4 privados exatos, origem e caminho delimitados. Sem query/fragmentos,
+usuário/senha ou escapes de caminho. HTTPS validado é obrigatório fora de 127/8;
+HTTP loopback atende laboratório próprio. Sem cookies, login, renovação ou refresh.
+A política `authenticated-audit` e a aprovação da ação são adicionais a `web-audit`.
+
+Na auditoria, escolha a credencial A e aprove seu uso. Na matriz, informe duas
+URLs JSON distintas, duas credenciais diferentes, chave do identificador na raiz
+e dois identificadores de objetos próprios. A declaração é: A acessa apenas A;
+B acessa apenas B. Até quatro GETs: controles A/A e B/B, depois A/B e B/A. Controles
+precisam responder 2xx, identificadores esperados e hashes distintos. Sem controle
+válido, para após duas requisições como inconclusivo. Corpo cruzado com marcador
+e hash iguais aos do titular demonstra acesso contrário à matriz, mesmo sob 403.
+401/403/404 sem marcador indicam recusa; outras respostas são inconclusivas.
+Não descobre objetos, contas ou papéis. Respostas variáveis podem exigir revisão.
+
+Reteste conserva projeto, URLs ordenadas, credenciais, chave e objetos esperados.
+Relatório privado guarda IDs, contexto de autenticação, status e hashes, sem
+corpos ou tokens. Não atesta a autorização de outros objetos ou usuários.
+Revogar interrompe a auditoria ativa e bloqueia novo uso no painel, mantendo o
+registro cifrado e o horário. Para invalidar o token fora do HX, revogue também
+no emissor. Backup de estado exclui o cofre e a chave Windows.
 
 ## Validação controlada pronta para uso
 
@@ -71,7 +106,11 @@ Política revogada interrompe a auditoria ativa. Preservar JSON e hashes origina
 cria fixture localhost própria com banner Apache simulado, consulta CPE no NVD,
 aplica correção de cabeçalhos e executa o laboratório. Não explora Apache real.
 
-Faltam varredura autenticada, exploração genérica, força bruta, elevação, cadeias
+`npm run verify-authenticated-security` usa contas Bearer sintéticas em servidor
+loopback próprio: dois acessos indevidos antes, duas recusas depois e tokens
+ausentes dos relatórios. Cria registros DPAPI e revoga seu uso ao terminar.
+
+Faltam autenticação por cookies/formulários, exploração genérica, força bruta, elevação, cadeias
 de ataque, ZAP/Nuclei/OpenVAS, SO e malware. Não equivale a pentest profissional completo.
 
 Fontes: [Nmap versão/NSE](https://nmap.org/book/nse-vscan.html),

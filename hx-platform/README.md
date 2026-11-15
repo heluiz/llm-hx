@@ -16,6 +16,9 @@ Disponível:
 - [Security](security/README.md): auditoria web/API limitada, serviços/versões com
   aprovação adicional, CVEs candidatas NVD e laboratório HTTP/SQLi offline com
   falha e correção verificadas. Relatórios HTML/PDF e reteste do mesmo escopo.
+- Cofre Bearer com DPAPI Windows, escopo por projeto/origem/prefixo e revogação de
+  uso no painel. Matriz de acesso declarada com duas contas e dois objetos; quatro
+  GETs, controles de titularidade, reteste e resultado inconclusivo explícito.
 - Notificações privadas de chat, Developer, terminal e inventário; até 40 estados
   recentes, sem prompts, comandos ou logs. Leitura marcada somente neste navegador.
 - Preferências de atualização (10/20/60 s) e movimento reduzido, persistidas neste
@@ -74,4 +77,5 @@ ficam fora do Git. Consulte [progresso](../docs/HX2-PROGRESSO.md).
 
 Continuam em desenvolvimento: interação geral Windows/formulários, servidores MCP
 arbitrários, isolamento de Developer por projeto, histórico PostgreSQL,
-configurações avançadas de execução, correlação avançada e pentest autenticado/profissional, Cyberlab avançado.
+configurações avançadas de execução, correlação avançada, autenticação por sessão/formulários,
+pentest profissional e Cyberlab avançado. Bearer e matriz declarada já estão disponíveis.
