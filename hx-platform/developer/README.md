@@ -40,6 +40,11 @@ bibliotecas/prompts instalados. Não reinstala a distro. O loop do kit também
 aceita chave efêmera local sem alterar os padrões dos atalhos existentes.
 A chave expira com o servidor; o campo gerado no opencode.json é invalidado ao fim.
 
+A [pesquisa MCP opcional](../tools/README.md) consulta até quatro páginas
+previamente autorizadas em navegador separado. A concessão é somente de leitura,
+limitada à rodada e não entrega a chave Windows ao agente. A rodada sem pesquisa
+continua usando a configuração anterior.
+
 O agente continua sem disco C:, interop Windows ou sudo. Porém os projetos usam
 o mesmo usuário Linux: **não há sandbox de sistema operacional por projeto**.
 A aprovação identifica o projeto solicitado, mas não restringe todas as permissões

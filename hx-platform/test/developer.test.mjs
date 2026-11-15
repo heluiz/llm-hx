@@ -34,6 +34,16 @@ test('modelo com falha e descarregado e a reserva liberada',async t=>{
   const job=await service.start({project:'p',model:'fixture',allowExecution:true});await service.active.done;
   assert.equal((await service.jobs()).jobs.find(r=>r.id===job.id).status,'error');assert.equal(stopped,1);assert.equal(released,1);
 });
+test('pesquisa MCP e limitada a concessao da rodada e sua chave nao entra no historico',async t=>{
+  const data=await mkdtemp(join(tmpdir(),'hx-developer-mcp-'));t.after(()=>rm(data,{recursive:true,force:true}));let issued=0,revoked=0;
+  const token='f'.repeat(64),url='https://playwright.dev/docs/intro';
+  const service=new DeveloperService({data,projects:{detail:async()=>({}),call:async input=>{assert.equal(input.mcp.token,token);assert.ok(input.mcp.source.includes('class Relay'));return {code:0,project:{counts:{pending:0,done:1}},log:{text:'grant='+token}};}},
+    tools:{issue:input=>{issued++;assert.deepEqual(input.urls,[url]);return {token,endpoint:'http://127.0.0.1:8077/api/agent-tools',urls:[url]};},revoke:value=>{assert.equal(value,token);revoked++;}},
+    models:async()=>({models:[{id:'fixture'}]}),config:async()=>({}),source:async()=> 'runner',lease:async()=>async()=>{},session:()=>({key:'model-key',start:async()=>{},stop:async()=>{}})});
+  const job=await service.start({project:'p',model:'fixture',allowExecution:true,research:{allowRead:true,urls:[url]}});await service.active.done;
+  const record=JSON.parse(await readFile(join(data,job.id,'job.json'),'utf8'));
+  assert.equal(issued,1);assert.equal(revoked,1);assert.ok(!JSON.stringify(record).includes(token));assert.equal(record.research.relayHash.length,64);assert.equal(record.status,'completed');
+});
 test('cancelamento repete a parada quando chega antes dos metadados WSL',async t=>{
   const data=await mkdtemp(join(tmpdir(),'hx-developer-'));t.after(()=>rm(data,{recursive:true,force:true}));
   let started,finish,stops=0;const running=new Promise(resolve=>{started=resolve;});

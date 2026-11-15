@@ -1,6 +1,7 @@
 import {updateDeveloperModels} from './developer.js';
 import './security-lab.js';
 import './windows.js';
+import './browser.js';
 const el = id => document.getElementById(id);
 const format = n => typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits:1 }) : '—';
 function card(label, value, detail) {

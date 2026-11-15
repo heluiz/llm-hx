@@ -2,9 +2,9 @@ const el=id=>document.getElementById(id);
 let connected=false,polling=false,detailSignature='',jobSignature='',selectedProject=null,jobActive=false;
 function updateRunButton(){el('developer-run').disabled=jobActive||!selectedProject||selectedProject.counts.pending===0||selectedProject.loopRunning||selectedProject.chatRunning;}
 const labels={queued:'na fila',loading:'carregando modelo',running:'executando',stopping:'interrompendo',completed:'concluída',checkpoint:'limite da rodada',cancelled:'cancelada',interrupted:'interrompida',blocked:'tarefas bloqueadas',error:'com erro'};
-export async function api(path,body,extraHeaders={}){
+export async function api(path,body,extraHeaders={},signal){
   const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});const {token}=await auth.json();
-  const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(body?{'Content-Type':'application/json'}:{}),...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
+  const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(body?{'Content-Type':'application/json'}:{}),...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Operação indisponível');return result;
 }
 export function updateDeveloperModels(models,preferred){
@@ -45,19 +45,22 @@ async function refresh(){
   }catch(error){el('developer-status').textContent=error.message;}finally{polling=false;}
 }
 el('developer-connect').addEventListener('click',refresh);
-el('developer-project').addEventListener('change',()=>{el('developer-authorize').checked=false;selectedProject=null;updateRunButton();detail().catch(error=>el('developer-status').textContent=error.message);});
+el('developer-project').addEventListener('change',()=>{el('developer-authorize').checked=false;el('developer-research').checked=false;selectedProject=null;updateRunButton();detail().catch(error=>el('developer-status').textContent=error.message);});
+el('developer-urls').addEventListener('input',()=>{el('developer-research').checked=false;});
 el('developer-create').addEventListener('submit',async event=>{
   event.preventDefault();const button=el('developer-create-button');button.disabled=true;
   try{
     const project=await api('/api/developer/projects',{name:el('developer-name').value.trim(),description:el('developer-spec').value.trim(),tasks:el('developer-plan').value.split('\n').map(s=>s.trim()).filter(Boolean)});
-    await refresh();el('developer-project').value=project.name;el('developer-authorize').checked=false;await detail();el('developer-status').textContent='Projeto criado com plano e histórico Git. Revise antes de executar.';
+    await refresh();el('developer-project').value=project.name;el('developer-authorize').checked=false;el('developer-research').checked=false;await detail();el('developer-status').textContent='Projeto criado com plano e histórico Git. Revise antes de executar.';
   }catch(error){el('developer-status').textContent=error.message;}finally{button.disabled=false;}
 });
 el('developer-run').addEventListener('click',async()=>{
   const project=el('developer-project').value,model=el('developer-model').value;
   if(!project||!model||!el('developer-authorize').checked){el('developer-status').textContent='Selecione projeto e modelo e autorize a edição e os testes.';return;}
+  const research=el('developer-research').checked?{allowRead:true,urls:el('developer-urls').value.split('\n').map(url=>url.trim()).filter(Boolean)}:null;
+  if(research&&(research.urls.length<1||research.urls.length>4)){el('developer-status').textContent='Informe de uma a quatro URLs HTTPS para a pesquisa autorizada.';return;}
   el('developer-run').disabled=true;
-  try{await api('/api/developer/jobs',{project,model,minutes:Number(el('developer-minutes').value),allowExecution:true});el('developer-authorize').checked=false;await refresh();}
+  try{const run=research?(await import('./windows.js')).windowsApi:api;await run('/api/developer/jobs',{project,model,minutes:Number(el('developer-minutes').value),allowExecution:true,...(research?{research}:{})});el('developer-authorize').checked=false;el('developer-research').checked=false;await refresh();}
   catch(error){el('developer-status').textContent=error.message;}finally{updateRunButton();}
 });
 setInterval(()=>{if(connected&&!document.hidden)refresh();},8000);

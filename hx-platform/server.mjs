@@ -12,6 +12,8 @@ import {ProjectService} from './developer/projects.mjs';
 import {SecurityService,reportHtml} from './security/service.mjs';
 import {CyberlabService} from './cyberlab/service.mjs';
 import {WindowsService,prepareWindowsControl} from './windows/service.mjs';
+import {BrowserService} from './browser/service.mjs';
+import {ToolGrants} from './tools/grants.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -19,10 +21,11 @@ const assets = new Map([
   ['/developer.js', ['developer.js', 'text/javascript; charset=utf-8']],
   ['/security-lab.js', ['security-lab.js', 'text/javascript; charset=utf-8']],
   ['/windows.js', ['windows.js', 'text/javascript; charset=utf-8']],
+  ['/browser.js', ['browser.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),developer=new DeveloperService({projects}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),tools=new ToolGrants({browser}),developer=new DeveloperService({projects,tools}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -39,12 +42,36 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     const developerWrite=req.method==='POST'&&(['/api/developer/projects','/api/developer/jobs'].includes(req.url)||/^\/api\/developer\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const labWrite=req.method==='POST'&&['/api/security/audit','/api/cyberlab/answer','/api/cyberlab/lab'].includes(req.url);
     const windowsWrite=req.method==='POST'&&req.url==='/api/windows/run';
-    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
-    if((chatRequest||developerWrite||labWrite||windowsWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
+    const browserWrite=req.method==='POST'&&req.url==='/api/browser/read';
+    const agentRequest=req.method==='POST'&&req.url==='/api/agent-tools';
+    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
+    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
     try {
-      if(req.url.startsWith('/api/windows/')){
+      if(agentRequest){
+        const bearer=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');
+        if(!bearer){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Concessao obrigatoria'}));return;}
+        if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+        const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
+        try{const result=await tools.call(bearer[1],await readJson(req),{signal:controller.signal});res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));}
+        catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Ferramenta indisponivel ou fora da concessao'}));}return;
+      }
+      if(req.url.startsWith('/api/windows/')||req.url.startsWith('/api/browser/')){
         if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
         if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Chave Windows invalida. Reabra o atalho ABRIR-CONTROLES-WINDOWS.bat.'}));return;}
+      }
+      if(req.url.startsWith('/api/browser/')){
+        try{
+          let result;
+          if(browserWrite){
+            if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+            const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
+            result=await browser.read(await readJson(req),{signal:controller.signal});
+          }else if(/^\/api\/browser\/pages\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await browser.list(req.url.split('/').at(-1));
+          else{res.writeHead(404).end('Nao encontrado');return;}
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
+        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Leitura indisponivel. Confira pagina HTTPS publica, escopo, navegador e disponibilidade.'}));}return;
+      }
+      if(req.url.startsWith('/api/windows/')){
         try{
           let result;
           if(windowsWrite){
@@ -77,6 +104,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           if(developerWrite){
             if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
             const input=await readJson(req);
+            if(req.url==='/api/developer/jobs'&&input.research!=null&&(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Use o atalho de controles para autorizar pesquisa no navegador'}));return;}
             result=req.url==='/api/developer/projects'?await projects.create(input):req.url==='/api/developer/jobs'?await developer.start(input):await developer.cancel(req.url.split('/')[4]);
           }else if(req.url==='/api/developer/projects')result=await projects.list();
           else if(/^\/api\/developer\/projects\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await projects.detail(req.url.split('/').at(-1));
@@ -114,7 +142,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(await evaluations())); return;
       }
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.7.0' })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.8.0' })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -122,8 +150,9 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       res.writeHead(200, { 'Content-Type':asset[1] }).end(body);
     } catch(error) { if(!res.headersSent)res.writeHead(error.status||503, { 'Content-Type':'application/json' }).end(JSON.stringify({ error:error.status?'Pedido JSON invalido ou excessivo':'Serviço temporariamente indisponível' })); }
   });
-  server.closeChat=()=>{chat.close();return developer.close();};
-  server.on('close',()=>{chat.close();developer.close().catch(()=>{});});
+  tools.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/agent-tools`:null;
+  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close()]);};
+  server.on('close',()=>{server.closeChat().catch(()=>{});});
   return server;
 }
 
@@ -148,12 +177,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Porta inválida');
   const root=process.env.LLMHX_ROOT||'C:\\LLM';
   const history=new HistoryStore({root});
-  const projects=new ProjectService();const developer=new DeveloperService({root,projects});
+  const projects=new ProjectService(),browser=new BrowserService({root,projects}),tools=new ToolGrants({browser});
+  const developer=new DeveloperService({root,projects,tools});
   let recovery;
-  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile()};}
+  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile(),browser:await browser.reconcile()};}
   catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
   const windowsControl={key:null};
-  const server = createServer({history,recovery,projects,developer,windowsControl});
+  const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools});
   server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
   server.listen(port, '127.0.0.1', async () => {
     console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`);

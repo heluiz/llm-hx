@@ -145,6 +145,13 @@ def main(request):
         run_dir.mkdir(parents=True, exist_ok=False)
         environment = {key: value for key, value in os.environ.items() if key in ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'SHELL', 'TERM', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME')}
         environment.update(AGENTE_HX_BIN='/opt/agente-hx/bin', AGENTE_HX_API_KEY=key, AGENTE_HX_OUTPUT_TOKENS='2048', HX_PLATFORM_RUN_ID=run_id)
+        mcp = request.get('mcp')
+        if mcp is not None:
+            if not isinstance(mcp, dict) or not isinstance(mcp.get('source'), str) or len(mcp['source']) > 12000 or not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{4,5}/api/agent-tools', mcp.get('endpoint', '')) or not re.fullmatch('[a-f0-9]{64}', mcp.get('token', '')) or not isinstance(mcp.get('urls'), list) or not 1 <= len(mcp['urls']) <= 4 or any(not isinstance(url, str) or not url.startswith('https://') or len(url) > 2048 for url in mcp['urls']):
+                raise ValueError('Concessao MCP invalida')
+            helper = run_dir / 'hx-tools.py'
+            helper.write_text(mcp['source'], encoding='utf-8')
+            environment.update(AGENTE_HX_MCP_FILE=str(helper), HX_TOOLS_URL=mcp['endpoint'], HX_TOOLS_TOKEN=mcp['token'], HX_TOOLS_URLS=json.dumps(mcp['urls']))
         stop = threading.Event()
         with (run_dir / 'runner.log').open('wb') as log:
             child = subprocess.Popen(['/usr/bin/bash', '-s', '--', path.name, '--agente', 'opencode', '--tentativas', '4', '--minutos', str(minutes), '--rodadas', '1', '--porta', '8091', '--verificacao', '1'],
@@ -184,7 +191,10 @@ def main(request):
                     options = settings.get('provider', {}).get('llamacpp', {}).get('options', {})
                     if options.get('apiKey') == key:
                         options['apiKey'] = 'expired-local-session'
-                        configuration.write_text(json.dumps(settings), encoding='utf-8')
+                    if mcp and isinstance(settings.get('mcp', {}).get('hx_browser'), dict):
+                        settings['mcp']['hx_browser']['enabled'] = False
+                        settings['mcp']['hx_browser']['environment']['HX_TOOLS_TOKEN'] = 'expired-capability'
+                    configuration.write_text(json.dumps(settings), encoding='utf-8')
                 except Exception:
                     pass
         return {'code': child.returncode, 'project': overview(path), 'log': read(run_dir / 'runner.log', 16384, True)}
@@ -219,8 +229,8 @@ def main(request):
 
 if __name__ == '__main__':
     try:
-        raw = sys.stdin.buffer.read(32769)
-        if len(raw) > 32768:
+        raw = sys.stdin.buffer.read(65537)
+        if len(raw) > 65536:
             raise ValueError('Pedido excessivo')
         print(json.dumps({'ok': True, 'result': main(json.loads(raw))}, ensure_ascii=True))
     except Exception as error:

@@ -5,9 +5,9 @@ function receiveKey(){
   if(bootstrap&&/^[a-f0-9]{64}$/.test(bootstrap)){sessionStorage.setItem('hx-windows-key',bootstrap);history.replaceState(null,'','#windows');el('windows').scrollIntoView();}
 }
 receiveKey();addEventListener('hashchange',receiveKey);
-function windowsApi(path,body){
+export function windowsApi(path,body,signal){
   const key=sessionStorage.getItem('hx-windows-key');if(!key)throw Error('Abra o atalho ABRIR-CONTROLES-WINDOWS.bat para habilitar os controles Windows.');
-  return api(path,body,{'X-HX-Windows':key});
+  return api(path,body,{'X-HX-Windows':key},signal);
 }
 const labels={'export-documents':'Exportar documentos','open-folder':'Abrir pasta','open-plan':'Abrir plano no Bloco de Notas'};
 async function exportsList(selected=''){

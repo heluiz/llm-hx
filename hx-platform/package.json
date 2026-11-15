@@ -1,8 +1,24 @@
 {
   "name": "llm-hx-platform",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22"},
-  "scripts": {"start": "node server.mjs", "test": "node --test", "evaluate": "node evaluation/run.mjs", "cancel-evaluation": "node evaluation/cancel.mjs", "verify-recovery": "node scripts/verify-recovery.mjs", "verify-python": "node scripts/verify-python.mjs", "verify-developer": "node scripts/verify-developer.mjs", "verify-developer-cancel": "node scripts/verify-developer-cancel.mjs"}
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "evaluate": "node evaluation/run.mjs",
+    "cancel-evaluation": "node evaluation/cancel.mjs",
+    "verify-recovery": "node scripts/verify-recovery.mjs",
+    "verify-python": "node scripts/verify-python.mjs",
+    "verify-developer": "node scripts/verify-developer.mjs",
+    "verify-developer-cancel": "node scripts/verify-developer-cancel.mjs",
+    "verify-browser": "node scripts/verify-browser.mjs",
+    "verify-research-agent": "node scripts/verify-research-agent.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
 }

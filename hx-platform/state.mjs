@@ -59,7 +59,7 @@ export function createState({ root = process.env.LLMHX_ROOT || 'C:\\LLM', metric
       const [files, measurement, config] = await Promise.all([
         inventory(root), metrics().catch(() => ({ warnings: ['Falha na coleta de telemetria; tente novamente'] })), loadConfig().catch(()=>null)
       ]);
-      cached = { version: '0.7.0', mode: 'local-chat', sampledAt: new Date().toISOString(), ...files,
+      cached = { version: '0.8.0', mode: 'local-chat', sampledAt: new Date().toISOString(), ...files,
         preferredModel: typeof config?.modeloPadrao==='string' ? config.modeloPadrao : null,
         metrics: measurement, warnings: [...files.warnings, ...(measurement.warnings || [])] };
       expires = Date.now()+ttl;

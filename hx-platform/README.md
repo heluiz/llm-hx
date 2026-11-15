@@ -1,7 +1,10 @@
-# Painel local — versão 0.7
+# Painel local — versão 0.8
 
 Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
-Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
+Para pesquisa, requer Microsoft Edge e a biblioteca Playwright Core fixada no
+package-lock.json. Instale com `npm ci --ignore-scripts --no-audit --no-fund`.
+É um pacote (~14 MB descompactado), sem download de navegador. Não há APIs pagas
+ou fontes externas na interface. Chat e telemetria continuam sem depender dele.
 
 Na pasta `hx-platform`, execute `node server.mjs` e acesse
 http://127.0.0.1:8077. Ctrl+C encerra somente o painel.
@@ -40,7 +43,9 @@ O [Cyberlab e Professor](cyberlab/README.md) oferece aulas, exercícios e duas
 simulações sintéticas. A [ponte Windows](windows/README.md) exporta os documentos
 do projeto e abre a pasta/plano com chave privada e autorização da operação.
 O atalho `ABRIR-CONTROLES-WINDOWS.bat` habilita esses controles na aba.
+O módulo [Pesquisa](browser/README.md) lê documentos públicos em Edge descartável;
+o [MCP por rodada](tools/README.md) permite ao Developer consultar páginas aprovadas.
 São implementações iniciais: controle geral do Windows,
-navegação autônoma, terminal, adaptadores MCP, pentest de rede e gestão de VMs
+interação com formulários, terminal, catálogo genérico MCP, pentest de rede e gestão de VMs
 continuam pendentes. Nenhum botão executa essas funções ainda não implementadas.
 O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.

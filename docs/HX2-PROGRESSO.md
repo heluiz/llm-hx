@@ -1,5 +1,62 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: pesquisa Playwright e MCP por rodada 0.8
+
+Pesquisa disponível no painel e opcionalmente no HX Developer. Reutiliza Edge
+instalado, com navegador/contexto descartável, sem perfil pessoal, scripts da
+página, downloads ou formulários. A autorização é de URLs HTTPS públicas exatas;
+destinos privados/especiais são recusados. Um proxy CONNECT autenticado fixa os
+IPv4 públicos verificados antes da leitura; redirecionamentos fora da lista e
+recursos adicionais são bloqueados. TLS permanece validado.
+
+A pesquisa exige a chave privada Windows. O OpenCode recebe apenas uma concessão
+efêmera de `hx_read_page`, válida para o projeto e a rodada, com até quatro
+tentativas nas páginas aprovadas. O MCP Python stdio anuncia uma ferramenta, sem
+instalar pacotes no WSL ou mudar a configuração global. Foi usado o formato V1
+compatível com o OpenCode 1.19.5 existente; não houve atualização do agente.
+
+Foi acrescentado apenas `playwright-core` 1.65.1, fixado com lock/integridade,
+~14 MB descompactado. Instalado com scripts npm desabilitados no código e na cópia
+da Área de Trabalho. Nenhum navegador, modelo ou pacote de sistema foi baixado.
+Inferência segue local; a pesquisa opcional consulta os sites explicitamente aprovados.
+
+Validação real:
+
+- Edge 157.0.4341.60 leu a documentação oficial: título `Installation | Playwright`,
+  3.688 caracteres, uma conexão de túnel, 18.175 bytes e cinco recursos bloqueados.
+  Evidência inicial `9ec0a7e6ae82bbe1392d143ac168f611`.
+- Projeto próprio `hx-research-20261115-bd4eac`, execução
+  `25790c0cda9c4fe4461703f470092c97`: Qwen3-Coder consultou a página pelo MCP,
+  criou pesquisa.md/pesquisa.py/testes e concluiu uma tarefa em aproximadamente
+  124 s. Dois testes pytest passaram novamente em verificação independente.
+  A consulta real foi associada ao job: `f1924dc1be8fdcc1f379b71e474bf727`.
+- Commits locais do projeto: `99b8f4b` (criação), `75d4399` (rodada), `4492083`
+  (relatório). A chave de inferência e a concessão foram invalidadas no arquivo
+  gerado; .agente não entrou no Git do projeto.
+- Leitura pela interface da cópia instalada concluída, com fonte/histórico/hash.
+  Cancelamento pela interface preservou o registro
+  `186d3676bf5b1aff166e965214bac1f0` com status cancelled.
+- Chamadas reais do AgenteHX para pesquisa e ativação de pesquisa no Developer,
+  usando somente a sessão comum e sem chave Windows, receberam HTTP 403.
+
+57 testes Node aprovados: validação de URL/DNS, pinagem/proxy autenticado, teto de
+tráfego, bloqueios de navegação, cancelamento, recuperação sem reler a rede,
+concessões/limites/revogação, origem e proteção de credenciais, além da regressão
+dos módulos anteriores. Dezesseis testes específicos passaram da cópia instalada.
+Verificação Python aprovou ponte, triagem, labs, Bash, MCP stdio e conexão real do
+OpenCode sem carregar modelo. Não houve varredura de rede nem teste intrusivo.
+
+Backup 0.7 em `C:\LLM\Backups\hx2-v08-20261115-092729`, com hashes conferidos.
+Painel instalado em 0.8; 73 arquivos e loop do kit sincronizados. Saúde ready,
+recuperação de pesquisa sem pendências, log de erro vazio, modelo/reserva liberados.
+Modelos, tuning, configurações globais e projetos anteriores preservados; sem push.
+
+Limites: leitura de texto em páginas sem dependência de JavaScript; sem login,
+formulários ou interação geral. Não é VM para amostras. O Bash do agente conserva
+suas permissões Linux anteriores, inclusive possível rede, fora desta concessão.
+Terminal com escopo, catálogo genérico MCP, coordenação imagem/voz, Security
+profissional, VMs e qualificação completa continuam pendentes.
+
 ## Atualização de 15/11/2026: reserva dos atalhos e ponte Windows 0.7
 
 Atalhos de texto e do agente agora adquirem a mesma reserva verificável do painel.

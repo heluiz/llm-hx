@@ -6,6 +6,7 @@ import {inventory} from '../state.mjs';
 import {loadConfig} from '../evaluation/config.mjs';
 import {ModelSession,acquireLease,atomicJson} from '../evaluation/session.mjs';
 import {inspectProcess} from '../runtime/lease.mjs';
+import {researchScope} from '../browser/policy.mjs';
 
 async function loopSource(){
   const paths=[new URL('../../LLM_HX/9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url),new URL('../../9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url)];
@@ -14,24 +15,26 @@ async function loopSource(){
 }
 export class DeveloperService {
   constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',projects=new ProjectService(),data=join(root,'HX-state','developer'),config=loadConfig,models=()=>inventory(root),source=loopSource,
-    lease=details=>acquireLease(root,details),session=options=>new ModelSession(options)}={}){
-    Object.assign(this,{root,projects,data,config,models,source,lease,session});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};
+    lease=details=>acquireLease(root,details),session=options=>new ModelSession(options),tools}={}){
+    Object.assign(this,{root,projects,data,config,models,source,lease,session,tools});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};
   }
   async start(input){
     if(this.active)throw Error('Uma tarefa de desenvolvimento ja esta ativa');
     if(!input||input.allowExecution!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.model!=='string')throw Error('Autorize a execucao no projeto selecionado');
     const minutes=input.minutes??3;if(!Number.isInteger(minutes)||minutes<1||minutes>10)throw Error('Limite de tempo invalido');
+    const research=researchScope(input.research);if(research&&!this.tools)throw Error('Pesquisa MCP requer o painel local');
     const project=await this.projects.detail(input.project);if(project.loopRunning||project.chatRunning)throw Error('Projeto ocupado');if(project.counts?.pending===0)throw Error('Projeto sem tarefas pendentes');
     const {models}=await this.models();const model=models.find(m=>m.id===input.model);if(!model)throw Error('Modelo nao encontrado');
     if(this.active)throw Error('Uma tarefa de desenvolvimento ja esta ativa');
     const id=randomBytes(16).toString('hex'),controller=new AbortController();
     const record={id,project:input.project,model:model.id,minutes,status:'queued',createdAt:new Date().toISOString(),controller:this.controller,approval:{project:input.project,at:new Date().toISOString(),actions:['read-project','edit-project','run-verification','local-git'],environment:'WSL-agente'}};
+    if(research){record.research={urls:research.urls,maximumReads:4};record.approval.actions.push('read-approved-public-pages');}
     this.active={id,controller,record};
     this.active.done=this.run(record,model,controller).catch(()=>{});
     return {id,status:record.status};
   }
   async run(record,model,controller){
-    const directory=join(this.data,record.id);let release,session;
+    const directory=join(this.data,record.id);let release,session,grant;
     const save=()=>atomicJson(join(directory,'job.json'),record);
     try{
       await mkdir(directory,{recursive:true});await save();
@@ -40,6 +43,8 @@ export class DeveloperService {
       record.status='loading';await save();
       session=this.session({root:this.root,model,config,context:16384,signal:controller.signal,lease:release,directory});
       await session.start();record.status='running';await save();
+      let mcp;
+      if(record.research){grant=this.tools.issue({project:record.project,jobId:record.id,urls:record.research.urls,minutes:record.minutes});mcp={...grant,source:await readFile(new URL('../tools/stdio.py',import.meta.url),'utf8')};record.research.relayHash=createHash('sha256').update(mcp.source).digest('hex');await save();}
       let stopping;
       const stop=()=>stopping??=(this.projects.call({action:'stop',name:record.project,id:record.id}).catch(()=>{}).finally(()=>{stopping=null;}));
       controller.signal.addEventListener('abort',stop,{once:true});
@@ -47,12 +52,14 @@ export class DeveloperService {
       // Cancellation can arrive before the WSL process metadata is written.
       const stopTimer=setInterval(()=>{if(controller.signal.aborted)stop();},500);
       let result;
-      try{result=await this.projects.call({action:'run',name:record.project,id:record.id,minutes:record.minutes,key:session.key,source});}
+      try{result=await this.projects.call({action:'run',name:record.project,id:record.id,minutes:record.minutes,key:session.key,source,...(mcp?{mcp}:{})});}
       finally{clearInterval(stopTimer);controller.signal.removeEventListener('abort',stop);if(stopping)await stopping;}
       record.code=result.code;record.result=result.project;record.log={...result.log,text:result.log.text.split(session.key).join('[redacted]')};
+      if(grant)record.log.text=record.log.text.split(grant.token).join('[redacted]');
       record.status=controller.signal.aborted?'cancelled':result.code===0?(result.project.counts?.blocked?'blocked':'completed'):result.code===4?'checkpoint':'error';
     }catch(error){record.status=controller.signal.aborted?'cancelled':'error';record.error=String(error.message).slice(0,200);}
     finally{
+      if(grant)this.tools.revoke(grant.token);
       try{if(session)await session.stop();}finally{
         try{if(release)await release();}finally{try{record.finishedAt=new Date().toISOString();await save();}finally{this.active=null;}}
       }
