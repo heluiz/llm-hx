@@ -33,3 +33,34 @@ na arquitetura existente, com implementação independente e limites obrigatóri
 Não substituir o HX nem instalar o ARTEX inteiro nesta etapa. Uma prova futura
 com ARTEX deve usar versão fixada, dados sintéticos e ambiente separado, após
 revisão da licença e dos recursos.
+
+## Aplicação no HX e uso de modelos
+
+Os conceitos de cobertura, vínculo de evidências e reteste foram implementados
+independentemente no HX 0.14, sem copiar código ou iniciar ARTEX.
+
+O ARTEX aceita [Ollama e endpoints OpenAI-compatible](https://github.com/BaaRai/ARTEX/blob/f0be3ae51f8c63a89b58095cbf6d7ce041d7d044/agent/provider.go).
+Isso permite configurar um endpoint llama.cpp compatível; a combinação específica
+com nossos modelos ainda requer prova prática de tool calling, contexto e memória.
+Não instala pesos por conta dessa configuração. Dentro de Docker, localhost é o
+container: o endereço do servidor no host e a restrição de acesso precisam ser
+configurados corretamente, sem publicar a inferência na rede desnecessariamente.
+
+Para esta RTX 4070 de 8 GB, começar com um modelo local e um worker é a opção a
+avaliar primeiro, respeitando a reserva de GPU do HX. A compatibilidade de protocolo
+não mede a qualidade do planejamento autônomo. Para tarefas mais complexas, comparar
+um modelo de API em laboratório pequeno com orçamento explícito antes de adotar;
+conteúdo enviado ao provider passa a sair da máquina. Nenhuma API paga foi ativada.
+
+Se “cloud” significava Claude, tanto Claude quanto OpenAI são configurados aqui
+por API. [ChatGPT e API têm cobranças separadas](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+Em 15/11/2026, [planos Pro/Business elegíveis podem ativar créditos de API](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions);
+Plus não é elegível para esse benefício. A [documentação do Claude](https://support.claude.com/en/articles/9876003-why-is-claude-api-usage-billed-separately-from-my-paid-claude-plan)
+também separa os produtos e informa créditos mensais em Max, Ultra e Team. Verificar
+elegibilidade, ativação, saldo e limites reais da conta; assinatura não significa
+uso irrestrito da API nem login direto da assinatura no ARTEX.
+
+O ARTEX é mais amplo como ferramenta especializada de pentest autônomo, segundo
+seus módulos e documentação. O HX tem escopo mais abrangente de central local:
+chat, programação, imagem/voz, GPU e laboratório. Essa comparação funcional não é
+benchmark nem atestado de confiabilidade do ARTEX.

@@ -16,6 +16,9 @@ Disponível:
 - [Security](security/README.md): auditoria web/API limitada, serviços/versões com
   aprovação adicional, CVEs candidatas NVD e laboratório HTTP/SQLi offline com
   falha e correção verificadas. Relatórios HTML/PDF e reteste do mesmo escopo.
+- Cobertura por verificação, evidências vinculadas e SHA256 dos relatórios;
+  reteste com reprodução, correção no escopo e incerteza explícitas. Relatórios
+  anteriores continuam legíveis, sem receber comprovação retroativa.
 - Cofre Bearer com DPAPI Windows, escopo por projeto/origem/prefixo e revogação de
   uso no painel. Matriz de acesso declarada com duas contas e dois objetos; quatro
   GETs, controles de titularidade, reteste e resultado inconclusivo explícito.

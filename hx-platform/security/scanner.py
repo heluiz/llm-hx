@@ -46,9 +46,10 @@ def scan(root):
                     continue
                 total += len(source)
                 relative = str(path.relative_to(root))
-                files.append({'file': relative, 'sha256': hashlib.sha256(source).hexdigest()})
+                files.append({'file': relative, 'sha256': hashlib.sha256(source).hexdigest(), 'parsed': False})
                 try:
                     tree = ast.parse(source, filename=relative)
+                    files[-1]['parsed'] = True
                 except (SyntaxError, ValueError):
                     unparsed += 1
                     continue

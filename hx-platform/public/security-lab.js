@@ -1,3 +1,4 @@
+import {renderEvidence} from './security-evidence.js';
 const el=id=>document.getElementById(id);let lastReport=null;
 async function api(path,body,html=false){
   const {token}=await(await fetch('/api/session')).json();
@@ -9,12 +10,12 @@ el('security-connect').addEventListener('click',async()=>{
   try{const report=await api('/api/developer/projects');el('security-project').replaceChildren(...report.projects.map(project=>{const option=document.createElement('option');option.value=project.name;option.textContent=project.name;return option;}));el('security-status').textContent='Escolha um projeto e autorize somente a leitura estática.';el('security-authorize').checked=false;}
   catch(error){el('security-status').textContent=error.message;}
 });
-el('security-project').addEventListener('change',()=>{el('security-authorize').checked=false;el('security-baseline').replaceChildren(new Option('Sem comparação',''));lastReport=null;el('security-download').disabled=true;el('security-pdf').disabled=true;});
+el('security-project').addEventListener('change',()=>{el('security-authorize').checked=false;el('security-baseline').replaceChildren(new Option('Sem comparação',''));lastReport=null;renderEvidence(el('security-evidence'),null);el('security-download').disabled=true;el('security-pdf').disabled=true;});
 el('security-audit').addEventListener('click',async()=>{
   if(!el('security-authorize').checked||!el('security-project').value){el('security-status').textContent='Escolha o projeto e autorize a leitura.';return;}
   el('security-audit').disabled=true;
   try{
-    const report=await api('/api/security/audit',{project:el('security-project').value,allowRead:true,...(el('security-baseline').value?{previous:el('security-baseline').value}:{})});lastReport=report.id;el('security-download').disabled=false;el('security-pdf').disabled=false;
+    const report=await api('/api/security/audit',{project:el('security-project').value,allowRead:true,...(el('security-baseline').value?{previous:el('security-baseline').value}:{})});lastReport=report.id;renderEvidence(el('security-evidence'),report);el('security-download').disabled=false;el('security-pdf').disabled=false;
     el('security-status').textContent=`${report.coverage.files} arquivos Python analisados · ${report.findings.length} indícios · ${report.coverage.skipped} ignorados · ${report.coverage.unparsed} não interpretados${report.coverage.limited?' · limite de cobertura atingido':''}. Ausência de indícios não comprova segurança.`;
     if(report.comparison)el('security-status').textContent+=` Reteste: ${report.comparison.remaining} repetidos, ${report.comparison.new} novos, ${report.comparison.notObserved} não observados; alterações de linha e cobertura podem afetar a comparação.`;
     el('security-findings').replaceChildren(...report.findings.map(finding=>{const row=document.createElement('tr');for(const value of [finding.file,finding.line,finding.cwe,finding.severity,finding.message]){const td=document.createElement('td');td.textContent=value;row.append(td);}return row;}));

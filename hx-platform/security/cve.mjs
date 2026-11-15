@@ -1,3 +1,4 @@
+import {completeReport} from './evidence.mjs';
 import {readHttp} from './http-read.mjs';
 import {readFile,mkdir,lstat,copyFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -37,7 +38,7 @@ export class CveService {
         const response=await this.read(url,{timeout:15000,maxBytes:2097152,signal:combined});combined.throwIfAborted();if(response.status!==200)throw Error('NVD indisponivel ou limite remoto');result=nvdSummary(JSON.parse(response.body.toString('utf8')),cpe);result.responseSha256=response.sha256;await mkdir(this.data,{recursive:true});await atomicJson(path,result);
       }
       combined.throwIfAborted();await copyFile(join(this.network.data,report.id+'.json'),join(this.network.data,report.id+'.before-cve-'+this.now()+'.json'));
-      report.cveLookups=[...(report.cveLookups||[]),result];await atomicJson(join(this.network.data,report.id+'.json'),report);return report;
+      report.cveLookups=[...(report.cveLookups||[]),result];completeReport(report);await atomicJson(join(this.network.data,report.id+'.json'),report);return report;
     }finally{this.active=null;finish();}
   }
   async close(){if(this.active){this.active.controller.abort();await this.active.done;}}

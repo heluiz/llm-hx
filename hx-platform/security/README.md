@@ -1,4 +1,4 @@
-# HX Security — versão 0.13
+# HX Security — versão 0.14
 
 O painel separa triagem estática, inventário, auditoria web/API, CVEs candidatas e
 validação sintética. Cada operação usa sessão, chave Windows e política do projeto.
@@ -93,6 +93,39 @@ offline e pasta temporária própria; nenhum projeto é montado. Quatro requisi�
 verificam login inválido recusado, válido aceito, desvio SQL na versão vulnerável
 e rejeição após parametrização. Não aceita alvo externo. Encerramento limitado a
 12 s; não é ambiente para malware ou código desconhecido.
+
+## Cobertura e reteste com controles
+
+Relatórios novos de AST, HTTP, matriz, inventário e laboratório registram fontes
+por ID, horário disponível e SHA256, além do vínculo de cada achado às fontes.
+O HTTP conserva os hashes/status das três respostas por URL (controle e duas
+origens CORS); não grava os corpos nem novos valores de cabeçalhos. A matriz
+conserva contas/objetos por ID e quatro respostas. AST associa arquivos e estado
+de parsing às seis regras. Inventário distingue portas solicitadas sem resposta
+registrada e referências XML; consultas NVD continuam somente candidatas.
+
+A cobertura distingue observado, não observado, não aplicável e inconclusivo.
+Execuções incompletas, arquivos omitidos/não interpretados, limites atingidos ou
+fontes ausentes produzem lacunas. Classes e superfícies não listadas não foram
+testadas. O painel e o HTML/PDF exibem cobertura, fontes, vínculos e limitações.
+
+Reteste guarda ID/revisão/hash do relatório anterior e um veredito por achado:
+reproduzido, corrigido no escopo ou inconclusivo. Na matriz, correção exige controles
+dos titulares e recusa cruzada. Para configuração HTTP, exige controle 2xx com
+mesmo status/hash do conteúdo e sondagens completas. Conteúdo variável, bloqueio
+ou origem histórica sem manifesto deixa a conclusão inconclusiva. AST nunca
+confirma correção/exploração por desaparecimento de um indício. Esses vereditos
+tratam observações delimitadas; não certificam o sistema inteiro.
+
+O SHA256 cobre o JSON normalizado por chaves, incluindo metadados de revisão.
+Leitura/exportação verifica o hash quando há manifesto. Ele detecta alterações
+acidentais; não é assinatura digital e não impede quem pode regravar o arquivo e
+recalcular seu hash. Relatórios antigos permanecem legíveis, sem manifesto
+inventado. Acrescentar NVD preserva a cópia anterior e cria revisão com seu hash.
+Reteste cria outro relatório; não altera o anterior. O limite de leitura de
+relatório AST passa a 4 MiB para os novos metadados; fontes continuam com os mesmos
+limites de arquivos/bytes. Backup conserva os campos novos e as cópias das revisões anteriores às consultas
+NVD; o cofre e o cache remoto auxiliar continuam excluídos.
 
 ## Evidências e limites
 

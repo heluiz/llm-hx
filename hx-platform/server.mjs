@@ -34,6 +34,7 @@ const assets = new Map([
   ['/browser.js', ['browser.js', 'text/javascript; charset=utf-8']],
   ['/terminal.js', ['terminal.js', 'text/javascript; charset=utf-8']],
   ['/credentials.js', ['credentials.js', 'text/javascript; charset=utf-8']],
+  ['/security-evidence.js', ['security-evidence.js', 'text/javascript; charset=utf-8']],
   ['/web-audit.js', ['web-audit.js', 'text/javascript; charset=utf-8']],
   ['/network.js', ['network.js', 'text/javascript; charset=utf-8']],
   ['/backup.js', ['backup.js', 'text/javascript; charset=utf-8']],
@@ -285,7 +286,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.13.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.14.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }

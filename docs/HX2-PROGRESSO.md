@@ -1,5 +1,45 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: cobertura, evidências e reteste 0.14
+
+Implementação independente dos conceitos avaliados no ARTEX. Relatórios de AST,
+HTTP, matriz de acesso, inventário e laboratório agora registram fontes por ID e
+hash, vínculos dos achados e cobertura por verificação. Lacunas são explícitas;
+classes e superfícies não listadas permanecem sem teste. Nenhum código do ARTEX
+foi incorporado e o programa não foi instalado.
+
+Reteste preserva o relatório anterior e referencia ID/revisão/SHA256. Cada achado
+recebe reproduzido, corrigido no escopo ou inconclusivo. A matriz exige controles
+dos titulares e recusas cruzadas; configuração HTTP exige controle de conteúdo e
+status comparável. Respostas diferentes, bloqueadas ou sem fontes suficientes
+não geram correção automática. AST permanece triagem, mesmo após remover indícios.
+Relatórios antigos continuam legíveis, sem comprovação retroativa.
+
+SHA256 do JSON normalizado é verificado ao abrir/exportar registros com manifesto.
+Não é assinatura digital nem defesa contra quem pode regravar e recalcular hashes.
+Adicionar NVD preserva a cópia anterior e cria nova revisão com seu hash. Backup
+inclui essas revisões e os JSON de reteste, mantendo cofre/cache auxiliar excluídos.
+
+Validação concluída:
+
+- 114 testes Node aprovados na cópia instalada; 134 arquivos conferidos por hash.
+- Testes negativos: conteúdo HTTP diferente, 403, titular inválido, matriz variável,
+  cobertura AST parcial, porta sem evidência e relatório alterado. Sem falsa correção.
+- Integração própria: oito observações HTTP tratadas com controles; matriz sintética
+  com dois acessos indevidos e duas recusas após correção; seis verificações AST em
+  três arquivos. Nmap real e revisão de CVEs mantêm origem/hashes; CVEs continuam
+  candidatas. Laboratório HTTP/SQLite e regressão WSL da ponte/scanner/MCP aprovados.
+- Interface instalada conferida nas três áreas. PDF de reteste com quatro páginas
+  contém cobertura, fontes, vínculos, vereditos, baseline e SHA256. Sem tokens/corpos.
+- Backup de 74 arquivos restaurado em nova pasta; inclui a revisão anterior NVD
+  e os dois relatórios da matriz. Nenhum dado ativo substituído. Doze pesos/projetores
+  preservados por caminho, tamanho e data. Nenhuma API paga ativada.
+
+Backup anterior registrado em hx-platform/data/backup-v014-path.txt, fora do Git.
+Somente laboratório próprio; sem alvo externo. ARTEX/llama.cpp não foram executados
+juntos. O [guia Security](../hx-platform/security/README.md) descreve os limites;
+a [avaliação do ARTEX](HX2-ARTEX-AVALIACAO.md) inclui integração local e cobrança de API.
+
 ## Atualização de 15/11/2026: auditoria autenticada delimitada 0.13
 
 Entregues cofre Bearer DPAPI CurrentUser e matriz declarada de duas contas/dois
