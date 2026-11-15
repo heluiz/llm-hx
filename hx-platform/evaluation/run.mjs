@@ -59,7 +59,7 @@ export async function run({ids=process.argv.slice(2),root=process.env.LLMHX_ROOT
       signal?.throwIfAborted();
       if(tradingPause(config))throw Error('Pausa do pregao ativa');
       console.log(`Avaliando ${model.id}...`);
-      const session=new ModelSession({root,model,config,signal,directory:join(runDir,model.id)});
+      const session=new ModelSession({root,model,config,signal,lease:release,directory:join(runDir,model.id)});
       const result={id:model.id,file:model.file,bytes:model.bytes,status:'running',cases:[]};
       summary.models.push(result);
       await atomicJson(join(runDir,'summary.json'),summary);

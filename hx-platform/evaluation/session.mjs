@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { tradingPause, serverArguments, requiredFreeRamMiB } from './policy.mjs';
+import { acquireWindowsLease } from '../runtime/lease.mjs';
 
 const execute=promisify(execFile);
 const resourceScript=fileURLToPath(new URL('./resources.ps1',import.meta.url));
@@ -18,6 +19,7 @@ export async function atomicJson(path, value) {
 }
 
 export async function acquireLease(root, details) {
+  if(process.platform==='win32')return acquireWindowsLease(root,details);
   const path=join(root,'.hx-supervisor.lock');
   const file=await open(path,'wx');
   try {await file.writeFile(JSON.stringify({pid:process.pid,...details}));await file.sync();} catch(error) {await file.close();await unlink(path);throw error;}
@@ -43,8 +45,8 @@ export async function requestJson(url, key, body, signal, timeoutMs=120000) {
 }
 
 export class ModelSession {
-  constructor({root, model, directory, config, signal, port=8091}) {
-    Object.assign(this,{root,model,directory,config,signal,port});
+  constructor({root, model, directory, config, signal, lease, port=8091}) {
+    Object.assign(this,{root,model,directory,config,signal,lease,port});
     this.key=randomBytes(24).toString('hex');
     this.resources={samples:0,processPeakRamMiB:null,gpuPeakUsedMiB:null,minFreeRamMiB:null};
   }
@@ -57,6 +59,7 @@ export class ModelSession {
   }
   async start() {
     if(process.platform!=='win32')throw Error('Supervisao de modelos requer Windows');
+    if(!this.lease?.attach)throw Error('Sessao requer uma reserva de recursos verificavel');
     this.signal?.throwIfAborted();
     if(tradingPause(this.config))throw Error('Pausa do pregao ativa');
     await mkdir(this.directory,{recursive:true});
@@ -72,6 +75,7 @@ export class ModelSession {
       this.child=spawn(join(this.root,'llama.cpp','llama-server.exe'),serverArguments(this.root,this.model,this.port,this.key),{windowsHide:true,env:childEnvironment(),stdio:['ignore',log.fd,log.fd]});
       this.exited=new Promise(resolve => {this.child.once('error',error=>{this.childError=error;resolve();});this.child.once('exit',(code,signal)=>{this.exitInfo={code,signal};resolve();});});
     } finally {await log.close();}
+    await this.lease.attach(this.child.pid);
     this.onAbort=()=>{this.child?.kill();};
     this.signal?.addEventListener('abort',this.onAbort,{once:true});
     if(this.signal?.aborted)this.onAbort();
@@ -98,7 +102,7 @@ export class ModelSession {
     if(!this.child.pid)return;
     // Trusted telemetry uses the OS environment: NVML fails under an allowlisted
     // environment on this driver. The inference process remains allowlisted.
-    this.monitor=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',resourceScript,'-TargetPid',String(this.child.pid)],{windowsHide:true,stdio:['ignore','pipe','ignore']});
+    this.monitor=spawn('powershell.exe',['-NoProfile','-NonInteractive','-File',resourceScript,'-TargetPid',String(this.child.pid),'-OwnerPid',String(process.pid)],{windowsHide:true,stdio:['ignore','pipe','ignore']});
     this.monitor.once('error',()=>{});
     let buffer='';
     this.monitor.stdout.setEncoding('utf8');

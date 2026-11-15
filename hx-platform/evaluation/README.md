@@ -59,11 +59,11 @@ Não iniciar ComfyUI, Voicebox ou outros lançadores durante a avaliação. O bl
 é obrigatório para as avaliações desta plataforma, mas os lançadores antigos ainda
 não participam da mesma trava. A checagem prévia não elimina essa corrida.
 
-Cancelamento normal e erros controlados descarregam o modelo e liberam a trava.
-Encerramento forçado do controlador pelo Windows ou queda de energia ainda exigem
-verificação manual: pode sobrar um servidor e uma trava. Não remove travas antigas
-nem mata processos supostamente órfãos automaticamente. Recuperação automática e
-fila de GPU continuam tarefas da próxima fase do supervisor.
+Cancelamento normal e erros controlados descarregam o modelo e liberam a reserva.
+No próximo início do painel ou aquisição, reservas 0.4 podem ser recuperadas após
+verificar identidade do controlador e servidor. Reservas antigas ou ambíguas exigem
+revisão. Avaliações interrompidas não são reexecutadas automaticamente. Consulte o
+[guia de recuperação](../runtime/README.md).
 
 `LLMHX_ROOT` muda C:\LLM, `LLMHX_EVALUATIONS` muda o diretório de resultados e
 `LLMHX_KIT` seleciona a pasta que contém config.json. Parâmetros não são recebidos

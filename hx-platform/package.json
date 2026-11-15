@@ -1,8 +1,8 @@
 {
   "name": "llm-hx-platform",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {"node": ">=22"},
-  "scripts": {"start": "node server.mjs", "test": "node --test", "evaluate": "node evaluation/run.mjs", "cancel-evaluation": "node evaluation/cancel.mjs"}
+  "scripts": {"start": "node server.mjs", "test": "node --test", "evaluate": "node evaluation/run.mjs", "cancel-evaluation": "node evaluation/cancel.mjs", "verify-recovery": "node scripts/verify-recovery.mjs"}
 }

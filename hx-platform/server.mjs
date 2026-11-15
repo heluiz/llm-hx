@@ -5,6 +5,8 @@ import { createState } from './state.mjs';
 import { evaluationView } from './evaluation/view.mjs';
 import { randomBytes } from 'node:crypto';
 import { ChatService } from './chat/service.mjs';
+import { HistoryStore } from './chat/history.mjs';
+import { recoverRuntime } from './runtime/lease.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -12,7 +14,7 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService() } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -40,6 +42,15 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         res.end();return;
       }
       if(req.url==='/api/session'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({token}));return;}
+      if(req.url==='/api/runtime'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(recovery));return;}
+      if(req.url==='/api/chat/history'||/^\/api\/chat\/history\/[a-f0-9]{32}$/.test(req.url)){
+        if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
+        try{
+          const result=req.url==='/api/chat/history'?await history.list():await history.load(req.url.split('/').at(-1));
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
+        }catch(error){res.writeHead(error.code==='ENOENT'?404:503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Historico indisponivel'}));}
+        return;
+      }
       if (req.url === '/api/state') {
         const result = await state();
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(result)); return;
@@ -48,7 +59,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(await evaluations())); return;
       }
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.3.0' })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.4.0' })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -64,7 +75,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
 function publicChatError(error){
   // Do not expose OS paths, process arguments or inference keys in HTTP errors.
   const message=String(error.message);
-  return /^(Selecione|Historico|Mensagem|Conversa|Fila cheia|Modelo nao|Recursos insuficientes|Pausa do pregao|RAM abaixo|O modelo nao|O chat ainda)/.test(message)?message:'Falha na conversa local. Consulte o registro da execucao.';
+  return /^(Selecione|Historico|Mensagem|Conversa|Fila cheia|Modelo nao|Recursos insuficientes|Pausa do pregao|RAM abaixo|O modelo nao|O chat ainda|Estado de execucao|Outra sessao local|Controle de recursos)/.test(message)?message:'Falha na conversa local. Consulte o registro da execucao.';
 }
 
 function readJson(req){
@@ -80,7 +91,12 @@ function readJson(req){
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.LLMHX_PORT || 8077);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Porta inválida');
-  const server = createServer();
+  const root=process.env.LLMHX_ROOT||'C:\\LLM';
+  const history=new HistoryStore({root});
+  let recovery;
+  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile()};}
+  catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
+  const server = createServer({history,recovery});
   server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
   server.listen(port, '127.0.0.1', () => console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`));
   for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {server.closeChat();server.close();});

@@ -41,7 +41,9 @@ de pentest para redes externas.
 - [ ] Fila e lock exclusivo da GPU compatíveis com os lançadores existentes.
 - [x] Chat via API local com streaming, limites de tokens e cancelamento.
 - [x] Fila de chat e histórico local por pedido, com supervisor de sessão.
-- [ ] Recuperação após queda, reabertura do histórico e integração das travas com os lançadores legados.
+- [x] Recuperação após queda para reservas com identidade comprovada, preservando checkpoints de chat.
+- [x] Reabertura de conversas concluídas e interrompidas na interface.
+- [ ] Integração das travas com os lançadores legados e retomada da fila de tarefas de desenvolvimento.
 - [ ] Persistir tarefas/eventos e registrar aprovação por ação e projeto.
 - [ ] Testar retomada do agente com projeto descartável e servidor local.
 - [ ] Só depois liberar ações Windows, Security e Cyberlab em incrementos separados.

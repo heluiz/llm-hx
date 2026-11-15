@@ -1,4 +1,4 @@
-# Chat local — incremento 0.3
+# Chat local — incremento 0.4
 
 Abra o painel, escolha o modelo, escreva e clique Enviar. O servidor carrega um
 modelo por vez em loopback, gera a resposta em streaming e descarrega ao concluir.
@@ -24,14 +24,16 @@ grande é recusada: não há resumo automático silencioso. A interface envia os
 Cada pedido guarda um snapshot do contexto, texto final/parcial, modelo, estado,
 datas e eventos em `C:\LLM\HX-state\chat\<id>`. Nenhum dado é enviado para uma API
 paga ou para o GitHub. Esses arquivos são locais e não criptografados; não cole
-segredos desnecessários. O painel ainda não lista nem reabre os históricos depois
-de recarregar a página. Conversas anteriores permanecem nos arquivos locais.
+segredos desnecessários. O painel lista até 50 registros recentes. Escolha em
+Conversas salvas e use Abrir conversa para continuar. Registros danificados não
+são excluídos; conversas anteriores permanecem nos arquivos locais.
 
-Estados: queued, loading, running, completed, cancelled e error. O estado do
-processo de inferência é registrado separadamente. Não há retomada automática de
-pedidos que estavam ativos durante queda forçada do controlador; recuperação de
-processos órfãos e visualização do histórico continuam pendentes. Encerrar o
-painel normalmente solicita cancelamento dos pedidos e descarrega o modelo próprio.
+Estados: queued, loading, running, completed, cancelled, error e interrupted.
+O processo de inferência tem registro separado. Reservas com identidade comprovada
+podem ser recuperadas; checkpoints de controladores encerrados são marcados como
+interrompidos. Abrir uma conversa parcial recupera o último pedido no campo de
+entrada, sem repeti-lo automaticamente. Veja o [guia de recuperação](../runtime/README.md).
+Encerrar o painel normalmente solicita cancelamento e descarrega seu modelo.
 
 ## Interface e acesso
 

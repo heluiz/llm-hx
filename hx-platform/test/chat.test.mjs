@@ -53,11 +53,16 @@ test('cancelamento e falha de inferencia descarregam apenas a sessao e preservam
 test('API de chat exige origem, nonce e JSON e limita tamanho',async t=>{
   let calls=0;
   const chat={close(){},async chat(payload,{emit}){calls++;emit({type:'delta',text:payload.messages[0].content});emit({type:'done'});}};
-  const server=createServer({chat});server.listen(0,'127.0.0.1');await once(server,'listening');
+  const history={list:async()=>({conversations:[]}),load:async id=>({id})};
+  const server=createServer({chat,history});server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
   const base=`http://127.0.0.1:${server.address().port}`;
   const {token}=await(await fetch(`${base}/api/session`)).json();
   const headers={'Content-Type':'application/json',Origin:base,'X-HX-Session':token};
+  assert.equal((await fetch(`${base}/api/chat/history`)).status,403);
+  assert.equal((await fetch(`${base}/api/chat/history`,{headers:{'X-HX-Session':token}})).status,200);
+  assert.equal((await fetch(`${base}/api/chat/history/${'a'.repeat(32)}`,{headers:{'X-HX-Session':token}})).status,200);
+  assert.equal((await fetch(`${base}/api/chat/history/not-an-id`,{headers:{'X-HX-Session':token}})).status,404);
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})).status,403);
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:JSON.stringify(input)})).status,403);
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers,body:'{broken'})).status,400);

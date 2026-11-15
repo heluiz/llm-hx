@@ -1,5 +1,25 @@
 # Progresso — primeiro incremento do LLM-HX 2.0
 
+## Atualização de 15/11/2026: histórico e recuperação 0.4
+
+O painel reabre conversas concluídas e parciais. Checkpoints de texto são salvos
+aproximadamente a cada 500 ms; a recuperação preserva o registro anterior antes de
+marcar uma execução interrompida. O último pedido volta ao campo de entrada e só
+é repetido quando Enviar é acionado. Respostas parciais têm indicação explícita.
+
+Reservas registram identidade de criação do controlador e servidor, com alterações
+serializadas por mutex Windows. Somente um servidor com executável, criação e
+relação pai/filho comprovados pode ser encerrado na recuperação. Identidade ambígua
+ou reserva antiga exige revisão. O coletor encerra quando seu controlador termina.
+O guia de recuperação descreve a janela de registro e os limites remanescentes.
+
+28 testes automatizados passaram. Um teste real encerrou apenas seu controlador
+sintético e verificou descarga do modelo, reserva liberada, histórico interrupted,
+44 caracteres parciais preservados e backup; repetição após ajustar o ciclo de vida
+do coletor também passou. A interface reabriu o checkpoint e a conversa concluída
+HX_CHAT_OK. Nenhum modelo ou tuned foi excluído/alterado, nem houve reinstalação
+ou push. HX Developer e demais módulos continuam pendentes.
+
 ## Atualização: chat local 0.3
 
 Chat no painel com escolha do modelo, resposta progressiva, fila limitada,

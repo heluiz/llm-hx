@@ -27,6 +27,9 @@ O chat carrega o modelo escolhido, responde progressivamente, aceita interrupç�
 e descarrega o modelo ao concluir. Até quatro pedidos podem aguardar na fila,
 incluindo o ativo. O contexto é medido pelo próprio modelo antes da geração.
 Conversas ficam em `C:\LLM\HX-state\chat`, sem publicação ou serviços externos.
+O histórico pode ser reaberto, inclusive respostas parciais recuperadas. O início
+do painel confere reservas anteriores e checkpoints; identidades ambíguas permanecem
+preservadas para revisão. Veja o [guia de recuperação](runtime/README.md).
 Veja o [guia do chat](chat/README.md) para os limites desta versão.
 
 Esta versão também oferece avaliação de modelos por comando local, com resultados

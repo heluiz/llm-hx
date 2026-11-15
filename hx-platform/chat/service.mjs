@@ -23,6 +23,7 @@ export class ChatService {
     makeSession=options=>new ModelSession(options),stream=streamSession,lease=details=>acquireLease(root,details)}={}) {
     Object.assign(this,{root,data,getModels,config,makeSession,stream,lease});
     this.tail=Promise.resolve();this.pending=0;this.shutdown=new AbortController();
+    this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};
   }
   close(){this.shutdown.abort(Error('Painel encerrado'));}
   async chat(payload,{signal,emit=()=>{}}={}) {
@@ -31,11 +32,12 @@ export class ChatService {
     const effective=signal?AbortSignal.any([signal,this.shutdown.signal]):this.shutdown.signal;
     effective.throwIfAborted();
     const id=randomBytes(16).toString('hex'),directory=join(this.data,id);
-    const record={id,model:input.model,messages:input.messages,status:'queued',createdAt:new Date().toISOString(),assistant:''};
+    const record={id,model:input.model,messages:input.messages,status:'queued',createdAt:new Date().toISOString(),assistant:'',controller:this.controller};
     const previous=this.tail;let finish;
     this.tail=new Promise(resolve=>{finish=resolve;});this.pending++;
     let session,release;
-    const save=()=>atomicJson(join(directory,'conversation.json'),record);
+    let lastCheckpoint=0;
+    const save=()=>{lastCheckpoint=Date.now();record.updatedAt=new Date().toISOString();return atomicJson(join(directory,'conversation.json'),record);};
     try {
       await mkdir(directory,{recursive:true});await save();emit({type:'state',status:'queued',id});
       await previous;effective.throwIfAborted();
@@ -44,11 +46,11 @@ export class ChatService {
       const config=await this.config();
       release=await this.lease({purpose:'chat',chatId:id});
       record.status='loading';await save();emit({type:'state',status:'loading',id});
-      session=this.makeSession({root:this.root,model,config,signal:effective,directory});
+      session=this.makeSession({root:this.root,model,config,signal:effective,lease:release,directory});
       await session.start();record.status='running';await save();emit({type:'state',status:'running',id});
       for await(const chunk of this.stream(session,input.messages,effective)) {
         effective.throwIfAborted();
-        if(chunk.text){record.assistant+=chunk.text;if(record.assistant.length>65536)throw Error('Resposta excessiva');emit({type:'delta',text:chunk.text});}
+        if(chunk.text){record.assistant+=chunk.text;if(record.assistant.length>65536)throw Error('Resposta excessiva');emit({type:'delta',text:chunk.text});if(Date.now()-lastCheckpoint>=500)await save();}
         if(chunk.finishReason)record.finishReason=chunk.finishReason;
       }
       if(!record.assistant.trim())throw Error('O modelo nao retornou texto');

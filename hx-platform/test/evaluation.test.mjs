@@ -59,7 +59,7 @@ test('processos recebem caminhos Windows/NVML sem herdar tokens ou configuracoes
 test('trava e persistencia atomicas preservam dados e liberam somente a propria sessao',async t=>{
   const root=await mkdtemp(join(tmpdir(),'hx-lease-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const release=await acquireLease(root,{purpose:'test'});
-  await assert.rejects(acquireLease(root,{purpose:'second'}),{code:'EEXIST'});
+  await assert.rejects(acquireLease(root,{purpose:'second'}),error=>['EEXIST','EBUSY'].includes(error.code));
   await atomicJson(join(root,'state.json'),{status:'running'});
   await atomicJson(join(root,'state.json'),{status:'idle'});
   assert.equal(JSON.parse(await readFile(join(root,'state.json'),'utf8')).status,'idle');

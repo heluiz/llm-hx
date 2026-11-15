@@ -32,6 +32,7 @@ async function refresh() {
     if (!response.ok) throw Error('Coleta indisponível');
     const state=await response.json(); const m=state.metrics; const gpu=m.gpu?.[0];
     populateChatModels(state.models,state.preferredModel);
+    if(!historyLoaded){historyLoaded=true;loadHistory().catch(showHistoryError);renderRuntime().catch(()=>{});}
     const ram=m.memory;
     el('metrics').replaceChildren(
       card('CPU', `${format(m.cpuPercent)} %`, 'Carga atual do processador'),
@@ -60,7 +61,43 @@ async function refresh() {
 el('refresh').addEventListener('click',refresh);
 refresh(); setInterval(() => { if (!document.hidden) refresh(); },20000);
 
-let conversation=[],activeChat=null,chatModel='';
+let conversation=[],activeChat=null,chatModel='',historyLoaded=false;
+const historyLabels={queued:'na fila',loading:'carregando',running:'em execução',completed:'concluída',cancelled:'cancelada',error:'com erro',interrupted:'interrompida'};
+async function historyRequest(path){
+  const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});if(!auth.ok)throw Error('Sessão indisponível');
+  const {token}=await auth.json();
+  const response=await fetch(path,{headers:{'X-HX-Session':token},signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error('Histórico indisponível');return response.json();
+}
+function showHistoryError(){el('history-status').textContent='Não foi possível carregar o histórico. Os arquivos locais foram preservados.';}
+async function loadHistory(){
+  const report=await historyRequest('/api/chat/history');const select=el('chat-history'),previous=select.value;
+  const first=document.createElement('option');first.value='';first.textContent='Selecione uma conversa…';
+  select.replaceChildren(first,...report.conversations.map(record=>{const option=document.createElement('option');option.value=record.id;option.textContent=`${new Date(record.createdAt).toLocaleString('pt-BR')} · ${historyLabels[record.status]||record.status} · ${record.title}`;return option;}));
+  if(report.conversations.some(record=>record.id===previous))select.value=previous;
+  el('history-status').textContent=`${report.conversations.length} registros recentes.${report.unreadable?` ${report.unreadable} registros não puderam ser lidos; permanecem preservados.`:''}`;
+}
+async function renderRuntime(){
+  const response=await fetch('/api/runtime',{signal:AbortSignal.timeout(5000)});if(!response.ok)return;const runtime=await response.json();
+  el('runtime-status').textContent=runtime.status==='manual'?'Uma execução anterior requer revisão. O histórico foi preservado.':runtime.recovered||runtime.interrupted?`Recuperação concluída. ${runtime.interrupted||0} conversas marcadas como interrompidas; abra o histórico para retomar.`:'Sessões verificadas ao iniciar. Pedidos interrompidos não são repetidos automaticamente.';
+}
+el('history-refresh').addEventListener('click',()=>loadHistory().catch(showHistoryError));
+el('history-open').addEventListener('click',async()=>{
+  if(activeChat||!el('chat-history').value)return;
+  try{
+    const record=await historyRequest('/api/chat/history/'+el('chat-history').value);
+    if(!Array.from(el('chat-model').options).some(option=>option.value===record.model))throw Error('Modelo indisponível');
+    el('chat-log').replaceChildren();el('chat-model').value=record.model;chatModel=record.model;
+    for(const message of record.messages)addMessage(message.role==='user'?'Você':record.model,message.content);
+    if(record.assistant)addMessage(record.status==='completed'?record.model:`${record.model} · resposta parcial`,record.assistant);
+    if(record.status==='completed'){
+      conversation=[...record.messages,{role:'assistant',content:record.assistant}];el('chat-input').value='';el('chat-status').textContent='Conversa reaberta. Envie uma mensagem para continuar.';
+    }else{
+      conversation=record.messages.slice(0,-1);el('chat-input').value=record.messages.at(-1).content;
+      el('chat-status').textContent='Pedido anterior recuperado no campo abaixo. Envie para retomar; o texto parcial não será tratado como resposta concluída.';
+    }
+  }catch{showHistoryError();}
+});
 function populateChatModels(models,preferred) {
   const select=el('chat-model');
   if(activeChat)return;
@@ -77,7 +114,7 @@ function addMessage(label,text='') {
   const content=document.createElement('div');content.className='chat-text';content.textContent=text;
   article.append(title,content);el('chat-log').append(article);return content;
 }
-function clearChat(){conversation=[];el('chat-log').replaceChildren();el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
+function clearChat(){conversation=[];el('chat-log').replaceChildren();el('chat-input').value='';el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
 el('chat-new').addEventListener('click',clearChat);
 el('chat-model').addEventListener('change',clearChat);
 el('chat-cancel').addEventListener('click',()=>activeChat?.abort());
@@ -88,6 +125,7 @@ el('chat-form').addEventListener('submit',async event=>{
   const messages=[...conversation.slice(-8),{role:'user',content:text}];
   addMessage('Você',text);const answer=addMessage(model);let output='',completed=false;
   activeChat=new AbortController();el('chat-send').disabled=true;el('chat-cancel').disabled=false;el('chat-model').disabled=true;el('chat-new').disabled=true;
+  el('history-open').disabled=true;el('chat-history').disabled=true;
   try{
     const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
     const {token}=await auth.json();
@@ -105,5 +143,5 @@ el('chat-form').addEventListener('submit',async event=>{
     if(!completed)throw Error('A resposta foi interrompida.');
     conversation=[...messages,{role:'assistant',content:output}];el('chat-input').value='';
   }catch(error){el('chat-status').textContent=activeChat.signal.aborted?'Conversa interrompida. O modelo será descarregado.':error.message;if(!output)answer.textContent='Sem resposta concluída.';}
-  finally{activeChat=null;el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;}
+  finally{activeChat=null;el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;el('history-open').disabled=false;el('chat-history').disabled=false;loadHistory().catch(showHistoryError);}
 });
