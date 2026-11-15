@@ -35,7 +35,8 @@ de pentest para redes externas.
 
 ## Próximas tarefas pequenas
 
-- [ ] Matriz de benchmarks repetíveis com casos de tool calling e correção automática.
+- [x] Matriz inicial repetível com casos de raciocínio, programação estática e tool calling; correção automática sem executar respostas.
+- [ ] Avaliação mais ampla de geração de código com testes em sandbox e múltiplas repetições.
 - [ ] Supervisor: estado idle/loading/running/pausing/stopping/error, com PID próprio.
 - [ ] Fila e lock exclusivo da GPU compatíveis com os lançadores existentes.
 - [ ] Chat via API local com limites de tokens e cancelamento.

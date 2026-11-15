@@ -1,5 +1,17 @@
 # Progresso — primeiro incremento do LLM-HX 2.0
 
+## Atualização: observabilidade e avaliação 0.2
+
+Os oito modelos completaram a suíte local de 48 casos na execução
+`2026-11-15T02-36-52-184Z`. Resultados e limitações em
+[HX2-AVALIACOES.md](HX2-AVALIACOES.md). O painel ganhou comparação de acertos,
+decodificação e máximos amostrados de RAM/VRAM; histórico compartilhado em C:\LLM.
+Adicionados controlador de sessão, cancelamento, reserva de memória, pausa do
+pregão, trava entre avaliações e persistência de eventos/resultados. Foram aprovados
+18 testes automatizados; painel conferido no navegador e cancelamento real exercitado.
+O supervisor de produção com fila, chat e recuperação após queda continua pendente.
+Nenhum modelo, tuned ou lançador de produção foi alterado.
+
 Data local: 14/11/2026, America/Sao_Paulo. Base Git: cb60d69.
 Branch de trabalho: modernization/hx2-foundation. Sem push.
 

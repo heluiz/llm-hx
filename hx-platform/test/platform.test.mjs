@@ -74,6 +74,7 @@ test('HTTP limita métodos, origem, host, caminhos e protege o HTML',async t => 
   assert.equal((await request('/app.js')).status,200);
   assert.equal((await request('/style.css')).status,200);
   assert.equal((await request('/api/state')).status,200);
+  assert.equal((await request('/api/evaluations')).status,200);
   assert.equal((await request('/api/health')).status,200);
   for(const path of ['/../state.mjs','/%2e%2e/state.mjs','/collect-metrics.ps1','/.env','/api/state?file=C:\\secret']) assert.equal((await request(path)).status,404);
   assert.equal((await request('/api/state',{Host:'evil.example'})).status,403);

@@ -7,6 +7,22 @@ function card(label, value, detail) {
   }
   return article;
 }
+async function renderEvaluations() {
+  const response=await fetch('/api/evaluations',{signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw Error('Avaliações indisponíveis');
+  const report=await response.json();
+  const states={running:'em andamento',completed:'concluída',partial:'parcial',error:'com erro',cancelled:'interrompida'};
+  el('evaluation-status').textContent=report.available?`Último registro: ${states[report.status]||report.status} · ${report.suite} · ${new Date(report.startedAt).toLocaleString('pt-BR')}`:report.unavailable?'Não foi possível ler o relatório.':'Nenhuma avaliação registrada.';
+  el('evaluation-rows').replaceChildren(...report.models.map(model=>{
+    const row=document.createElement('tr');
+    const resources=model.resources;
+    const score=model.passed===null?'Não avaliado':`${model.passed}/${model.assessed}${model.assessed<model.total?' · parcial':''}`;
+    for(const value of [model.id,score,model.medianDecodeTokensPerSecond===null?'—':`${format(model.medianDecodeTokensPerSecond)} tok/s`,resources.processPeakRamMiB===null?'—':`${format(resources.processPeakRamMiB/1024)} GiB`,resources.gpuPeakUsedMiB===null?'—':`${format(resources.gpuPeakUsedMiB/1024)} GiB`,states[model.status]||model.status]) {
+      const td=document.createElement('td');td.textContent=value;row.append(td);
+    }
+    return row;
+  }));
+}
 let busy=false;
 async function refresh() {
   if (busy) return;
@@ -34,6 +50,7 @@ async function refresh() {
       card(name, m.listeningPorts ? m.listeningPorts.includes(port) ? 'Porta aberta' : 'Porta fechada' : 'Indisponível', `Porta ${port}`)));
     el('wsl').textContent=`Distros registradas: ${m.distros?.join(', ') || 'não disponíveis'}. A coleta não inicia distros.`;
     el('status').textContent=`Atualizado ${new Date(state.sampledAt).toLocaleTimeString('pt-BR')} · atualização a cada 20 s`;
+    try{await renderEvaluations();}catch{el('evaluation-status').textContent='Avaliações indisponíveis; os registros anteriores podem estar desatualizados.';}
   } catch {
     el('status').textContent='Sem conexão com a coleta. Os valores anteriores podem estar desatualizados.';
     el('warnings').textContent='Falha ao atualizar. Use Atualizar para tentar novamente.';

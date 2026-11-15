@@ -58,7 +58,7 @@ export function createState({ root = process.env.LLMHX_ROOT || 'C:\\LLM', metric
       const [files, measurement] = await Promise.all([
         inventory(root), metrics().catch(() => ({ warnings: ['Falha na coleta de telemetria; tente novamente'] }))
       ]);
-      cached = { version: '0.1.0', mode: 'read-only', sampledAt: new Date().toISOString(), ...files,
+      cached = { version: '0.2.0', mode: 'read-only', sampledAt: new Date().toISOString(), ...files,
         metrics: measurement, warnings: [...files.warnings, ...(measurement.warnings || [])] };
       expires = Date.now()+ttl;
       return cached;

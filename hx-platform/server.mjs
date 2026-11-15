@@ -2,6 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createState } from './state.mjs';
+import { evaluationView } from './evaluation/view.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -9,7 +10,7 @@ const assets = new Map([
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState() } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView } = {}) {
   return http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -27,8 +28,11 @@ export function createServer({ state = createState() } = {}) {
         const result = await state();
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(result)); return;
       }
+      if (req.url === '/api/evaluations') {
+        res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(await evaluations())); return;
+      }
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'read-only' })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'read-only', version:'0.2.0' })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }

@@ -1,4 +1,4 @@
-# Painel local — primeiro incremento
+# Painel local — observabilidade e avaliações
 
 Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
 Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
@@ -6,6 +6,9 @@ Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
 Na pasta `hx-platform`, execute `node server.mjs` e acesse
 http://127.0.0.1:8077. Ctrl+C encerra somente o painel.
 `node --test` executa os testes sem carregar modelos ou iniciar WSL.
+`AVALIAR-MODELOS.bat` inicia as avaliações locais supervisionadas.
+`PARAR-AVALIACAO.bat` solicita o cancelamento. Confira as condições e os limites
+no [guia da avaliação](evaluation/README.md) antes de repetir a rodada.
 
 `LLMHX_ROOT` permite apontar para outro diretório (padrão C:\LLM).
 `LLMHX_PORT` permite mudar a porta (padrão 8077). Não configurar na rede pública.
@@ -19,6 +22,7 @@ não são testes de saúde. O inventário lista distros sem iniciá-las. Não l�
 históricos de conversas, arquivos de credenciais, fotos ou projetos pessoais.
 Falha de coleta é apresentada como indisponível, nunca como consumo zero.
 
-Esta versão não oferece chat, execução de agentes, terminal, instalação, exclusão
+Esta versão oferece avaliação de modelos por comando local, com resultados no
+painel. Não oferece chat, execução de agentes, terminal, instalação, exclusão
 ou pentest. Essas ações dependem do supervisor e das permissões descritos no plano.
 O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.
