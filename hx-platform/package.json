@@ -1,6 +1,6 @@
 {
   "name": "llm-hx-platform",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "evaluate": "node evaluation/run.mjs",
     "cancel-evaluation": "node evaluation/cancel.mjs",
     "verify-recovery": "node scripts/verify-recovery.mjs",
+    "verify-terminal": "node scripts/verify-terminal.mjs",
     "verify-python": "node scripts/verify-python.mjs",
     "verify-developer": "node scripts/verify-developer.mjs",
     "verify-developer-cancel": "node scripts/verify-developer-cancel.mjs",

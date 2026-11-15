@@ -2,7 +2,7 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.8](hx-platform/README.md):
+O incremento atual é o [painel local 0.9](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
 envia uma mensagem. Descarrega o modelo ao terminar e preserva os ajustes existentes.

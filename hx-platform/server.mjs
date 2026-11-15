@@ -14,6 +14,7 @@ import {CyberlabService} from './cyberlab/service.mjs';
 import {WindowsService,prepareWindowsControl} from './windows/service.mjs';
 import {BrowserService} from './browser/service.mjs';
 import {ToolGrants} from './tools/grants.mjs';
+import {TerminalService} from './terminal/service.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -22,10 +23,11 @@ const assets = new Map([
   ['/security-lab.js', ['security-lab.js', 'text/javascript; charset=utf-8']],
   ['/windows.js', ['windows.js', 'text/javascript; charset=utf-8']],
   ['/browser.js', ['browser.js', 'text/javascript; charset=utf-8']],
+  ['/terminal.js', ['terminal.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),tools=new ToolGrants({browser}),developer=new DeveloperService({projects,tools}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),tools=new ToolGrants({browser}),developer=new DeveloperService({projects,tools}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),terminal=new TerminalService({projects}),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -43,10 +45,14 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     const labWrite=req.method==='POST'&&['/api/security/audit','/api/cyberlab/answer','/api/cyberlab/lab'].includes(req.url);
     const windowsWrite=req.method==='POST'&&req.url==='/api/windows/run';
     const browserWrite=req.method==='POST'&&req.url==='/api/browser/read';
+    const terminalWrite=req.method==='POST'&&(req.url==='/api/terminal/jobs'||/^\/api\/terminal\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const agentRequest=req.method==='POST'&&req.url==='/api/agent-tools';
-    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
-    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
+    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!terminalWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
+    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite||terminalWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
     try {
+      if(req.method==='GET'&&req.url==='/api/terminal/heartbeat'){
+        const bearer=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');res.writeHead(terminal.heartbeat(bearer?.[1])?200:403).end();return;
+      }
       if(agentRequest){
         const bearer=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');
         if(!bearer){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Concessao obrigatoria'}));return;}
@@ -55,9 +61,21 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         try{const result=await tools.call(bearer[1],await readJson(req),{signal:controller.signal});res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));}
         catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Ferramenta indisponivel ou fora da concessao'}));}return;
       }
-      if(req.url.startsWith('/api/windows/')||req.url.startsWith('/api/browser/')){
+      if(req.url.startsWith('/api/windows/')||req.url.startsWith('/api/browser/')||req.url.startsWith('/api/terminal/')){
         if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
         if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Chave Windows invalida. Reabra o atalho ABRIR-CONTROLES-WINDOWS.bat.'}));return;}
+      }
+      if(req.url.startsWith('/api/terminal/')){
+        try{
+          let result;
+          if(terminalWrite){
+            if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+            const input=await readJson(req);result=req.url==='/api/terminal/jobs'?await terminal.start(input):await terminal.cancel(req.url.split('/')[4]);
+          }else if(req.url==='/api/terminal/jobs')result=await terminal.jobs();
+          else if(/^\/api\/terminal\/jobs\/[a-f0-9]{32}$/.test(req.url))result=await terminal.load(req.url.split('/').at(-1));
+          else{res.writeHead(404).end('Nao encontrado');return;}
+          res.writeHead(terminalWrite?202:200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
+        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Terminal indisponivel. Confira autorizacao, projeto livre e Bubblewrap.'}));}return;
       }
       if(req.url.startsWith('/api/browser/')){
         try{
@@ -142,7 +160,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(await evaluations())); return;
       }
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.8.0' })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.9.0' })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -151,7 +169,8 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     } catch(error) { if(!res.headersSent)res.writeHead(error.status||503, { 'Content-Type':'application/json' }).end(JSON.stringify({ error:error.status?'Pedido JSON invalido ou excessivo':'Serviço temporariamente indisponível' })); }
   });
   tools.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/agent-tools`:null;
-  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close()]);};
+  terminal.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/terminal/heartbeat`:null;
+  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close(),terminal.close()]);};
   server.on('close',()=>{server.closeChat().catch(()=>{});});
   return server;
 }
@@ -179,11 +198,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const history=new HistoryStore({root});
   const projects=new ProjectService(),browser=new BrowserService({root,projects}),tools=new ToolGrants({browser});
   const developer=new DeveloperService({root,projects,tools});
+  const terminal=new TerminalService({root,projects});
   let recovery;
-  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile(),browser:await browser.reconcile()};}
+  try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile(),browser:await browser.reconcile(),terminal:await terminal.reconcile()};}
   catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
   const windowsControl={key:null};
-  const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools});
+  const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools,terminal});
   server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
   server.listen(port, '127.0.0.1', async () => {
     console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`);

@@ -1,5 +1,51 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: terminal offline por projeto 0.9
+
+Terminal integrado ao painel, protegido pela chave privada Windows, sessão e
+aprovação do comando. Usa Bubblewrap no AgenteHX, sem sudo, com o projeto em
+/work somente leitura, namespaces próprios e rede desativada. Python, pytest,
+Git e o Node já existente ficam disponíveis. Sem PTY/entrada interativa, execução
+de malware, instalação automática de dependências ou terminal geral Windows.
+
+Comando, saída progressiva, aprovação, hash do runner, código e estado ficam no
+perfil privado de controles; a ACL real do histórico foi conferida: nenhum outro
+usuário recebeu acesso. Até 64 KiB de saída bruta e 120 s por comando, /tmp de
+64 MiB e limites por processo. Não existe cota agregada de RAM por cgroup; use
+somente código confiável. As travas do projeto impedem uso simultâneo pelo agente.
+
+Parada confere identidade Linux; watchdog efêmero interrompe ao perder o painel.
+Descritores do diretório original são fechados antes do Bash. Filhos em segundo
+plano são encerrados com o namespace. Checkpoints são preservados no reinício,
+sem repetir comandos. O MCP de pesquisa não recebe acesso a este terminal.
+
+Validação concluída:
+
+- 63 testes Node aprovados; 13 testes de terminal/Developer também aprovados na
+  cópia instalada. Regressão Python da ponte, scanner, labs, Bash e MCP aprovada.
+- Sandbox real em pasta temporária própria: Python/pytest/Node, descritor fechado,
+  escrita nos originais/raiz recusada, outros caminhos inacessíveis, localhost
+  externo inacessível, temporários, saída limitada, timeout, identidade incorreta
+  recusada, interrupção, remoção de descendentes e perda do controlador.
+- Pela interface instalada, projeto demonstrativo hx-research-20261115-bd4eac:
+  execução 49facc53dac35698e63336a050bc9a02 concluiu pytest com dois testes aprovados;
+  76e611e0bde8a8494bd1868856fc9947 foi cancelada pelo botão, código -15. As travas
+  foram liberadas e o Git do projeto continuou limpo. Nenhum modelo foi carregado.
+- Painel 0.9 instalado: 80 arquivos conferidos por hash; saúde ready. Apenas o
+  pacote bubblewrap 0.9.0-1ubuntu0.3 foi acrescentado no Ubuntu, sem upgrades.
+  O instalador do kit foi sincronizado para incluir o pré-requisito futuro.
+- Backup verificado: C:\LLM\Backups\hx2-v09-20261115-101239, painel 0.8,
+  instalador anterior, inventários de pacotes antes/depois e hashes.
+
+A revisão automática recusou a operação combinada e a inicialização destacada.
+A atualização foi concluída separando as operações verificáveis e mantendo o
+servidor em sessão controlada; o atalho normal continua disponível. Sem push.
+Modelos, tuning, projetos anteriores e estratégias NinjaTrader preservados.
+
+Pendentes: formulários e interação geral Windows/navegador, catálogo genérico MCP,
+coordenação imagem/voz, Security profissional, VMs/snapshots e avaliação ampliada.
+Consulte hx-platform/terminal/README.md para escopo e limites detalhados.
+
 ## Atualização de 15/11/2026: pesquisa Playwright e MCP por rodada 0.8
 
 Pesquisa disponível no painel e opcionalmente no HX Developer. Reutiliza Edge

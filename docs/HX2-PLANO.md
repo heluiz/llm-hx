@@ -52,11 +52,12 @@ de pentest para redes externas.
 - [ ] Ponte Windows/navegador e ferramentas MCP com permissões verificáveis.
 - [x] Ponte Windows inicial: exportações sem sobrescrita, Explorer/Notepad, chave privada e aprovação por operação.
 - [x] Pesquisa Playwright em páginas públicas exatas, perfil descartável e MCP de leitura por rodada.
-- [ ] Formulários, terminal e catálogo genérico MCP com concessões próprias.
+- [x] Terminal inicial por projeto: somente leitura, sem rede, limites, histórico privado e interrupção.
+- [ ] Formulários e catálogo genérico MCP com concessões próprias.
 - [ ] Security profissional: adaptadores, ativos, CVEs, validação/reteste e PDF.
 - [ ] Cyberlab avançado: VMs, snapshots e análise de amostras isoladas.
 
-Estado 0.8: fase 4 entregue no fluxo local de uma rodada, com pesquisa MCP opcional.
+Estado 0.9: fase 4 entregue no fluxo local de uma rodada, com pesquisa MCP opcional.
 Fase 5 parcial: documentos Windows e leitura pública com Playwright possuem
-autorizações delimitadas; terminal e interações gerais ainda faltam. As entregas
+autorizações delimitadas; terminal offline disponível, interações gerais ainda faltam. As entregas
 iniciais de 7/8 são passivas/sintéticas e não encerram essas fases.

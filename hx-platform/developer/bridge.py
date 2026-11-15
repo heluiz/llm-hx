@@ -1,4 +1,4 @@
-"""Fixed WSL bridge. No shell command is accepted from HTTP clients."""
+"""Fixed WSL bridge. Terminal commands run only inside the offline sandbox."""
 import fcntl
 import json
 import os
@@ -103,6 +103,16 @@ def main(request):
                         break
         return {'projects': result, 'unreadable': unreadable}
     path = project(request.get('name'))
+    if action in ('terminal-run', 'terminal-stop'):
+        overview(path)
+        source = request.get('source')
+        if not path.is_dir() or not isinstance(source, str) or len(source) > 20000:
+            raise ValueError('Terminal indisponivel')
+        namespace = {'__name__': 'hx_terminal'}
+        exec(compile(source, '<hx-terminal>', 'exec'), namespace)
+        if action == 'terminal-stop':
+            return namespace['stop'](path, request.get('id', ''))
+        return namespace['run'](path, request, lambda event: print(json.dumps(event, ensure_ascii=True), flush=True))
     if action == 'audit':
         if request.get('allowRead') is not True or not path.is_dir():
             raise ValueError('Escopo local nao autorizado')

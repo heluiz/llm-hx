@@ -10,21 +10,23 @@ export function validateProject(input){
 }
 export class ProjectService {
   constructor({config=loadConfig,invoke}={}){Object.assign(this,{config,invoke});this.pending=null;this.cache=null;this.expires=0;}
-  async call(request){
-    if(this.invoke)return this.invoke(request);
+  async call(request,{onEvent}={}){
+    if(this.invoke)return this.invoke(request,{onEvent});
     const config=await this.config();
     if(typeof config.distro!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(config.distro))throw Error('Distro invalida');
     const source=await readFile(new URL('./bridge.py',import.meta.url),'utf8');
     return new Promise((resolve,reject)=>{
       const child=spawn('wsl.exe',['-d',config.distro,'-u','agente','--cd','~','--exec','python3','-I','-c',source],{windowsHide:true,env:{...process.env,WSL_UTF8:'1'},stdio:['pipe','pipe','pipe']});
-      let stdout='',stderr='',size=0;const timeout=request.action==='run'?((request.minutes||3)*60+120)*1000:20000;
+      let stdout='',stderr='',size=0,response;const timeout=request.action==='run'?((request.minutes||3)*60+120)*1000:request.action==='terminal-run'?(request.seconds+30)*1000:20000;
       child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
       const timer=setTimeout(()=>{child.kill();reject(Error('WSL nao respondeu no prazo'));},timeout);
       child.stdin.on('error',()=>{});
-      child.stdout.on('data',chunk=>{size+=Buffer.byteLength(chunk);if(size>2*1024*1024){child.kill();reject(Error('Resposta WSL excessiva'));}else stdout+=chunk;});
+      child.stdout.on('data',chunk=>{size+=Buffer.byteLength(chunk);if(size>2*1024*1024){child.kill();reject(Error('Resposta WSL excessiva'));return;}stdout+=chunk;
+        if(onEvent){let end;while((end=stdout.indexOf('\n'))>=0){const line=stdout.slice(0,end);stdout=stdout.slice(end+1);try{const item=JSON.parse(line.replace(/^\uFEFF/,''));if(item.event)onEvent(item);else response=item;}catch{child.kill();reject(Error('Resposta WSL invalida'));}}}
+      });
       child.stderr.on('data',chunk=>{if(stderr.length<2000)stderr+=chunk;});
       child.once('error',error=>{clearTimeout(timer);reject(error);});
-      child.once('close',()=>{clearTimeout(timer);try{const response=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());if(!response.ok)throw Error(response.error);resolve(response.result);}catch(error){reject(Error(error.message?.startsWith('Nome')||error.message?.startsWith('Projeto')||error.message?.startsWith('Acao')?error.message:'Nao foi possivel consultar o projeto no WSL'));}});
+      child.once('close',()=>{clearTimeout(timer);try{response??=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());if(!response.ok)throw Error(response.error);resolve(response.result);}catch(error){reject(Error(error.message?.startsWith('Nome')||error.message?.startsWith('Projeto')||error.message?.startsWith('Acao')?error.message:'Nao foi possivel consultar o projeto no WSL'));}});
       child.stdin.end(JSON.stringify(request));
     });
   }

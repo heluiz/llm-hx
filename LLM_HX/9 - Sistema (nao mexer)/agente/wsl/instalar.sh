@@ -28,7 +28,7 @@ if [ $SO_SCRIPTS -eq 0 ]; then
   apt-get -y -o Dpkg::Options::=--force-confold upgrade
   apt-get install -y --no-install-recommends \
     ca-certificates curl git jq python3 python3-pip python3-venv python3-pytest \
-    ripgrep unzip xz-utils procps less nano util-linux tzdata build-essential
+    ripgrep unzip xz-utils procps less nano util-linux tzdata build-essential bubblewrap
   ln -sf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime
   echo "America/Sao_Paulo" > /etc/timezone
 fi
