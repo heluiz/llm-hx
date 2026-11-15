@@ -27,6 +27,8 @@ import {activityView,settingsView} from './maintenance/overview.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/guide-data.js', ['guide-data.js', 'text/javascript; charset=utf-8']],
+  ['/navigation.js', ['navigation.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/developer.js', ['developer.js', 'text/javascript; charset=utf-8']],
   ['/security-lab.js', ['security-lab.js', 'text/javascript; charset=utf-8']],
@@ -286,7 +288,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.14.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.15.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }

@@ -1,5 +1,43 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: orientação e navegação 0.15
+
+Revisão solicitada após concluir a entrega 0.14. A tela Comece aqui apresenta
+seis objetivos, menu agrupado e uma área visível por vez. Vinte áreas recebem
+uso, pré-requisito, limite principal, três passos e resultado esperado. Ajuda
+explica termos, problemas de acesso, backup parcial e atalhos de imagem/voz.
+A página de capacidades diferencia disponível, aplicativos externos e trabalho
+futuro; não apresenta ARTEX como instalado. Títulos agora indicam tarefas.
+
+Verificação web começa pela modalidade; cabeçalhos, matriz e laboratório exibem
+somente seus campos e ações. Baselines incompatíveis ficam fora da seleção.
+Erros de campos obrigatórios são explicados antes de enviar. Alterar modalidade
+ou credencial limpa aprovações. O backend mantém todos os limites/autorização.
+Históricos mostram data e aviso de resultado salvo. Nomes legíveis substituem
+siglas técnicas na apresentação principal; fontes/IDs/hashes seguem nos detalhes
+e nas exportações. O modelo preferido é identificado sem alterar a escolha.
+
+Validação:
+
+- 116 testes Node aprovados; 137 arquivos instalados conferidos por SHA256 e
+  sintaxe JavaScript validada. Nenhuma dependência ou permissão adicionada.
+- Navegação, ajuda e passos conferidos no navegador. Vinte guias presentes e
+  nenhum input/select/textarea sem rótulo encontrado. Voltar preservou a tarefa;
+  operação sintética concluiu mesmo durante troca de área.
+- Modalidades, campos ausentes, baseline incompatível e Bearer verificados na UI.
+  Fixture própria: três GETs autenticados; matriz com dois achados, depois duas
+  recusas e dois vereditos corrigidos no escopo. Credenciais revogadas e fixture
+  encerrada; campos temporários limpos antes de voltar à tela inicial.
+- Layout em 390 × 844: menu funcional e sem overflow horizontal na tela inicial
+  ou ajuda. Viewport padrão restaurado. Captura final na tela Comece aqui.
+- Backup de 77 arquivos restaurado em nova pasta; cofre excluído e estado ativo
+  preservado. Doze pesos/projetores com caminho/tamanho/data inalterados.
+
+Esta revisão otimiza organização/apresentação, sem benchmark de velocidade ou
+consumo. Não gera imagem/voz, não executa ARTEX e não ativa API paga. O isolamento
+do Developer, automação geral e pentest profissional continuam com os limites
+publicados. Detalhes e limitações em [HX2-INTERFACE-REVISAO.md](HX2-INTERFACE-REVISAO.md).
+
 ## Atualização de 15/11/2026: cobertura, evidências e reteste 0.14
 
 Implementação independente dos conceitos avaliados no ARTEX. Relatórios de AST,

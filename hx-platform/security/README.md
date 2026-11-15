@@ -1,4 +1,4 @@
-# HX Security — versão 0.14
+# HX Security — versão 0.15
 
 O painel separa triagem estática, inventário, auditoria web/API, CVEs candidatas e
 validação sintética. Cada operação usa sessão, chave Windows e política do projeto.
@@ -37,7 +37,8 @@ associação CPE/CVE não confirma exploração nem ausência de outras vulnerab
 
 ## Auditoria web/API
 
-Na seção Auditoria web/API, conecte os projetos, escolha projeto, informe até duas
+Na área Verificar uma API ou site, escolha Cabeçalhos e configuração HTTP,
+carregue os projetos, escolha um e informe até duas
 URLs privadas da mesma origem e a autorização. Até seis GETs, incluindo duas
 origens .invalid para verificar reflexão CORS com credenciais. Sem cookies ou
 Authorization por padrão; Bearer opcional exige o cofre e autorização própria.
@@ -68,7 +69,8 @@ usuário/senha ou escapes de caminho. HTTPS validado é obrigatório fora de 127
 HTTP loopback atende laboratório próprio. Sem cookies, login, renovação ou refresh.
 A política `authenticated-audit` e a aprovação da ação são adicionais a `web-audit`.
 
-Na auditoria, escolha a credencial A e aprove seu uso. Na matriz, informe duas
+Na modalidade de cabeçalhos, escolha a credencial A e aprove seu uso. Em
+Acesso entre duas contas, informe duas
 URLs JSON distintas, duas credenciais diferentes, chave do identificador na raiz
 e dois identificadores de objetos próprios. A declaração é: A acessa apenas A;
 B acessa apenas B. Até quatro GETs: controles A/A e B/B, depois A/B e B/A. Controles
@@ -87,7 +89,8 @@ no emissor. Backup de estado exclui o cofre e a chave Windows.
 
 ## Validação controlada pronta para uso
 
-Escolha projeto, marque aprovação do laboratório e clique Validar falha e correção
+Selecione Demonstração SQLi em laboratório, escolha projeto, marque a aprovação
+e clique Validar falha e correção
 no laboratório. HTTP/SQLite descartáveis no Bubblewrap existente, em namespace
 offline e pasta temporária própria; nenhum projeto é montado. Quatro requisições
 verificam login inválido recusado, válido aceito, desvio SQL na versão vulnerável

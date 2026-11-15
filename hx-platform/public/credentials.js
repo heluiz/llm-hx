@@ -3,7 +3,7 @@ import {windowsApi} from './windows.js';
 const el=id=>document.getElementById(id);let credentials=[];
 export async function loadCredentialOptions(project){
   const result=await windowsApi('/api/credentials/list'),own=result.credentials.filter(item=>item.enabled&&item.project===project);
-  for(const id of ['web-credential','web-credential-b']){const select=el(id),previous=select.value;select.replaceChildren(new Option('Sem credencial',''),...own.map(item=>new Option(item.label+' · '+item.baseUrl,item.id)));if(own.some(item=>item.id===previous))select.value=previous;}
+  for(const id of ['web-credential','web-credential-b']){const select=el(id),previous=select.value;select.replaceChildren(new Option('Sem credencial',''),...own.map(item=>new Option(item.label+' · '+item.baseUrl,item.id)));if(own.some(item=>item.id===previous))select.value=previous;if(select.value!==previous)select.dispatchEvent(new Event('change',{bubbles:true}));}
 }
 async function refresh(){const result=await windowsApi('/api/credentials/list');credentials=result.credentials.filter(item=>item.project===el('credential-project').value);el('credential-list').replaceChildren(...credentials.map(item=>new Option(item.label+' · '+(item.enabled?'ativa':'revogada'),item.id)));show();}
 function show(){const item=credentials.find(item=>item.id===el('credential-list').value);el('credential-output').textContent=item?JSON.stringify(item,null,2):'Nenhuma credencial neste projeto.';el('credential-revoke-approve').checked=false;}

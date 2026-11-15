@@ -9,8 +9,9 @@ export async function api(path,body,extraHeaders={},signal){
 }
 export function updateDeveloperModels(models,preferred){
   const select=el('developer-model'),previous=select.value;
+  for(const option of select.options)option.textContent=option.value+(option.value===preferred?' · preferido do kit':'');
   if(Array.from(select.options).map(o=>o.value).join('|')===models.map(m=>m.id).join('|'))return;
-  select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id;return option;}));
+  select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id+(model.id===preferred?' · preferido do kit':'');return option;}));
   select.value=models.some(m=>m.id===previous)?previous:models.some(m=>m.id===preferred)?preferred:models[0]?.id||'';
 }
 async function detail(){

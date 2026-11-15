@@ -11,6 +11,23 @@ Pesquisa/PDF usam `playwright-core` 1.65.1 fixado no lock; instalação:
 `npm ci --ignore-scripts --no-audit --no-fund`. Não baixa outro navegador.
 Inferência usa llama.cpp/CUDA e modelos locais, sem API paga.
 
+## Como começar
+
+Abra `ABRIR-CONTROLES-WINDOWS.bat` na pasta do painel. A tela **Comece aqui**
+permite escolher a tarefa. O aviso de acesso distingue consulta, controles
+privados disponíveis e chave expirada. Cada ação mantém sua aprovação própria.
+
+O menu agrupa uso diário, segurança, aprendizado e manutenção. Uma área é mostrada
+por vez; mudar de área preserva os campos e não interrompe uma tarefa. O controle
+de interrupção fica na área de origem. Cada ferramenta mostra quando usar,
+pré-requisitos, limite principal, passo a passo e resultado esperado. **Ajuda e
+termos** explica conceitos, erros comuns e como abrir imagem/voz pelos atalhos.
+
+Em **Verificar uma API ou site**, escolha a modalidade antes de preencher:
+cabeçalhos/configuração, duas contas ou laboratório sintético. Os campos e os
+relatórios anteriores disponíveis acompanham a modalidade. Resultados salvos têm
+data e aviso de histórico; não equivalem a uma nova verificação do alvo.
+
 Disponível:
 
 - [Security](security/README.md): auditoria web/API limitada, serviços/versões com

@@ -57,6 +57,7 @@ de pentest para redes externas.
 - [x] Catálogo dos adaptadores existentes, políticas por projeto e MCP de página/documento/auditoria.
 - [x] Inventário TCP privado limitado, reteste estático e relatórios HTML/PDF.
 - [x] Backup do estado e restauração conferida em diretório novo.
+- [x] Navegação por objetivo e guias de uso, resultados e limites em vinte áreas.
 - [x] Notificações locais, preferências da interface e consulta privada dos limites operacionais.
 - [x] VM própria sem rede, testes sintéticos e restauração de snapshot comprovada.
 - [x] Auditoria web/API limitada, serviços/versões, CPE/NVD e validação HTTP/SQLi sintética.
@@ -65,7 +66,7 @@ de pentest para redes externas.
 - [ ] Security profissional: adaptadores, ativos, CVEs, validação/reteste e PDF.
 - [ ] Cyberlab avançado: VMs, snapshots e análise de amostras isoladas.
 
-Estado 0.14: fase 4 com fila limitada e MCP de leitura/auditoria por trabalho;
+Estado 0.15: fase 4 com fila limitada e MCP de leitura/auditoria por trabalho;
 painel com notificações e preferências locais.
 Fase 5 parcial: documentos Windows e leitura pública com Playwright possuem
 autorizações delimitadas; terminal offline disponível, interações gerais ainda faltam. As entregas

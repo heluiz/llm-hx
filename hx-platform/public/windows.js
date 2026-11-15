@@ -2,7 +2,7 @@ import {api} from './developer.js';
 const el=id=>document.getElementById(id);
 function receiveKey(){
   const bootstrap=new URLSearchParams(location.hash.slice(1)).get('windows-key');
-  if(bootstrap&&/^[a-f0-9]{64}$/.test(bootstrap)){sessionStorage.setItem('hx-windows-key',bootstrap);history.replaceState(null,'','#windows');el('windows').scrollIntoView();}
+  if(bootstrap&&/^[a-f0-9]{64}$/.test(bootstrap)){sessionStorage.setItem('hx-windows-key',bootstrap);history.replaceState(null,'','#start');scrollTo({top:0,behavior:'instant'});dispatchEvent(new Event('hx-controls-changed'));}
 }
 receiveKey();addEventListener('hashchange',receiveKey);
 export function windowsApi(path,body,signal){

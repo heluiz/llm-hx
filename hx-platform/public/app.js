@@ -1,3 +1,4 @@
+import './navigation.js';
 import {updateDeveloperModels} from './developer.js';
 import './security-lab.js';
 import './windows.js';
@@ -119,8 +120,9 @@ function populateChatModels(models,preferred) {
   const select=el('chat-model');
   if(activeChat)return;
   const previous=select.value;
+  for(const option of select.options)option.textContent=option.value+(option.value===preferred?' · preferido do kit':'');
   if(Array.from(select.options).map(o=>o.value).join('|')!==models.map(m=>m.id).join('|')){
-    select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id;return option;}));
+    select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id+(model.id===preferred?' · preferido do kit':'');return option;}));
     select.value=models.some(m=>m.id===previous)?previous:models.some(m=>m.id===preferred)?preferred:models[0]?.id||'';
   }
   select.disabled=!models.length;el('chat-send').disabled=!models.length;
@@ -147,7 +149,7 @@ el('chat-form').addEventListener('submit',async event=>{
     const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
     const {token}=await auth.json();
     const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify({model,messages}),signal:activeChat.signal});
-    if(!response.ok)throw Error(`Falha na sessão (${response.status}). Atualize o painel.`);
+    if(!response.ok)throw Error(response.status===403?'Acesso privado indisponível. Reabra ABRIR-CONTROLES-WINDOWS.bat na pasta do painel e envie novamente.':`Falha na sessão (${response.status}). Confira a mensagem e tente novamente.`);
     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();
       for(const line of lines){if(!line.trim())continue;const entry=JSON.parse(line);
