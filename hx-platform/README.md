@@ -1,0 +1,24 @@
+# Painel local — primeiro incremento
+
+Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
+Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
+
+Na pasta `hx-platform`, execute `node server.mjs` e acesse
+http://127.0.0.1:8077. Ctrl+C encerra somente o painel.
+`node --test` executa os testes sem carregar modelos ou iniciar WSL.
+
+`LLMHX_ROOT` permite apontar para outro diretório (padrão C:\LLM).
+`LLMHX_PORT` permite mudar a porta (padrão 8077). Não configurar na rede pública.
+O servidor fixa 127.0.0.1, confere Host/Origin, não habilita CORS e só aceita GET.
+Os arquivos estáticos são explicitamente permitidos; não existe endpoint de shell.
+Dados vêm do disco e de uma coleta PowerShell fixa com timeout e cache de 15 s.
+O painel atualiza a cada 20 s enquanto a aba estiver visível.
+
+Mede CPU/RAM e NVIDIA GPU/VRAM e lista GGUFs e tuning histórico. Portas abertas
+não são testes de saúde. O inventário lista distros sem iniciá-las. Não lê logs,
+históricos de conversas, arquivos de credenciais, fotos ou projetos pessoais.
+Falha de coleta é apresentada como indisponível, nunca como consumo zero.
+
+Esta versão não oferece chat, execução de agentes, terminal, instalação, exclusão
+ou pentest. Essas ações dependem do supervisor e das permissões descritos no plano.
+O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.
