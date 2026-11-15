@@ -8,6 +8,7 @@ param(
     [switch] $Simular     # so mostra o comando que seria usado e sai (diagnostico)
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
+. (Join-Path $PSScriptRoot '..\gpu-lease.ps1')
 $cfg = Get-AgConfig
 
 $serverExe = Join-Path (Join-Path $AgRoot 'llama.cpp') 'llama-server.exe'
@@ -122,6 +123,9 @@ if (-not $createdNew) {
     Write-Host 'Ja tem uma janela do 1-LIGAR-SERVIDOR aberta. Use aquela (ou feche-a antes de abrir outra).' -ForegroundColor Yellow
     exit 1
 }
+$hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer'
+$srvProc = $null
+try {
 $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)"
 $procs = Get-AgLlamaProcs $port
 foreach ($leftover in $procs.Agent) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }   # sobra de uma janela antiga
@@ -157,12 +161,10 @@ function Write-Status([string]$Text, [string]$Color = 'Gray') {
 }
 
 # ---------- vigia
-$srvProc = $null
 $lastState = ''
 $readyShown = $false
 $crashTimes = New-Object System.Collections.ArrayList
 $cooldownUntil = [datetime]::MinValue
-try {
     while ($true) {
         $now = Get-Date
         $reason = ''
@@ -215,6 +217,7 @@ try {
                 $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru `
                     -RedirectStandardOutput $outFile -RedirectStandardError $errFile
                 try { $null = $srvProc.Handle } catch { }
+                Set-HxGpuChild $hxGpuLease $srvProc.Id
                 try { $srvProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }   # NinjaTrader na frente
                 $readyShown = $false
             }
@@ -246,5 +249,10 @@ try {
         Start-Sleep -Seconds $waitSec
     }
 } finally {
-    if (($null -ne $srvProc) -and (-not $srvProc.HasExited)) { Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue }
+    try {
+        if (($null -ne $srvProc) -and (-not $srvProc.HasExited)) {
+            Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue
+            [void]$srvProc.WaitForExit(5000)
+        }
+    } finally { Close-HxGpuLease $hxGpuLease }
 }

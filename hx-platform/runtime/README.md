@@ -43,9 +43,27 @@ texto parcial e backup. Custa uma carga real do modelo e não integra a suíte c
 A recuperação acontece no reinício do painel ou na próxima aquisição de recursos,
 não imediatamente após um encerramento forçado. Uma queda entre iniciar o servidor
 e registrar sua identidade exige revisão do processo não identificado: não há
-tentativa de adivinhar sua propriedade. Os lançadores antigos não compartilham o
-mutex da plataforma; a checagem prévia não elimina essa corrida.
+tentativa de adivinhar sua propriedade.
 
 Este incremento recupera recursos e checkpoints de chat. Não reexecuta avaliações,
-não restaura automaticamente a fila em execução e ainda não retoma projetos do
-HX Developer. Esses fluxos permanecem nas próximas fases.
+não restaura automaticamente a fila em execução. Developer preserva o plano e
+retoma as tarefas pendentes mediante nova rodada autorizada.
+
+## Coordenação com os atalhos — 0.7
+
+`run-model.ps1` e `agente-servidor.ps1` usam o mesmo runtime do painel através de
+`gpu-lease.ps1` no kit. Aquisição/liberação passam pelo mutex e pela identidade do
+controlador. Uma segunda sessão é recusada antes de iniciar inferência. Processos
+de inferência já existentes também impedem abrir a nova janela; não são encerrados.
+Nenhum argumento de modelo, tuning ou padrão de agente foi trocado.
+
+A janela antiga do agente mantém a reserva durante toda a supervisão, inclusive
+na pausa do pregão; feche essa janela para usar o painel. Seu servidor é registrado
+por identidade a cada início. O atalho de texto mantém a chamada nativa existente;
+um órfão sem registro de filho exige revisão manual, em vez de encerramento presumido.
+
+Um kit avulso sem runtime do painel continua utilizável e mostra aviso de falta
+de coordenação. Se houver arquivo de reserva presente, ele recusa a inicialização.
+Na instalação atual o runtime está disponível e a coordenação é obrigatória.
+ComfyUI, Voicebox, benchmarks avulsos e ferramentas externas não participam dessa
+reserva; a verificação prévia de processos/VRAM não elimina corridas com eles.

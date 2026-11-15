@@ -1,4 +1,4 @@
-# Painel local — versão 0.6
+# Painel local — versão 0.7
 
 Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
 Não há npm install, dependências externas, APIs pagas ou downloads de fontes.
@@ -37,7 +37,10 @@ O [HX Developer](developer/README.md) cria projetos e executa uma rodada do
 OpenCode no AgenteHX, com tarefas, testes, Git, aprovação por projeto e interrupção.
 O [HX Security](security/README.md) faz triagem estática de Python e exporta HTML.
 O [Cyberlab e Professor](cyberlab/README.md) oferece aulas, exercícios e duas
-simulações sintéticas. São implementações iniciais: controle geral do Windows,
+simulações sintéticas. A [ponte Windows](windows/README.md) exporta os documentos
+do projeto e abre a pasta/plano com chave privada e autorização da operação.
+O atalho `ABRIR-CONTROLES-WINDOWS.bat` habilita esses controles na aba.
+São implementações iniciais: controle geral do Windows,
 navegação autônoma, terminal, adaptadores MCP, pentest de rede e gestão de VMs
 continuam pendentes. Nenhum botão executa essas funções ainda não implementadas.
 O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.

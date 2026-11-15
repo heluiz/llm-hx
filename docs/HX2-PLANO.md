@@ -38,17 +38,19 @@ de pentest para redes externas.
 - [x] Matriz inicial repetível com casos de raciocínio, programação estática e tool calling; correção automática sem executar respostas.
 - [ ] Avaliação mais ampla de geração de código com testes em sandbox e múltiplas repetições.
 - [x] Supervisor de sessão com estados, processo próprio, cancelamento e recuperação de identidade.
-- [ ] Fila e lock exclusivo da GPU compatíveis com os lançadores existentes.
+- [x] Reserva exclusiva compartilhada com lançadores de texto e agente.
+- [ ] Coordenar também imagem/voz e fila automática de desenvolvimento.
 - [x] Chat via API local com streaming, limites de tokens e cancelamento.
 - [x] Fila de chat e histórico local por pedido, com supervisor de sessão.
 - [x] Recuperação após queda para reservas com identidade comprovada, preservando checkpoints de chat.
 - [x] Reabertura de conversas concluídas e interrompidas na interface.
-- [ ] Integração das travas com os lançadores legados; fila automática de desenvolvimento.
+- [x] Integração das travas com os lançadores legados de texto e agente.
 - [x] Persistir tarefas/execuções e registrar aprovação de edição, verificação e Git local por projeto.
 - [x] Testar conclusão, cancelamento e retomada do agente com projeto demonstrativo e servidor local.
 - [x] Security inicial: triagem AST de Python com escopo, cobertura, evidências e HTML.
 - [x] Professor inicial: aulas, exercícios/progresso e SQL/integridade sintéticos.
 - [ ] Ponte Windows/navegador e ferramentas MCP com permissões verificáveis.
+- [x] Ponte Windows inicial: exportações sem sobrescrita, Explorer/Notepad, chave privada e aprovação por operação.
 - [ ] Security profissional: adaptadores, ativos, CVEs, validação/reteste e PDF.
 - [ ] Cyberlab avançado: VMs, snapshots e análise de amostras isoladas.
 

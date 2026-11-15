@@ -2,9 +2,9 @@ const el=id=>document.getElementById(id);
 let connected=false,polling=false,detailSignature='',jobSignature='',selectedProject=null,jobActive=false;
 function updateRunButton(){el('developer-run').disabled=jobActive||!selectedProject||selectedProject.counts.pending===0||selectedProject.loopRunning||selectedProject.chatRunning;}
 const labels={queued:'na fila',loading:'carregando modelo',running:'executando',stopping:'interrompendo',completed:'concluída',checkpoint:'limite da rodada',cancelled:'cancelada',interrupted:'interrompida',blocked:'tarefas bloqueadas',error:'com erro'};
-async function api(path,body){
+export async function api(path,body,extraHeaders={}){
   const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});const {token}=await auth.json();
-  const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
+  const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(body?{'Content-Type':'application/json'}:{}),...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
   const result=await response.json();if(!response.ok)throw Error(result.error||'Operação indisponível');return result;
 }
 export function updateDeveloperModels(models,preferred){

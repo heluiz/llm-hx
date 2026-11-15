@@ -2,7 +2,7 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.6](hx-platform/README.md):
+O incremento atual é o [painel local 0.7](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
 envia uma mensagem. Descarrega o modelo ao terminar e preserva os ajustes existentes.
@@ -10,7 +10,9 @@ Veja o [diagnóstico inicial](docs/HX2-DIAGNOSTICO.md), o
 [plano por fases](docs/HX2-PLANO.md) e o [registro de validação](docs/HX2-PROGRESSO.md).
 Além do chat, oferece HX Developer no WSL com aprovação por projeto, triagem
 estática de Python com relatório HTML e aulas com laboratórios sintéticos.
-Controle do Windows/navegador, pentest de rede e VMs ainda estão em desenvolvimento.
+A ponte Windows exporta documentos e abre a pasta/plano mediante autorização;
+os atalhos de texto/agente compartilham a reserva de GPU com o painel.
+Controle geral do Windows/navegador, pentest de rede e VMs seguem em desenvolvimento.
 
 > **Repositório público.** Guarda só os atalhos, scripts, workflows e guias da IA local. Ficam de fora os modelos, a instalação do ComfyUI, a distro do agente, as fotos de referência e os resultados, as amostras de voz e os logs. Nunca envie credenciais, inventários pessoais ou backups para o GitHub.
 

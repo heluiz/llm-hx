@@ -22,8 +22,10 @@ instantânea garantida de todos os descendentes que deliberadamente se desacople
 
 O modelo usa a mesma reserva exclusiva de GPU, limites de RAM e pausa do pregão
 do chat. Chat/avaliação/Developer competem pela reserva; Developer não fica numa
-fila automática. Lançadores antigos ainda não compartilham essa trava: mantenha
-outros consumidores de GPU fechados. O modelo é descarregado após a rodada.
+fila automática. Os lançadores de texto e do agente atualizados usam a mesma
+reserva do painel. Imagem/voz e ferramentas externas ainda exigem coordenação
+manual: mantenha outros consumidores de GPU fechados. O modelo é descarregado
+após a rodada.
 
 ## Persistência e limites
 

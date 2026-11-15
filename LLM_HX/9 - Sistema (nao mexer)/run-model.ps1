@@ -10,6 +10,7 @@ param(
     [int] $Port = 8080
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'gpu-lease.ps1')
 
 $Root = 'C:\LLM'
 if ($env:LLMHX_ROOT) { $Root = $env:LLMHX_ROOT }   # apenas para testes
@@ -94,6 +95,8 @@ if ($Vision) {
     }
 }
 
+$hxGpuLease = Open-HxGpuLease $Root 'legacy-chat'
+try {
 $sizeGb = [math]::Round($modelFile.Length / 1GB, 1)
 Write-Host "Modelo : $($modelFile.Name)  ($sizeGb GB)" -ForegroundColor Cyan
 Write-Host "Config : $tunedNote" -ForegroundColor Cyan
@@ -129,3 +132,4 @@ if ($serverExit -ne 0) {
     Write-Host ''
     Write-Host "llama-server terminou com codigo $serverExit. Copie as ultimas linhas acima e me envie." -ForegroundColor Red
 }
+} finally { Close-HxGpuLease $hxGpuLease }

@@ -1,5 +1,58 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: reserva dos atalhos e ponte Windows 0.7
+
+Atalhos de texto e do agente agora adquirem a mesma reserva verificável do painel.
+Uma segunda sessão é recusada antes da inferência, sem encerrar processos alheios.
+Argumentos dos modelos, tuning, pausa do pregão e padrões anteriores permanecem
+preservados. A janela legada do agente mantém a reserva mesmo enquanto pausada;
+imagem/voz e programas externos ainda exigem coordenação manual.
+
+A nova tela Ferramentas Windows permite exportar os quatro documentos fixos do
+projeto para uma pasta nova, abrir essa pasta no Explorer e abrir o plano no
+Bloco de Notas. Não aceita shell, caminhos arbitrários, programas ou URLs externos.
+Cada ação exige aprovação específica e registra resultado em JSONL. Exportações
+anteriores e documentos originais do WSL não são sobrescritos.
+
+O atalho ABRIR-CONTROLES-WINDOWS.bat lê uma chave privada do perfil Windows,
+protegida por ACL, e habilita os controles naquela aba. A chave não aparece na API
+de sessão comum e não é entregue ao OpenCode. Sua preparação ocorre após ocupar
+a porta, para uma segunda inicialização recusada não invalidar a instância ativa.
+Permissões herdadas de C:\LLM impediram proteger uma chave ali sem elevação;
+a implementação usa LocalAppData e não solicita administrador nem altera o ACL
+dos modelos. Falha de preparação deixa o controle Windows desabilitado.
+
+Validação:
+
+- 47 testes Node aprovados; oito testes específicos também passaram a partir
+  da cópia instalada. Cobrem disputa painel/atalho nos dois sentidos, encerramento
+  e recuperação de queda, ACL e rotação da chave, bloqueio sem chave, origem,
+  tamanho de pedidos, travessia/links, exportação incompleta e destinos externos.
+- Verificação Python/WSL e sintaxe do executor Bash aprovadas; scripts Windows
+  conferidos no PowerShell 5.1. Simulação do lançador do agente preserva os argumentos.
+- Exportação real de `hx-smoke-20261115-a94271`, ID
+  `c0a8ef37a3397bfeea559fba1b45e68e`: quatro documentos, hashes conferidos no disco.
+  Explorer listou documentos/metadados e o Bloco de Notas abriu o plano concluído.
+  Abertura explícita usa WindowStyle Normal mesmo com o servidor em segundo plano.
+- A ferramenta de automação leu o conteúdo das janelas, mas não conseguiu ativá-las
+  para cliques/foco neste ambiente. Não se declara automação geral do desktop validada.
+  Somente as janelas do teste foram fechadas; exportação e evidências preservadas.
+- Uma chamada real do AgenteHX com sessão comum, sem chave Windows, recebeu HTTP 403.
+  O perfil Windows permanece fora do disco montado nessa distro.
+
+Instalação da Área de Trabalho em 0.7. Backup anterior e scripts originais em
+`C:\LLM\Backups\hx2-v07-20261115-061155`, com manifesto SHA256.
+Os 60 arquivos do painel e três scripts nativos conferem por hash com o código
+validado. API de saúde retorna 0.7.0, log de erro vazio e nenhuma inferência/reserva
+permanece ativa após a validação.
+Modelos, tuned, projetos existentes e isolamento WSL preservados. Sem instalação
+de dependências, downloads de pesos, exclusões ou push.
+
+Pendentes: fila automática de desenvolvimento, coordenação imagem/voz, navegação
+isolada com Playwright, ferramentas MCP concedidas por projeto, terminal com
+escopo, Security profissional, VMs e qualificação completa. A fase 5 tem uma ponte
+inicial funcional; não está concluída.
+
 ## Atualização de 15/11/2026: Developer, Security e Professor 0.6
 
 Esta seção é o estado atual; as seções seguintes preservam o histórico de cada

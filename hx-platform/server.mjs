@@ -11,16 +11,18 @@ import {DeveloperService} from './developer/service.mjs';
 import {ProjectService} from './developer/projects.mjs';
 import {SecurityService,reportHtml} from './security/service.mjs';
 import {CyberlabService} from './cyberlab/service.mjs';
+import {WindowsService,prepareWindowsControl} from './windows/service.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/developer.js', ['developer.js', 'text/javascript; charset=utf-8']],
   ['/security-lab.js', ['security-lab.js', 'text/javascript; charset=utf-8']],
+  ['/windows.js', ['windows.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),developer=new DeveloperService({projects}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),recovery={status:'not-checked'} } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),developer=new DeveloperService({projects}),security=new SecurityService({projects}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   const server=http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -36,9 +38,23 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     const chatRequest=req.method==='POST'&&req.url==='/api/chat';
     const developerWrite=req.method==='POST'&&(['/api/developer/projects','/api/developer/jobs'].includes(req.url)||/^\/api\/developer\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const labWrite=req.method==='POST'&&['/api/security/audit','/api/cyberlab/answer','/api/cyberlab/lab'].includes(req.url);
-    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
-    if((chatRequest||developerWrite||labWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
+    const windowsWrite=req.method==='POST'&&req.url==='/api/windows/run';
+    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
+    if((chatRequest||developerWrite||labWrite||windowsWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
     try {
+      if(req.url.startsWith('/api/windows/')){
+        if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
+        if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Chave Windows invalida. Reabra o atalho ABRIR-CONTROLES-WINDOWS.bat.'}));return;}
+        try{
+          let result;
+          if(windowsWrite){
+            if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
+            result=await windows.run(await readJson(req));
+          }else if(/^\/api\/windows\/exports\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await windows.list(req.url.split('/').at(-1));
+          else{res.writeHead(404).end('Nao encontrado');return;}
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
+        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Operacao Windows nao concluida. Confira autorizacao, exportacao e registro local.'}));}return;
+      }
       if(req.url.startsWith('/api/security/')||req.url.startsWith('/api/cyberlab/')){
         if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
         try{
@@ -98,7 +114,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8' }).end(JSON.stringify(await evaluations())); return;
       }
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.6.0' })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.7.0' })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -136,8 +152,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let recovery;
   try{recovery={status:'ready',...(process.platform==='win32'?await recoverRuntime(root):{}),...await history.reconcile(),developer:await developer.reconcile()};}
   catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
-  const server = createServer({history,recovery,projects,developer});
+  const windowsControl={key:null};
+  const server = createServer({history,recovery,projects,developer,windowsControl});
   server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
-  server.listen(port, '127.0.0.1', () => console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`));
+  server.listen(port, '127.0.0.1', async () => {
+    console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`);
+    if(process.platform==='win32'){try{windowsControl.key=await prepareWindowsControl(root);}catch{console.error('Controles Windows desabilitados: chave privada local indisponivel.');}}
+    if(windowsControl.key)console.log('Controles Windows: ABRIR-CONTROLES-WINDOWS.bat (chave privada local).');
+  });
   for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {server.closeChat();server.close();});
 }
