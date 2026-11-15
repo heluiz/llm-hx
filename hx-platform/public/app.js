@@ -8,6 +8,8 @@ import './backup.js';
 import './vm.js';
 import {renderQuality} from './quality.js';
 import './tools.js';
+import {refreshActivity} from './overview.js';
+import {readPreferences} from './preferences.js';
 const el = id => document.getElementById(id);
 const format = n => typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits:1 }) : '—';
 function card(label, value, detail) {
@@ -59,19 +61,21 @@ async function refresh() {
       }
       return row;
     }));
-    el('service-list').replaceChildren(...[[8080,'Chat llama.cpp'],[8090,'Agente llama.cpp'],[8188,'ComfyUI'],[8000,'Porta 8000'],[5432,'PostgreSQL']].map(([port,name]) =>
+    el('service-list').replaceChildren(...[[8080,'Chat llama.cpp'],[8090,'Agente llama.cpp'],[8188,'ComfyUI'],[17493,'Voicebox'],[8000,'Porta 8000'],[5432,'PostgreSQL']].map(([port,name]) =>
       card(name, m.listeningPorts ? m.listeningPorts.includes(port) ? 'Porta aberta' : 'Porta fechada' : 'Indisponível', `Porta ${port}`)));
     el('wsl').textContent=`Distros registradas: ${m.distros?.join(', ') || 'não disponíveis'}. A coleta não inicia distros.`;
-    el('status').textContent=`Atualizado ${new Date(state.sampledAt).toLocaleTimeString('pt-BR')} · atualização a cada 20 s`;
+    el('status').textContent=`Atualizado ${new Date(state.sampledAt).toLocaleTimeString('pt-BR')} · atualização a cada ${readPreferences(localStorage).refreshSeconds} s`;
     try{await renderEvaluations();}catch{el('evaluation-status').textContent='Avaliações indisponíveis; os registros anteriores podem estar desatualizados.';}
     await renderQuality();
   } catch {
     el('status').textContent='Sem conexão com a coleta. Os valores anteriores podem estar desatualizados.';
     el('warnings').textContent='Falha ao atualizar. Use Atualizar para tentar novamente.';
-  } finally { busy=false; el('refresh').disabled=false; }
+  } finally { busy=false; el('refresh').disabled=false; refreshActivity(); }
 }
 el('refresh').addEventListener('click',refresh);
-refresh(); setInterval(() => { if (!document.hidden) refresh(); },20000);
+let refreshTimer;
+function scheduleRefresh(){clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(!document.hidden)refresh();},readPreferences(localStorage).refreshSeconds*1000);}
+refresh();scheduleRefresh();addEventListener('hx-preferences-changed',scheduleRefresh);
 
 let conversation=[],activeChat=null,chatModel='',historyLoaded=false;
 const historyLabels={queued:'na fila',loading:'carregando',running:'em execução',completed:'concluída',cancelled:'cancelada',error:'com erro',interrupted:'interrompida'};

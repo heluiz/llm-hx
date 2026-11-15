@@ -1,5 +1,44 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: acompanhamento e preferências 0.11
+
+Voicebox revalidado sem trocar configuração: a porta 17493 estava novamente
+disponível, o backend respondeu healthy com CUDA e uma segunda reserva de GPU
+foi recusada. Nenhum áudio foi gerado. GUI e backend próprios do teste foram
+encerrados; modelos, perfis e gerações existentes foram preservados. A falha de
+bind registrada na versão anterior foi transitória; sua causa não foi determinada.
+O dashboard agora inclui a porta real do Voicebox, distinguindo porta aberta de saúde.
+
+Acrescentados centro de notificações privadas e preferências da interface.
+Notificações resumem até 40 estados recentes de chat, Developer, terminal e
+inventário, sem copiar prompts, comandos, logs ou autorização da rede. Falha de
+uma fonte é indicada sem ocultar as demais. Marcar como lidas persiste somente
+neste navegador; os históricos originais continuam intactos. O acompanhamento
+depende da aba aberta; não há notificações do sistema nem mensagens externas.
+
+A atualização automática pode ser de 10, 20 ou 60 segundos; movimento pode
+seguir o Windows ou ser reduzido. São preferências locais, sem alterar tuning,
+permissões ou pausa. A consulta operacional mostra somente modelo preferido e
+horários da configuração existente, validando a agenda sem expor o JSON bruto.
+As duas APIs exigem sessão e chave Windows; não oferecem escrita no config.
+
+Validação: 89 testes aprovados no repositório e na cópia instalada, sem falhas
+ou testes ignorados; 117 arquivos instalados conferidos por SHA256. A interface
+mostrou 21 registros de quatro fontes e conservou o estado de leitura após reload.
+Preferências 10 s/movimento reduzido persistiram; ao fim foram restauradas para
+20 s/preferência do Windows. A agenda e o modelo do config instalado continuaram
+iguais ao arquivo preservado. As novas APIs recusaram chamadas do AgenteHX com
+nonce comum e Origin forjado, sem a chave privada Windows.
+
+Teste integrado posterior: um comando sintético no terminal offline do projeto
+demonstrativo hx-local-mcp-9562db atingiu o limite de cinco segundos. A execução
+9c1f858d293eab0b039b944c7bfd5d9a terminou como timeout e apareceu no novo resumo,
+sem comando ou saída. Estados de tempo esgotado e limite de saída também estão
+cobertos pela suíte. Nenhum modelo ou projeto anterior foi alterado pelo ensaio.
+
+Backup anterior: C:\LLM\Backups\hx2-v011-20261115-135217\painel-v010.zip.
+Os detalhes abaixo mantêm o histórico das entregas anteriores.
+
 ## Atualização de 15/11/2026: supervisão e laboratório 0.10
 
 Implementados fila FIFO do Developer, políticas por projeto, três ferramentas

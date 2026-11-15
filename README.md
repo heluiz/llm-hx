@@ -2,7 +2,7 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.10](hx-platform/README.md):
+O incremento atual é o [painel local 0.11](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
 envia uma mensagem. Descarrega o modelo ao terminar e preserva os ajustes existentes.
@@ -16,6 +16,8 @@ Pesquisa de documentação usa Edge separado; o Developer recebe MCP limitado à
 páginas e documentos aprovados, além de triagem Python. A fila aceita até três rodadas
 por pedido. Há inventário TCP autorizado, PDF, backup com restauração de teste e
 console da VM própria sintética sem rede. Imagem/voz também usam a reserva de GPU.
+Notificações privadas resumem execuções recentes; preferências locais ajustam a
+atualização e o movimento da interface sem mudar permissões ou modelos.
 Inferência continua local, sem APIs pagas. Controle geral do Windows, formulários,
 pentest profissional e Cyberlab avançado seguem em desenvolvimento.
 

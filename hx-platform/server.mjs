@@ -20,6 +20,7 @@ import {reportPdf} from './security/pdf.mjs';
 import {BackupService} from './maintenance/backup.mjs';
 import {VmService} from './cyberlab/vm.mjs';
 import {ToolPolicies,catalog} from './tools/catalog.mjs';
+import {activityView,settingsView} from './maintenance/overview.mjs';
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -34,10 +35,12 @@ const assets = new Map([
   ['/vm.js', ['vm.js', 'text/javascript; charset=utf-8']],
   ['/quality.js', ['quality.js', 'text/javascript; charset=utf-8']],
   ['/tools.js', ['tools.js', 'text/javascript; charset=utf-8']],
+  ['/overview.js', ['overview.js', 'text/javascript; charset=utf-8']],
+  ['/preferences.js', ['preferences.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']]
 ]);
 
-export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),security=new SecurityService({projects}),policies=new ToolPolicies({projects}),tools=new ToolGrants({browser,projects,security,authorize:(id,project)=>policies.require(id,project)}),developer=new DeveloperService({projects,tools}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),terminal=new TerminalService({projects}),network=new NetworkService({projects}),backup=new BackupService(),vm=new VmService(),windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
+export function createServer({ state = createState(), evaluations = evaluationView, chat = new ChatService(), history = new HistoryStore(), projects=new ProjectService(),browser=new BrowserService({projects}),security=new SecurityService({projects}),policies=new ToolPolicies({projects}),tools=new ToolGrants({browser,projects,security,authorize:(id,project)=>policies.require(id,project)}),developer=new DeveloperService({projects,tools}),cyberlab=new CyberlabService({projects}),windows=new WindowsService({projects}),terminal=new TerminalService({projects}),network=new NetworkService({projects}),backup=new BackupService(),vm=new VmService(),settings=settingsView,windowsControl={key:randomBytes(32).toString('hex')},recovery={status:'not-checked'} } = {}) {
   const token=randomBytes(32).toString('hex');
   let maintenance=false,mutations=0;
   const server=http.createServer(async (req, res) => {
@@ -84,6 +87,10 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       if(req.url.startsWith('/api/')&&!publicApi.includes(req.url)){
         if(req.headers['x-hx-session']!==token){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Sessao invalida'}));return;}
         if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Reabra o painel pelo atalho Windows para autorizar o acesso privado.'}));return;}
+      }
+      if(req.method==='GET'&&(req.url==='/api/activity'||req.url==='/api/settings')){
+        try{const result=req.url==='/api/activity'?await activityView({history,developer,terminal,network}):await settings();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));}
+        catch{res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Resumo indisponivel. Os registros foram preservados.'}));}return;
       }
       if(req.url.startsWith('/api/tools/')){
         try{
@@ -241,7 +248,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.10.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.11.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }

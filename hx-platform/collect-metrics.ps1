@@ -26,7 +26,7 @@ try {
     }
 } catch { $warnings += 'GPU indisponivel' }
 try {
-    $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in @(8080,8090,8188,8000,5432) } | Select-Object -ExpandProperty LocalPort -Unique)
+    $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in @(8080,8090,8188,17493,8000,5432) } | Select-Object -ExpandProperty LocalPort -Unique)
 } catch { $warnings += 'Portas indisponiveis' }
 try {
     $env:WSL_UTF8 = '1'
