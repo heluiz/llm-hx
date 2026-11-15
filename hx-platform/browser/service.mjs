@@ -6,10 +6,11 @@ import {publicProxy} from './proxy.mjs';
 import {ProjectService} from '../developer/projects.mjs';
 import {atomicJson,childEnvironment} from '../evaluation/session.mjs';
 import {inspectProcess} from '../runtime/lease.mjs';
+import {guardNavigation} from './guard.mjs';
 
 export async function readPublicPage(url,urls,{signal,targets=publicTargets,proxy=publicProxy,chromium}={}){
   const addresses=await targets(urls);signal?.throwIfAborted();
-  const tunnel=await proxy(addresses);let browser,context,blocked=0,page;
+  const tunnel=await proxy(addresses);let browser,context,page;
   const stop=()=>browser?.close().catch(()=>{});
   try{
     chromium??=(await import('playwright-core')).chromium;
@@ -17,14 +18,10 @@ export async function readPublicPage(url,urls,{signal,targets=publicTargets,prox
     signal?.addEventListener('abort',stop,{once:true});signal?.throwIfAborted();
     context=await browser.newContext({javaScriptEnabled:false,acceptDownloads:false,serviceWorkers:'block',permissions:[],ignoreHTTPSErrors:false,viewport:{width:1280,height:800}});
     const allowed=new Set(urls.map(documentUrl));
-    await context.route('**/*',async route=>{
-      const request=route.request();let permitted=false;
-      try{permitted=request.method()==='GET'&&request.resourceType()==='document'&&request.isNavigationRequest()&&request.frame()===page?.mainFrame()&&allowed.has(documentUrl(request.url()));}catch{}
-      if(!permitted){blocked++;return route.abort();}return route.continue();
-    });
     await context.routeWebSocket('**/*',socket=>socket.close());
     context.on('page',other=>{if(page&&other!==page)other.close().catch(()=>{});});
     page=await context.newPage();page.on('dialog',dialog=>dialog.dismiss().catch(()=>{}));page.on('download',download=>download.cancel().catch(()=>{}));
+    const blocked=await guardNavigation(context,page,target=>allowed.has(documentUrl(target)));
     const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:12000});
     if(!response||!response.ok()||!allowed.has(documentUrl(page.url())))throw Error('Pagina publica nao carregada');
     const type=response.headers()['content-type']||'';if(!/^text\/(html|plain)\b/i.test(type))throw Error('Somente documentos de texto sao permitidos');
@@ -34,7 +31,7 @@ export async function readPublicPage(url,urls,{signal,targets=publicTargets,prox
       return {title:document.title.slice(0,200),text:text.slice(0,12000),truncated:text.length>12000,links:Array.from(root?.querySelectorAll('a[href]')||[]).slice(0,10).map(link=>({text:link.textContent.trim().slice(0,100),url:link.href.slice(0,2048)}))};
     });
     signal?.throwIfAborted();
-    return {...result,url:documentUrl(page.url()),browser:browser.version(),network:{blocked,...tunnel.metrics()},untrusted:true};
+    return {...result,url:documentUrl(page.url()),browser:browser.version(),network:{blocked:blocked(),...tunnel.metrics()},untrusted:true};
   }finally{signal?.removeEventListener('abort',stop);try{await context?.close();}finally{try{await browser?.close();}finally{await tunnel.close();}}}
 }
 export class BrowserService {
@@ -44,7 +41,7 @@ export class BrowserService {
     if(!scope||!scope.urls.includes(url)||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project))throw Error('Pagina ou projeto fora do escopo');
     if(this.active)throw Error('Outra leitura de navegador esta ativa');
     const controller=new AbortController();const combined=AbortSignal.any([controller.signal,AbortSignal.timeout(25000),...(signal?[signal]:[])]);
-    let done;const completed=new Promise(resolve=>{done=resolve;});this.active={controller,done:completed};
+    let done;const completed=new Promise(resolve=>{done=resolve;});this.active={controller,done:completed,project:input.project};
     const id=randomBytes(16).toString('hex');const record={id,project:input.project,url,urls:scope.urls,controller:this.controller,createdAt:new Date().toISOString(),...(jobId?{jobId}:{}),approval:{scope:'exact-public-pages',actions:['read-text'],at:new Date().toISOString()},status:'reading'};
     try{
       await this.projects.detail(input.project);combined.throwIfAborted();await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,id+'.json'),record);

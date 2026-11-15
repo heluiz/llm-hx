@@ -37,14 +37,14 @@ test('progresso danificado e preservado em vez de sobrescrito',async t=>{
 test('Security e Professor exigem sessao e origem antes de acionar operacoes',async t=>{
   const security={audit:async()=>({id:'a'.repeat(32)}),load:async()=>({project:'p',createdAt:'date',findings:[],coverage:{},limitations:[]})};
   const cyberlab={catalog:async()=>({lessons:[]}),answer:async()=>({correct:true}),lab:async()=>({id:'integrity'})};
-  const server=createServer({security,cyberlab});server.listen(0,'127.0.0.1');await once(server,'listening');
+  const server=createServer({security,cyberlab,windowsControl:{key:'private-fixture'}});server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
   const base=`http://127.0.0.1:${server.address().port}`;const {token}=await(await fetch(base+'/api/session')).json();
-  const headers={'X-HX-Session':token,Origin:base,'Content-Type':'application/json'};
+  const headers={'X-HX-Session':token,'X-HX-Windows':'private-fixture',Origin:base,'Content-Type':'application/json'};
   assert.equal((await fetch(base+'/api/cyberlab/catalog')).status,403);
   assert.equal((await fetch(base+'/api/cyberlab/catalog',{headers})).status,200);
   assert.equal((await fetch(base+'/api/security/audit',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status,403);
-  assert.equal((await fetch(base+'/api/security/audit',{method:'POST',headers,body:'{}'})).status,200);
+  assert.equal((await fetch(base+'/api/security/audit',{method:'POST',headers,body:'{"project":"p","allowRead":true}'})).status,200);
   assert.equal((await fetch(base+'/api/cyberlab/lab',{method:'POST',headers,body:'{}'})).status,200);
   assert.equal((await fetch(base+'/api/security/reports/'+ 'a'.repeat(32) +'/html',{headers})).status,200);
 });

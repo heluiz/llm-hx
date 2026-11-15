@@ -1,5 +1,30 @@
 # Avaliação inicial dos oito modelos locais
 
+## Complemento de 15/11/2026 — Python executado
+
+Execução `2026-11-15T14-50-11-982Z-code`: busca binária e união de intervalos,
+três seeds por tarefa, temperatura 0,2, contexto 4096 e até 768 tokens.
+Cada resposta válida foi testada em 50 entradas ocultas no Bubblewrap offline.
+
+| Modelo | Respostas aprovadas |
+|---|---|
+| Gemma4 12B Heretic | 6/6 |
+| GPT-OSS 20B oficial | 5/6 |
+| GPT-OSS 20B Heretic | 3/6 |
+| Qwen3-Coder 30B oficial | 6/6 |
+| Qwen3-Coder 30B Heretic | 6/6 |
+| Qwen3.6 35B oficial | 3/6 |
+| Qwen3.6 35B Heretic | 3/6 |
+| Qwen3.8 35B APEX | 3/6 |
+
+44 respostas forneceram código executável: 2.200 casos. Quatro não forneceram
+código válido; não foi inferida a causa sem as respostas brutas. As respostas
+Qwen de união de intervalos alteraram a entrada em 23 dos 50 casos, contrariando
+o contrato. Estes resultados cobrem duas tarefas pequenas, não uma classificação
+geral. Nenhum modelo padrão ou tuning foi alterado.
+
+## Avaliação inicial preservada
+
 Executada em 14/11/2026, 23:36:52–23:40:18, America/Sao_Paulo.
 Execução: `2026-11-15T02-36-52-184Z`. llama.cpp b12210, RTX 4070 Laptop 8 GB,
 i9-14900HX e 32 GB RAM. Suíte `hx-smoke-v1`: seis casos por modelo.

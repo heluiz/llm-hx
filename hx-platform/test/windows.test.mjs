@@ -62,7 +62,7 @@ test('API Windows exige sessao, origem, JSON e escopo antes de acionar ferrament
   assert.equal((await fetch(base+'/api/windows/run',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status,403);
   assert.equal((await fetch(base+'/api/windows/run',{method:'POST',headers:{...headers,'Content-Type':'text/plain'},body:'{}'})).status,415);
   assert.equal((await fetch(base+'/api/windows/run',{method:'POST',headers,body:'x'.repeat(33000)})).status,413);
-  assert.equal((await fetch(base+'/api/windows/run',{method:'POST',headers,body:'{}'})).status,200);assert.equal(runs,1);
+  assert.equal((await fetch(base+'/api/windows/run',{method:'POST',headers,body:'{"project":"p"}'})).status,200);assert.equal(runs,1);
 });
 test('atalho de controles rejeita porta invalida sem abrir aplicativo ou revelar chave',async t=>{
   const {root}=await fixture(t);const script=fileURLToPath(new URL('../windows/open.mjs',import.meta.url));

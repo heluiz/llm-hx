@@ -3,6 +3,11 @@ import './security-lab.js';
 import './windows.js';
 import './browser.js';
 import './terminal.js';
+import './network.js';
+import './backup.js';
+import './vm.js';
+import {renderQuality} from './quality.js';
+import './tools.js';
 const el = id => document.getElementById(id);
 const format = n => typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('pt-BR', { maximumFractionDigits:1 }) : '—';
 function card(label, value, detail) {
@@ -59,6 +64,7 @@ async function refresh() {
     el('wsl').textContent=`Distros registradas: ${m.distros?.join(', ') || 'não disponíveis'}. A coleta não inicia distros.`;
     el('status').textContent=`Atualizado ${new Date(state.sampledAt).toLocaleTimeString('pt-BR')} · atualização a cada 20 s`;
     try{await renderEvaluations();}catch{el('evaluation-status').textContent='Avaliações indisponíveis; os registros anteriores podem estar desatualizados.';}
+    await renderQuality();
   } catch {
     el('status').textContent='Sem conexão com a coleta. Os valores anteriores podem estar desatualizados.';
     el('warnings').textContent='Falha ao atualizar. Use Atualizar para tentar novamente.';
@@ -72,7 +78,7 @@ const historyLabels={queued:'na fila',loading:'carregando',running:'em execuçã
 async function historyRequest(path){
   const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});if(!auth.ok)throw Error('Sessão indisponível');
   const {token}=await auth.json();
-  const response=await fetch(path,{headers:{'X-HX-Session':token},signal:AbortSignal.timeout(5000)});
+  const response=await fetch(path,{headers:{'X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw Error('Histórico indisponível');return response.json();
 }
 function showHistoryError(){el('history-status').textContent='Não foi possível carregar o histórico. Os arquivos locais foram preservados.';}
@@ -135,7 +141,7 @@ el('chat-form').addEventListener('submit',async event=>{
   try{
     const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
     const {token}=await auth.json();
-    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token},body:JSON.stringify({model,messages}),signal:activeChat.signal});
+    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify({model,messages}),signal:activeChat.signal});
     if(!response.ok)throw Error(`Falha na sessão (${response.status}). Atualize o painel.`);
     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();

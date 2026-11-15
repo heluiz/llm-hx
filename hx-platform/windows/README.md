@@ -4,8 +4,9 @@ Inicie `ABRIR-PAINEL.bat`. Para habilitar os controles Windows, use
 `ABRIR-CONTROLES-WINDOWS.bat` na mesma pasta. O segundo atalho usa a chave privada
 gerada pelo servidor e abre o painel no navegador padrão. A aba guarda a chave
 na sessão e remove seu valor do endereço visível. A chave muda ao reiniciar o
-servidor; reabra o atalho depois do reinício. Abrir somente 127.0.0.1:8077 mantém
-chat/Developer disponíveis, mas não concede controle Windows.
+servidor; reabra o atalho depois do reinício. Abrir somente 127.0.0.1:8077 permite
+consultar a telemetria pública. Chat, histórico, projetos e ferramentas exigem
+também a chave privada Windows.
 Use uma instância do painel por raiz de dados.
 
 Em Ferramentas Windows, carregue os projetos, escolha projeto, ação e exportação
@@ -45,5 +46,5 @@ controle geral de cliques, teclado, processos ou credenciais. Administradores e
 outros programas do mesmo usuário Windows continuam fora desta barreira de confiança.
 
 O WSL continua sem disco C:, interop ou sudo. A ponte não dá ao OpenCode controle
-Windows automático. Navegação isolada/Playwright, concessões de ferramentas a
-agentes via MCP e terminal com escopo são próximas entregas.
+Windows automático. Pesquisa Playwright, concessões MCP e terminal offline
+somente leitura já têm adaptadores próprios.

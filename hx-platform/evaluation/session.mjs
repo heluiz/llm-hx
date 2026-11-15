@@ -64,10 +64,10 @@ export class ModelSession {
     if(tradingPause(this.config))throw Error('Pausa do pregao ativa');
     await mkdir(this.directory,{recursive:true});
     await this.event('checking');
-    const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-File',preflightScript],{timeout:15000,windowsHide:true,maxBuffer:65536});
+    const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-File',preflightScript,'-Root',this.root],{timeout:15000,windowsHide:true,maxBuffer:65536});
     const free=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());
     const needed=requiredFreeRamMiB(this.model.bytes,free.gpuTotalMiB)+(this.context>4096?1024:0);
-    if(free.existingLlamaProcesses || free.gpuUsedMiB>512 || free.freeRamMiB<needed)throw Error(`Recursos insuficientes: requer estimativa de ${needed} MiB de RAM livre e GPU desocupada`);
+    if(free.existingLlamaProcesses || free.externalGpuWorkloads || free.gpuUsedMiB>512 || free.freeRamMiB<needed)throw Error(`Recursos insuficientes: requer estimativa de ${needed} MiB de RAM livre e GPU desocupada`);
     this.before=free;
     this.signal?.throwIfAborted();
     const log=await open(join(this.directory,'server.log'),'a');

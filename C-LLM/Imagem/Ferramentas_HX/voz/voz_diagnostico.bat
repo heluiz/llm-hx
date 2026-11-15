@@ -2,10 +2,13 @@
 REM Diagnostico somente leitura do Voicebox (criado pelo Claude)
 set OUT=C:\LLM\Imagem\Ferramentas_HX\voz\voz_diagnostico.txt
 echo ===== DATA %date% %time% > "%OUT%"
-echo ===== VARIAVEIS DE AMBIENTE DO USUARIO >> "%OUT%"
-reg query HKCU\Environment >> "%OUT%" 2>&1
-echo ===== VARIAVEIS DE SISTEMA (HF/VOICEBOX) >> "%OUT%"
-set | findstr /i "VOICEBOX HF_ HUGGING" >> "%OUT%" 2>&1
+echo ===== PRESENCA DE CONFIGURACAO - SEM VALORES >> "%OUT%"
+for %%V in (VOICEBOX_MODELS_DIR HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE HF_TOKEN HUGGING_FACE_HUB_TOKEN) do (
+  if defined %%V echo %%V=definida no processo >> "%OUT%"
+  reg query HKCU\Environment /v %%V >nul 2>&1
+  if not errorlevel 1 echo %%V=definida no registro >> "%OUT%"
+)
+REM END_ENVIRONMENT_PRESENCE
 echo ===== C:\LLM\Voz (arvore) >> "%OUT%"
 dir /s /-c "C:\LLM\Voz" >> "%OUT%" 2>&1
 echo ===== CACHE HF DO USUARIO >> "%OUT%"

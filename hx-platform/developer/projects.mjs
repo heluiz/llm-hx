@@ -17,7 +17,7 @@ export class ProjectService {
     const source=await readFile(new URL('./bridge.py',import.meta.url),'utf8');
     return new Promise((resolve,reject)=>{
       const child=spawn('wsl.exe',['-d',config.distro,'-u','agente','--cd','~','--exec','python3','-I','-c',source],{windowsHide:true,env:{...process.env,WSL_UTF8:'1'},stdio:['pipe','pipe','pipe']});
-      let stdout='',stderr='',size=0,response;const timeout=request.action==='run'?((request.minutes||3)*60+120)*1000:request.action==='terminal-run'?(request.seconds+30)*1000:20000;
+      let stdout='',stderr='',size=0,response;const timeout=request.action==='run'?((request.minutes||3)*60+120)*(request.rounds||1)*1000:request.action==='terminal-run'?(request.seconds+30)*1000:20000;
       child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
       const timer=setTimeout(()=>{child.kill();reject(Error('WSL nao respondeu no prazo'));},timeout);
       child.stdin.on('error',()=>{});

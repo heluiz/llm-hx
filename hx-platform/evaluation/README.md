@@ -55,9 +55,9 @@ fixo local; ele não lê nem registra credenciais ou linhas de comando de tercei
 
 ## Limitações operacionais
 
-Não iniciar ComfyUI, Voicebox ou outros lançadores durante a avaliação. O bloqueio
-é obrigatório para as avaliações desta plataforma, mas os lançadores antigos ainda
-não participam da mesma trava. A checagem prévia não elimina essa corrida.
+Os atalhos atualizados de texto, agente, ComfyUI e Voicebox compartilham a trava.
+Abertura direta dos executáveis e aplicações externas continuam fora dela.
+A checagem prévia de processos/VRAM não elimina corridas com esses programas.
 
 Cancelamento normal e erros controlados descarregam o modelo e liberam a reserva.
 No próximo início do painel ou aquisição, reservas 0.4 podem ser recuperadas após
@@ -69,3 +69,12 @@ revisão. Avaliações interrompidas não são reexecutadas automaticamente. Con
 `LLMHX_KIT` seleciona a pasta que contém config.json. Parâmetros não são recebidos
 por HTTP. Logs e respostas brutas ficam locais; a API pública do painel retorna
 apenas pontuações, tempos e consumo de recursos selecionados.
+
+## Código executado — 0.10
+
+`npm run evaluate-code` ou AVALIAR-CODIGO.bat avalia busca binária e união de
+intervalos nos oito modelos, com três seeds e 50 entradas ocultas por resposta.
+O Python gerado roda no Bubblewrap offline em arquivos temporários próprios,
+com limites de CPU, memória, saída e tempo, sem acesso aos projetos.
+Não é sandbox para malware. Resultados ficam em evaluations/<execução>/summary.json
+e quality-latest.json. Cancelamento preserva o resultado parcial e libera a reserva.

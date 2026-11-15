@@ -9,6 +9,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+. (Join-Path $PSScriptRoot 'workloads.ps1')
 function Send($value) { $value | ConvertTo-Json -Depth 7 -Compress }
 function Identity([int]$ProcessNumber) {
     $process=Get-Process -Id $ProcessNumber -ErrorAction SilentlyContinue
@@ -90,10 +91,13 @@ try {
         # Do not recover while ANY other inference process remains.
         $others=@(Get-Process -Name llama-server,llama-bench -ErrorAction SilentlyContinue)
         if($others.Count){throw 'Unverified inference process remains'}
+        if(@(Get-HxExternalGpuWorkloads $fullRoot).Count){throw 'Image or voice application remains; close it before recovery'}
         Archive-Lease $current 'owner-exited'
         $recovered=$true
     }
-    if($Action -eq 'Recover'){Send @{ok=$true;active=$false;recovered=$recovered};exit}
+    $external=@(Get-HxExternalGpuWorkloads $fullRoot)
+    if($Action -eq 'Recover'){Send @{ok=$true;active=($external.Count -gt 0);externalWorkloads=$external.Count;recovered=$recovered};exit}
+    if($external.Count){Send @{ok=$false;code='EBUSY';message='ComfyUI ou Voicebox esta aberto. Feche-o antes de iniciar outra carga GPU.'};exit}
     if($LeaseId -notmatch '^[a-f0-9]{32}$'){throw 'Invalid lease id'}
     $details=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($DetailsBase64)) | ConvertFrom-Json
     Save-Lease @{schemaVersion=2;leaseId=$LeaseId;owner=@{pid=$OwnerPid;ticks=$owner.ticks};pid=$OwnerPid;purpose=$details.purpose;runId=$details.runId;chatId=$details.chatId;createdAt=(Get-Date).ToUniversalTime().ToString('o')}

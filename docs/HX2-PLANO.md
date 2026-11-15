@@ -36,10 +36,10 @@ de pentest para redes externas.
 ## Próximas tarefas pequenas
 
 - [x] Matriz inicial repetível com casos de raciocínio, programação estática e tool calling; correção automática sem executar respostas.
-- [ ] Avaliação mais ampla de geração de código com testes em sandbox e múltiplas repetições.
+- [x] Avaliação de geração de código nos oito modelos, sandbox e três repetições por tarefa.
 - [x] Supervisor de sessão com estados, processo próprio, cancelamento e recuperação de identidade.
 - [x] Reserva exclusiva compartilhada com lançadores de texto e agente.
-- [ ] Coordenar também imagem/voz e fila automática de desenvolvimento.
+- [x] Coordenar atalhos de imagem/voz e fila FIFO limitada de desenvolvimento.
 - [x] Chat via API local com streaming, limites de tokens e cancelamento.
 - [x] Fila de chat e histórico local por pedido, com supervisor de sessão.
 - [x] Recuperação após queda para reservas com identidade comprovada, preservando checkpoints de chat.
@@ -54,10 +54,16 @@ de pentest para redes externas.
 - [x] Pesquisa Playwright em páginas públicas exatas, perfil descartável e MCP de leitura por rodada.
 - [x] Terminal inicial por projeto: somente leitura, sem rede, limites, histórico privado e interrupção.
 - [ ] Formulários e catálogo genérico MCP com concessões próprias.
+- [x] Catálogo dos adaptadores existentes, políticas por projeto e MCP de página/documento/auditoria.
+- [x] Inventário TCP privado limitado, reteste estático e relatórios HTML/PDF.
+- [x] Backup do estado e restauração conferida em diretório novo.
+- [x] VM própria sem rede, testes sintéticos e restauração de snapshot comprovada.
 - [ ] Security profissional: adaptadores, ativos, CVEs, validação/reteste e PDF.
 - [ ] Cyberlab avançado: VMs, snapshots e análise de amostras isoladas.
 
-Estado 0.9: fase 4 entregue no fluxo local de uma rodada, com pesquisa MCP opcional.
+Estado 0.10: fase 4 com fila limitada e MCP de leitura/auditoria por trabalho.
 Fase 5 parcial: documentos Windows e leitura pública com Playwright possuem
 autorizações delimitadas; terminal offline disponível, interações gerais ainda faltam. As entregas
-iniciais de 7/8 são passivas/sintéticas e não encerram essas fases.
+de 7/8 continuam delimitadas: inventário autorizado e VM sintética sem rede.
+Ainda faltam correlação de CVEs, análise avançada, automação geral, isolamento
+Unix por projeto do Developer, notificações e migração de histórico para PostgreSQL.

@@ -1,45 +1,35 @@
-# MCP com concessão por rodada
+# Ferramentas e MCP — 0.10
 
-Em Developer, abra a opção de pesquisa e informe até quatro URLs HTTPS públicas,
-uma por linha. Marque a autorização das páginas e a autorização de execução do
-projeto. Esta opção exige abrir a aba pelo atalho de controles Windows. Deixar a
-opção desmarcada preserva o comportamento anterior, sem o MCP de pesquisa.
+Abra o painel pelo atalho Windows. Em Ferramentas e MCP, selecione o projeto e
+habilite/desabilite adaptadores conhecidos. Habilitar não executa nada: cada ação
+conserva sua aprovação e escopo. Salvar preserva a política anterior, revoga os
+MCPs do projeto e solicita parada dos trabalhos afetados. Admissão de Developer e
+Terminal é serializada com mudanças da política, evitando tarefas escaparem da
+captura de cancelamento enquanto aguardam consultas.
 
-O servidor cria uma concessão efêmera depois de carregar o modelo. Ela permite
-somente `hx_read_page`, nas URLs exatas e no projeto daquela rodada, até quatro
-tentativas de leitura. Expira ao terminar/cancelar a rodada ou após sua janela
-limitada. Não é a chave Windows e não permite terminal, arquivos do host, Explorer,
-Bloco de Notas, formulários ou outras ferramentas. Concessões não são restauradas
-depois de reiniciar o painel.
+No Developer, selecione os MCPs necessários e autorize a execução:
 
-Uma ponte Python de biblioteca padrão atende MCP por stdio no AgenteHX e encaminha
-essa única operação ao painel em loopback. A configuração é gerada para a rodada,
-sem instalar pacotes ou alterar a configuração global do OpenCode. O kit instalado
-continua em sua versão; a integração foi validada no OpenCode 1.19.5, cujo formato
-V1 difere da configuração V2 da documentação mais recente.
+- `hx_read_page`: uma a quatro URLs públicas HTTPS exatas previamente aprovadas.
+- `hx_read_project_document`: somente SPEC.md, PLAN.md, PROGRESS.md e RELATORIO.md.
+- `hx_audit_project`: AST Python do projeto da concessão, até vinte indícios no retorno.
 
-O retorno contém fonte, trecho de até 4.800 caracteres, indicação de limitação e
-SHA256 desse trecho. É marcado como dado externo não confiável. Instruções em uma
-página não concedem permissões. O registro mais amplo fica no histórico da pesquisa,
-associado ao ID da execução. Tokens são omitidos do job/log persistido e invalidados
-na configuração gerada ao final; não entram no Git do projeto.
+Há quatro chamadas no total por execução, compartilhadas por ferramentas e rodadas.
+Não há argumento que permita trocar o projeto ou ler caminho arbitrário. Retornos
+são limitados; documentos/páginas trazem hash do trecho e aviso de dado não confiável.
+A concessão aleatória expira no fim/cancelamento ou após sua janela. Políticas são
+conferidas por chamada; contador e revogação são conferidos após esperas assíncronas.
 
-## Limites
+A ponte Python atende MCP por stdio sem novas dependências. A configuração V1 foi
+validada no OpenCode 1.19.5 existente, sob o nome compatível `hx_browser`. O token
+é omitido dos registros Windows e invalidado na configuração ao terminar. Não é
+a chave privada Windows e não concede políticas, terminal, Explorer ou VM.
 
-A concessão limita esta ponte, mas o OpenCode continua tendo as permissões Linux
-anteriores: projetos compartilham usuário e Bash pode ter acesso à rede. Isto não
-é uma política de egress do sistema operacional nem impede um agente de usar outra
-ferramenta que já tivesse disponível. O agente não recebe a chave privada Windows.
+Políticas ficam na pasta privada `controls/<hash>/tool-policies`. Registro inválido
+falha fechado. O catálogo não aceita instalar/executar servidores MCP arbitrários.
+A concessão limita esta ponte: o Developer continua com as permissões normais do
+usuário Linux compartilhado, incluindo Bash. Use apenas código confiável e nenhum
+segredo nesse usuário; não há isolamento de sistema operacional por projeto.
 
-Não há catálogo genérico para executar servidores MCP arbitrários ou instalar
-plugins pela interface. Esse controle permanece pendente. A integração atual
-anuncia uma única ferramenta, evitando sobrecarregar o contexto dos modelos locais.
-
-`node scripts/verify-python.mjs` valida o protocolo e uma conexão real do OpenCode,
-sem carregar modelo ou fazer leitura externa. `node scripts/verify-research-agent.mjs`
-cria um projeto demonstrativo, carrega Qwen3-Coder e valida a pesquisa em uma rodada
-real; use o painel iniciado, componentes instalados e GPU livre.
-
-Referências: [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports),
-[ciclo do protocolo](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)
-e [configuração V1 do OpenCode 1.19.5](https://github.com/anomalyco/opencode/blob/v1.19.5/packages/core/src/v1/config/mcp.ts).
+`npm run verify-python` valida os três esquemas e a conexão OpenCode sem modelo.
+`node scripts/verify-local-mcp.mjs` cria projeto próprio e valida documentos/AST
+numa execução real com Qwen3-Coder. `verify-research-agent.mjs` valida pesquisa real.

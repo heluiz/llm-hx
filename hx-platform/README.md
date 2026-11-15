@@ -1,53 +1,70 @@
-# Painel local — versão 0.9
+# Painel local — versão 0.10
 
-Pré-requisitos: Windows, PowerShell 5.1 e Node 22+ (já encontrados nesta máquina).
-Para pesquisa, requer Microsoft Edge e a biblioteca Playwright Core fixada no
-package-lock.json. Instale com `npm ci --ignore-scripts --no-audit --no-fund`.
-É um pacote (~14 MB descompactado), sem download de navegador. Não há APIs pagas
-ou fontes externas na interface. Chat e telemetria continuam sem depender dele.
+Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
+http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.
+Após reiniciar, reabra pelo atalho: a chave muda a cada inicialização bem-sucedida.
+Acessar só o endereço permite monitoramento; conteúdo privado e ações exigem a chave.
+`ABRIR-CONTROLES-WINDOWS.bat` reabre esse acesso. Ctrl+C encerra o serviço próprio.
 
-Na pasta `hx-platform`, execute `node server.mjs` e acesse
-http://127.0.0.1:8077. Ctrl+C encerra somente o painel.
-`node --test` executa os testes sem carregar modelos ou iniciar WSL.
-`AVALIAR-MODELOS.bat` inicia as avaliações locais supervisionadas.
-`PARAR-AVALIACAO.bat` solicita o cancelamento. Confira as condições e os limites
-no [guia da avaliação](evaluation/README.md) antes de repetir a rodada.
+Pré-requisitos existentes: Windows, PowerShell 5.1, Node 22+, AgenteHX e Edge.
+Pesquisa/PDF usam `playwright-core` 1.65.1 fixado no lock; instalação:
+`npm ci --ignore-scripts --no-audit --no-fund`. Não baixa outro navegador.
+Inferência usa llama.cpp/CUDA e modelos locais, sem API paga.
 
-`LLMHX_ROOT` permite apontar para outro diretório (padrão C:\LLM).
-`LLMHX_PORT` permite mudar a porta (padrão 8077). Não configurar na rede pública.
-O servidor fixa 127.0.0.1, confere Host/Origin e não habilita CORS. Monitoramento
-usa GET. Enviar chat exige POST JSON com origem local e nonce efêmero da sessão.
-Os arquivos estáticos são explicitamente permitidos; o terminal autorizado é limitado à sandbox offline do projeto.
-Dados vêm do disco e de uma coleta PowerShell fixa com timeout e cache de 15 s.
-O painel atualiza a cada 20 s enquanto a aba estiver visível.
+Disponível:
 
-Mede CPU/RAM e NVIDIA GPU/VRAM e lista GGUFs e tuning histórico. Portas abertas
-não são testes de saúde. O inventário lista distros sem iniciá-las. Conectar ao
-Agente inicia o AgenteHX e lista somente projetos na pasta fixa do agente.
-Histórico, documentos e logs são consultados pelas respectivas telas com sessão.
-Falha de coleta é apresentada como indisponível, nunca como consumo zero.
+- CPU/RAM/GPU/VRAM, catálogo e comparação dos oito modelos.
+- [Chat](chat/README.md) com streaming, histórico, checkpoints e cancelamento.
+- [Developer](developer/README.md): fila de quatro pedidos, até três rodadas,
+  geração total autorizada de dez minutos, testes e commits locais por projeto.
+- [Pesquisa](browser/README.md): páginas públicas HTTPS exatas em Edge descartável,
+  proxy com IP público fixado e validação de cada salto de redirecionamento por CDP.
+- [MCP](tools/README.md): páginas, quatro documentos fixos e triagem Python;
+  quatro chamadas compartilhadas por execução e política por projeto.
+- [Terminal](terminal/README.md): projeto somente leitura, offline, temporários,
+  limites e histórico privado; requer Bubblewrap no WSL.
+- [Windows](windows/README.md): exportação dos documentos e abertura da pasta/plano.
+- [Security](security/README.md): AST Python, comparação de relatórios e HTML/PDF;
+  inventário Nmap com IPs privados/loopback e portas explicitamente aprovados.
+- [Professor/Cyberlab](cyberlab/README.md): aulas e simulações sintéticas;
+  lista e console da VM própria preparada no Hyper-V, sem rede.
+- Backup privado de estado JSON e teste de restauração em nova pasta, por hashes.
 
-O chat carrega o modelo escolhido, responde progressivamente, aceita interrupção
-e descarrega o modelo ao concluir. Até quatro pedidos podem aguardar na fila,
-incluindo o ativo. O contexto é medido pelo próprio modelo antes da geração.
-Conversas ficam em `C:\LLM\HX-state\chat`, sem publicação ou serviços externos.
-O histórico pode ser reaberto, inclusive respostas parciais recuperadas. O início
-do painel confere reservas anteriores e checkpoints; identidades ambíguas permanecem
-preservadas para revisão. Veja o [guia de recuperação](runtime/README.md).
-Veja o [guia do chat](chat/README.md) para os limites desta versão.
+Os lançadores atualizados de texto, agente, imagem e voz usam a mesma reserva de
+GPU. Programas externos ainda podem disputar recursos. A recuperação só encerra
+processos com identidade comprovada; dados ambíguos ficam preservados.
 
-O [HX Developer](developer/README.md) cria projetos e executa uma rodada do
-OpenCode no AgenteHX, com tarefas, testes, Git, aprovação por projeto e interrupção.
-O [HX Security](security/README.md) faz triagem estática de Python e exporta HTML.
-O [Cyberlab e Professor](cyberlab/README.md) oferece aulas, exercícios e duas
-simulações sintéticas. A [ponte Windows](windows/README.md) exporta os documentos
-do projeto e abre a pasta/plano com chave privada e autorização da operação.
-O atalho `ABRIR-CONTROLES-WINDOWS.bat` habilita esses controles na aba.
-O módulo [Pesquisa](browser/README.md) lê documentos públicos em Edge descartável;
-o [MCP por rodada](tools/README.md) permite ao Developer consultar páginas aprovadas.
-O [terminal do projeto](terminal/README.md) executa comandos offline em projeto somente
-leitura, com limites, interrupção e histórico privado; requer Bubblewrap no WSL.
-São implementações iniciais: controle geral do Windows,
-interação com formulários, catálogo genérico MCP, pentest de rede e gestão de VMs
-continuam pendentes. Nenhum botão executa essas funções ainda não implementadas.
-O conteúdo dos modelos não é lido; nomes e tamanhos não provam duplicação.
+## Dados e limites
+
+`LLMHX_ROOT` muda a raiz de modelos/estado (padrão C:\LLM); `LLMHX_PORT` muda a
+porta. `LLMHX_KIT` seleciona a pasta do config do agente; o kit instalado na Área de
+Trabalho tem precedência no padrão. VM e lançadores de imagem/voz usam C:\LLM.
+Use uma instância do painel por raiz. Não publicar este serviço na rede.
+
+Host/Origin, Fetch Metadata, CSP, nonce e chave privada protegem a ponte. APIs de
+estado e pontuações resumidas continuam públicas no loopback. A chave fica no
+perfil Windows com ACL do usuário; não é enviada ao agente. Conversas e demais
+registros podem conter informações pessoais e não são criptografados.
+
+O Developer compartilha o usuário Linux entre projetos: execute somente código
+confiável, sem credenciais. Sua política MCP não restringe todo o Bash. O terminal
+tem isolamento próprio, mas não cota agregada por cgroup nem proteção para malware.
+A VM atual é exclusiva para dados sintéticos; amostras desconhecidas não habilitadas.
+Inventário de portas não comprova CVEs nem autoriza exploração.
+
+Backup inclui JSON selecionado de conversas, Developer, Security, pesquisa,
+aprendizado, resumos de avaliações, políticas, terminal e inventário. Exclui pesos,
+projetos WSL, exportações, discos de VM e arquivos de credenciais. Essa exclusão é
+por caminho: segredos colados em conversas também entram na cópia dessas conversas.
+A restauração de teste nunca substitui dados ativos ou repete comandos.
+
+## Verificação
+
+`npm test` roda a suíte rápida. `npm run verify-python` valida ponte, AST, labs,
+Bash e protocolo MCP no WSL. Testes reais opcionais estão em `scripts/`: criam
+fixtures/projetos próprios; os de modelos exigem RAM/GPU livres. Resultados locais
+ficam fora do Git. Consulte [progresso](../docs/HX2-PROGRESSO.md).
+
+Continuam em desenvolvimento: interação geral Windows/formulários, servidores MCP
+arbitrários, isolamento de Developer por projeto, histórico PostgreSQL, notificações
+e configurações avançadas, correlação CVE e pentest profissional, Cyberlab avançado.

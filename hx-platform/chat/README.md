@@ -42,7 +42,8 @@ JavaScript, comandos ou chamadas de ferramentas. O servidor não aceita mensagen
 de sistema/ferramentas vindas da interface e não conecta o modelo ao Windows ou à
 rede por ferramentas. É uma conversa local, ainda não o agente HX Developer.
 
-POST exige Host/Origin locais, JSON limitado a 32 KiB e nonce efêmero. O nonce muda
+Histórico e operações privadas exigem a chave Windows fornecida pelo atalho.
+POST exige ainda Host/Origin locais, JSON limitado a 32 KiB e nonce efêmero. O nonce muda
 ao reiniciar o painel; não é uma credencial de usuário. O servidor fica restrito ao
 loopback, sem CORS, com CSP. Isso protege contra chamadas de outras páginas, mas
 não equivale a autenticação contra programas já executando na mesma conta Windows.

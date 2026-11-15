@@ -1,0 +1,7 @@
+const el=id=>document.getElementById(id);
+const states={running:'em andamento',completed:'concluída',partial:'parcial',error:'com erro',cancelled:'interrompida'};
+export async function renderQuality(){
+  try{const response=await fetch('/api/code-evaluations',{signal:AbortSignal.timeout(5000)});if(!response.ok)throw Error();const report=await response.json();el('quality-status').textContent=report.available?`${report.suite} · ${states[report.status]||report.status} · ${new Date(report.startedAt).toLocaleString('pt-BR')}`:report.unavailable?'Relatório indisponível; os registros foram preservados.':'Nenhuma avaliação de execução registrada.';
+    el('quality-rows').replaceChildren(...report.models.map(model=>{const row=document.createElement('tr');for(const value of [model.id,model.passed==null?'Não avaliado':`${model.passed}/${model.assessed}${model.assessed<6?' · parcial':''}`,model.medianTokensPerSecond==null?'—':model.medianTokensPerSecond.toLocaleString('pt-BR',{maximumFractionDigits:1})+' tok/s',model.ramMiB==null?'—':(model.ramMiB/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})+' GiB',model.vramMiB==null?'—':(model.vramMiB/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})+' GiB',states[model.status]||model.status]){const td=document.createElement('td');td.textContent=value;row.append(td);}return row;}));
+  }catch{el('quality-status').textContent='Avaliação de execução indisponível. Dados anteriores podem estar desatualizados.';}
+}

@@ -69,6 +69,13 @@ def overview(path):
 
 def main(request):
     action = request.get('action')
+    if action == 'code-check':
+        source = request.get('checkerSource')
+        if not isinstance(source, str) or len(source) > 10000:
+            raise ValueError('Verificador invalido')
+        namespace = {'__name__': 'hx_code_check'}
+        exec(compile(source, '<hx-code-check>', 'exec'), namespace)
+        return namespace['check'](request)
     if action == 'lab':
         if request.get('id') == 'sql-parameters':
             import sqlite3
@@ -150,21 +157,22 @@ def main(request):
         source = request.get('source')
         key = request.get('key')
         minutes = request.get('minutes', 3)
-        if not isinstance(source, str) or len(source) > 30000 or not isinstance(key, str) or not 1 <= len(key) <= 100 or type(minutes) is not int or not 1 <= minutes <= 10:
+        rounds = request.get('rounds', 1)
+        if not isinstance(source, str) or len(source) > 30000 or not isinstance(key, str) or not 1 <= len(key) <= 100 or type(minutes) is not int or not 1 <= minutes <= 10 or type(rounds) is not int or not 1 <= rounds <= 3 or minutes * rounds > 10:
             raise ValueError('Configuracao de execucao invalida')
         run_dir.mkdir(parents=True, exist_ok=False)
         environment = {key: value for key, value in os.environ.items() if key in ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR', 'TZ', 'SHELL', 'TERM', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME')}
         environment.update(AGENTE_HX_BIN='/opt/agente-hx/bin', AGENTE_HX_API_KEY=key, AGENTE_HX_OUTPUT_TOKENS='2048', HX_PLATFORM_RUN_ID=run_id)
         mcp = request.get('mcp')
         if mcp is not None:
-            if not isinstance(mcp, dict) or not isinstance(mcp.get('source'), str) or len(mcp['source']) > 12000 or not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{4,5}/api/agent-tools', mcp.get('endpoint', '')) or not re.fullmatch('[a-f0-9]{64}', mcp.get('token', '')) or not isinstance(mcp.get('urls'), list) or not 1 <= len(mcp['urls']) <= 4 or any(not isinstance(url, str) or not url.startswith('https://') or len(url) > 2048 for url in mcp['urls']):
+            if not isinstance(mcp, dict) or not isinstance(mcp.get('source'), str) or len(mcp['source']) > 12000 or not re.fullmatch(r'http://127\.0\.0\.1:[0-9]{4,5}/api/agent-tools', mcp.get('endpoint', '')) or not re.fullmatch('[a-f0-9]{64}', mcp.get('token', '')) or not isinstance(mcp.get('urls'), list) or len(mcp['urls']) > 4 or type(mcp.get('documents', False)) is not bool or type(mcp.get('audit', False)) is not bool or not (mcp['urls'] or mcp.get('documents') or mcp.get('audit')) or any(not isinstance(url, str) or not url.startswith('https://') or len(url) > 2048 for url in mcp['urls']):
                 raise ValueError('Concessao MCP invalida')
             helper = run_dir / 'hx-tools.py'
             helper.write_text(mcp['source'], encoding='utf-8')
-            environment.update(AGENTE_HX_MCP_FILE=str(helper), HX_TOOLS_URL=mcp['endpoint'], HX_TOOLS_TOKEN=mcp['token'], HX_TOOLS_URLS=json.dumps(mcp['urls']))
+            environment.update(AGENTE_HX_MCP_FILE=str(helper), HX_TOOLS_URL=mcp['endpoint'], HX_TOOLS_TOKEN=mcp['token'], HX_TOOLS_URLS=json.dumps(mcp['urls']), HX_TOOLS_DOCS='1' if mcp.get('documents') else '0', HX_TOOLS_AUDIT='1' if mcp.get('audit') else '0')
         stop = threading.Event()
         with (run_dir / 'runner.log').open('wb') as log:
-            child = subprocess.Popen(['/usr/bin/bash', '-s', '--', path.name, '--agente', 'opencode', '--tentativas', '4', '--minutos', str(minutes), '--rodadas', '1', '--porta', '8091', '--verificacao', '1'],
+            child = subprocess.Popen(['/usr/bin/bash', '-s', '--', path.name, '--agente', 'opencode', '--tentativas', '4', '--minutos', str(minutes), '--rodadas', str(rounds), '--porta', '8091', '--verificacao', '1'],
                                      stdin=subprocess.PIPE, stdout=log, stderr=log, env=environment, start_new_session=True)
             (run_dir / 'process.json').write_text(json.dumps({'pid': child.pid, 'ticks': ticks(child.pid), 'id': run_id}), encoding='utf-8')
             def watchdog():
@@ -184,7 +192,7 @@ def main(request):
             monitor = threading.Thread(target=watchdog, daemon=True)
             monitor.start()
             try:
-                child.communicate(source.encode(), timeout=minutes * 60 + 90)
+                child.communicate(source.encode(), timeout=(minutes * 60 + 90) * rounds)
             except subprocess.TimeoutExpired:
                 os.killpg(child.pid, signal.SIGTERM)
                 try:

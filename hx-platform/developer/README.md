@@ -21,11 +21,11 @@ O watchdog para o loop se o servidor local desaparecer. Não é uma interrupçã
 instantânea garantida de todos os descendentes que deliberadamente se desacoplem.
 
 O modelo usa a mesma reserva exclusiva de GPU, limites de RAM e pausa do pregão
-do chat. Chat/avaliação/Developer competem pela reserva; Developer não fica numa
-fila automática. Os lançadores de texto e do agente atualizados usam a mesma
-reserva do painel. Imagem/voz e ferramentas externas ainda exigem coordenação
-manual: mantenha outros consumidores de GPU fechados. O modelo é descarregado
-após a rodada.
+do chat. Developer mantém uma fila FIFO de até quatro trabalhos, contando o ativo,
+e um trabalho por projeto. Cada aprovação cobre de uma a três rodadas, com no
+máximo dez minutos de geração no total. A fila não é retomada automaticamente
+após reinício. Os atalhos atualizados de texto, agente, imagem e voz compartilham
+a reserva; abertura direta dos executáveis e ferramentas externas ficam fora dela.
 
 ## Persistência e limites
 
@@ -40,8 +40,10 @@ bibliotecas/prompts instalados. Não reinstala a distro. O loop do kit também
 aceita chave efêmera local sem alterar os padrões dos atalhos existentes.
 A chave expira com o servidor; o campo gerado no opencode.json é invalidado ao fim.
 
-A [pesquisa MCP opcional](../tools/README.md) consulta até quatro páginas
-previamente autorizadas em navegador separado. A concessão é somente de leitura,
+O [MCP opcional](../tools/README.md) permite ler páginas aprovadas, quatro documentos
+fixos do projeto e executar análise estática reduzida. As três ferramentas
+compartilham quatro chamadas por trabalho e dependem da política do projeto.
+A concessão é somente de leitura,
 limitada à rodada e não entrega a chave Windows ao agente. A rodada sem pesquisa
 continua usando a configuração anterior.
 

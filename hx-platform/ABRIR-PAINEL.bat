@@ -7,7 +7,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Abra http://127.0.0.1:8077 no navegador.
+start "" /b node windows\open.mjs
+echo O painel abrira no navegador com acesso privado do seu usuario Windows.
 echo Se o painel ja estiver aberto, use esse endereco.
 echo Para habilitar os controles Windows, use ABRIR-CONTROLES-WINDOWS.bat.
 echo Ctrl+C encerra apenas esta janela do painel.

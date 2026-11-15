@@ -58,13 +58,34 @@ test('cancelamento repete a parada quando chega antes dos metadados WSL',async t
 test('API Developer protege leituras, criacao e execucao com sessao e origem',async t=>{
   let runs=0;const projects={list:async()=>({projects:[]}),detail:async name=>({name}),create:async value=>({name:value.name})};
   const developer={close:async()=>{},jobs:async()=>({jobs:[]}),start:async()=>{runs++;return {id:'a'.repeat(32)};},cancel:async()=>({cancelled:true})};
-  const server=createServer({projects,developer});server.listen(0,'127.0.0.1');await once(server,'listening');
+  const server=createServer({projects,developer,windowsControl:{key:'private-fixture'}});server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
   const base=`http://127.0.0.1:${server.address().port}`;const {token}=await(await fetch(base+'/api/session')).json();
-  const headers={'X-HX-Session':token,Origin:base,'Content-Type':'application/json'};
+  const headers={'X-HX-Session':token,'X-HX-Windows':'private-fixture',Origin:base,'Content-Type':'application/json'};
   assert.equal((await fetch(base+'/api/developer/projects')).status,403);
   assert.equal((await fetch(base+'/api/developer/projects',{headers})).status,200);
   assert.equal((await fetch(base+'/api/developer/jobs',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status,403);
-  assert.equal((await fetch(base+'/api/developer/jobs',{method:'POST',headers,body:'{}'})).status,202);
+  assert.equal((await fetch(base+'/api/developer/jobs',{method:'POST',headers,body:'{"project":"p"}'})).status,202);
   assert.equal((await fetch(base+'/api/developer/projects/../not-a-project',{headers})).status,404);assert.equal(runs,1);
+});
+
+test('fila Developer limita quatro pedidos, serializa projetos e cancela espera sem carregar modelo',async t=>{
+  const data=await mkdtemp(join(tmpdir(),'hx-developer-queue-'));t.after(()=>rm(data,{recursive:true,force:true}));
+  let finish,loaded=0;const gate=new Promise(resolve=>finish=resolve),calls=[];
+  const service=new DeveloperService({data,projects:{detail:async()=>({}),call:async request=>{assert.equal(request.action,'run');calls.push(request.name);if(request.name==='p1')await gate;assert.equal(request.rounds,2);return {code:0,project:{counts:{pending:0}},log:{text:''}};}},models:async()=>({models:[{id:'fixture'}]}),config:async()=>({}),source:async()=> 'runner',lease:async()=>async()=>{},session:()=>({key:'local',start:async()=>{loaded++;},stop:async()=>{}})});
+  const request={model:'fixture',allowExecution:true,minutes:2,rounds:2};
+  const jobs=await Promise.all(['p1','p2','p3','p4'].map(project=>service.start({...request,project})));
+  assert.equal(service.queue.length,4);assert.equal((await service.jobs()).pending,4);
+  await assert.rejects(service.start({...request,project:'p5'}),/cheia/);
+  await service.cancel(jobs[1].id);assert.equal(loaded,1);assert.equal(JSON.parse(await readFile(join(data,jobs[1].id,'job.json'),'utf8')).status,'cancelled');
+  finish();await service.tail;assert.deepEqual(calls,['p1','p3','p4']);assert.equal(loaded,3);assert.equal(service.active,null);assert.equal(service.queue.length,0);
+  await service.close();await assert.rejects(service.start({...request,project:'p5'}),/encerrada/);
+});
+test('rodadas exigem limites e projetos duplicados nao entram na fila',async t=>{
+  const data=await mkdtemp(join(tmpdir(),'hx-developer-rounds-'));t.after(()=>rm(data,{recursive:true,force:true}));
+  let finish;const gate=new Promise(resolve=>finish=resolve);
+  const service=new DeveloperService({data,projects:{detail:async()=>({}),call:async()=>{await gate;return {code:0,project:{counts:{}},log:{text:''}};}},models:async()=>({models:[{id:'fixture'}]}),config:async()=>({}),source:async()=> 'runner',lease:async()=>async()=>{},session:()=>({key:'local',start:async()=>{},stop:async()=>{}})});
+  const request={project:'p1',model:'fixture',allowExecution:true};
+  for(const extra of [{rounds:4},{rounds:0},{rounds:2,minutes:6},{rounds:1.5}])await assert.rejects(service.start({...request,...extra}),/rodadas/);
+  await service.start(request);await assert.rejects(service.start(request),/ja esta/);finish();await service.tail;
 });

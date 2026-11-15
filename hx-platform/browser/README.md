@@ -52,3 +52,7 @@ normais usam fixtures e não abrem navegador nem acessam sites externos.
 Referências de implementação: [contextos separados](https://playwright.dev/docs/browser-contexts),
 [Chrome/Edge existentes](https://playwright.dev/docs/browsers#google-chrome--microsoft-edge)
 e [comportamento de proxy do Chromium](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md).
+
+Na versão 0.10, CDP Fetch intercepta cada salto de redirecionamento antes do
+envio. A fixture real `npm run verify-browser-redirects` confirma que um destino
+fora da lista não recebe a requisição e que um destino aprovado funciona.

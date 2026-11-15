@@ -10,6 +10,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
+. (Join-Path $PSScriptRoot 'root-transfer.ps1')
 $cfg = Get-AgConfig
 $distro = "$($cfg.distro)"
 $distroDir = "$($cfg.pastaDistro)"
@@ -116,20 +117,7 @@ try {
 
     # ---------- 4. copia os scripts para dentro da distro
     Say 'Copiando os scripts do agente para dentro da distro...'
-    $prep = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'rm -rf /opt/agente-hx-novo && mkdir -p /opt/agente-hx-novo && chmod 777 /opt/agente-hx-novo')
-    if ($prep.Code -ne 0) { throw "Nao consegui preparar a pasta na distro: $($prep.Text)" }
-    # mantem a distro ligada durante a copia
-    $keepAlive = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sleep', '300') -WindowStyle Hidden -PassThru
-    Start-Sleep -Seconds 2
-    $destUnc = $null
-    foreach ($prefix in @('\\wsl.localhost\', '\\wsl$\')) {
-        $candidate = $prefix + $distro + '\opt\agente-hx-novo'
-        if (Test-Path -LiteralPath $candidate) { $destUnc = $candidate; break }
-    }
-    if (-not $destUnc) { throw "Nao consegui abrir a distro pelo Explorer (\\wsl.localhost\$distro). Rode o instalador de novo." }
-    Copy-Item -Path (Join-Path (Join-Path $AgKit 'wsl') '*') -Destination $destUnc -Recurse -Force
-    Set-Content -LiteralPath (Join-Path $destUnc '.versao-kit') -Value (Get-AgKitHash) -Encoding ASCII
-    try { Stop-Process -Id $keepAlive.Id -Force -ErrorAction SilentlyContinue } catch { }
+    Copy-AgWslRoot -DistroName $distro -Source (Join-Path $AgKit 'wsl') -Destination '/opt/agente-hx-novo' -Contents -Reset -Stamp (Get-AgKitHash)
 
     # ---------- 5. instalacao dentro da distro (pacotes, usuario, ferramentas, isolamento)
     if ($SoScripts) { Say 'Atualizando os scripts (sem mexer em pacotes)...' } else { Say 'Instalando dentro da distro (pacotes, OpenCode, Claude Code) - leva alguns minutos...' }
@@ -154,7 +142,8 @@ try {
         if (-not ($Auto -and $extrasCurrent)) {
             Say 'Plugins e MCPs do agente: REA (+ Ghidra e JADX do seu C:\tools), Ponytail e Pyright...'
             if (-not $extrasCurrent) { Write-Host '   Na primeira vez leva alguns minutos (baixa o Node.js, o REA e o Java).' -ForegroundColor Yellow }
-            $prepX = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'rm -rf /opt/agente-hx-staging && mkdir -p /opt/agente-hx-staging && chmod 777 /opt/agente-hx-staging')
+            $prepX = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'umask 077; rm -rf /opt/agente-hx-staging && mkdir -m 700 /opt/agente-hx-staging')
+            if($prepX.Code -ne 0){throw 'Nao consegui preparar a passagem privada dos extras'}
             $toolsDir = 'C:\tools'
             $ghidraSrc = $null
             $jadxSrc = $null
@@ -167,16 +156,8 @@ try {
             if ($ghidraSrc) { $needGhidra = ((Invoke-Wsl @('-d', $distro, '--cd', '~', '-e', 'test', '-d', "/opt/agente-hx-extras/ghidra/$($ghidraSrc.Name)")).Code -ne 0) }
             if ($jadxSrc) { $needJadx = ((Invoke-Wsl @('-d', $distro, '--cd', '~', '-e', 'test', '-f', "/opt/agente-hx-extras/jadx/$($jadxSrc.Name)")).Code -ne 0) }
             if (($prepX.Code -eq 0) -and ($needGhidra -or $needJadx)) {
-                $keepAlive2 = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sleep', '1800') -WindowStyle Hidden -PassThru
-                Start-Sleep -Seconds 2
-                $stageUnc = $null
-                foreach ($prefix in @('\\wsl.localhost\', '\\wsl$\')) {
-                    $candidate = $prefix + $distro + '\opt\agente-hx-staging'
-                    if (Test-Path -LiteralPath $candidate) { $stageUnc = $candidate; break }
-                }
-                if ($stageUnc) {
                     if ($needJadx) {
-                        Copy-Item -LiteralPath $jadxSrc.FullName -Destination $stageUnc -Force
+                        Copy-AgWslRoot -DistroName $distro -Source $jadxSrc.FullName -Destination '/opt/agente-hx-staging'
                         Write-Host "   JADX: $($jadxSrc.Name)"
                     }
                     if ($needGhidra) {
@@ -188,16 +169,14 @@ try {
                         try { & tar.exe -cf $tarLocal -C $ghidraSrc.Parent.FullName $ghidraSrc.Name; $tarExit = $LASTEXITCODE } catch { $tarExit = 1 }
                         $ErrorActionPreference = 'Stop'
                         if (($tarExit -eq 0) -and (Test-Path -LiteralPath $tarLocal)) {
-                            Copy-Item -LiteralPath $tarLocal -Destination (Join-Path $stageUnc 'ghidra.tar') -Force
+                            Copy-AgWslRoot -DistroName $distro -Source $tarLocal -Destination '/opt/agente-hx-staging'
+                            $renamed=Invoke-Wsl @('-d',$distro,'-u','root','--exec','mv','--',('/opt/agente-hx-staging/'+[IO.Path]::GetFileName($tarLocal)),'/opt/agente-hx-staging/ghidra.tar')
+                            if($renamed.Code -ne 0){throw 'Arquivo Ghidra nao preparado'}
                         } else {
                             Write-Host '   nao consegui empacotar o Ghidra; sigo sem ele.' -ForegroundColor Yellow
                         }
                         Remove-Item -LiteralPath $tarLocal -Force -ErrorAction SilentlyContinue
                     }
-                } else {
-                    Write-Host '   nao abri a pasta de passagem da distro; sigo sem Ghidra e JADX.' -ForegroundColor Yellow
-                }
-                try { Stop-Process -Id $keepAlive2.Id -Force -ErrorAction SilentlyContinue } catch { }
             }
             $extrasArgs = @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'bash', "$AgWslKit/extras/instalar-extras.sh",
                             '--usuario', $AgWslUser,

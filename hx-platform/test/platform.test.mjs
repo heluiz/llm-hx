@@ -59,7 +59,7 @@ test('cache evita coleta a cada requisição',async t => {
 });
 
 test('HTTP limita métodos, origem, host, caminhos e protege o HTML',async t => {
-  const server=createServer({state:async () => ({mode:'read-only',models:[]})});
+  const server=createServer({state:async () => ({mode:'read-only',models:[]}),windowsControl:{key:'private-fixture'}});
   server.listen(0,'127.0.0.1'); await once(server,'listening');
   t.after(() => new Promise(resolve => {server.closeAllConnections();server.close(resolve);}));
   const port=server.address().port;
@@ -76,7 +76,10 @@ test('HTTP limita métodos, origem, host, caminhos e protege o HTML',async t => 
   assert.equal((await request('/api/state')).status,200);
   assert.equal((await request('/api/evaluations')).status,200);
   assert.equal((await request('/api/health')).status,200);
-  for(const path of ['/../state.mjs','/%2e%2e/state.mjs','/collect-metrics.ps1','/.env','/api/state?file=C:\\secret']) assert.equal((await request(path)).status,404);
+  for(const path of ['/../state.mjs','/%2e%2e/state.mjs','/collect-metrics.ps1','/.env']) assert.equal((await request(path)).status,404);
+  assert.equal((await request('/api/state?file=C:\\secret')).status,403);
+  const {token}=JSON.parse((await request('/api/session')).body);
+  assert.equal((await request('/api/state?file=C:\\secret',{'X-HX-Session':token,'X-HX-Windows':'private-fixture'})).status,404);
   assert.equal((await request('/api/state',{Host:'evil.example'})).status,403);
   assert.equal((await request('/api/state',{Origin:'https://evil.example'})).status,403);
   assert.equal((await request('/api/state',{'Sec-Fetch-Site':'cross-site'})).status,403);

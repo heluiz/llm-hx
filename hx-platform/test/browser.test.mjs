@@ -40,13 +40,13 @@ test('proxy encerra os tuneis quando o limite de trafego e excedido',{timeout:50
   const closed=new Promise(resolve=>socket.once('close',resolve));socket.write('123456789');await closed;assert.ok(proxy.metrics().bytes>8);
 });
 test('navegador descarta perfil, desliga JS/downloads e bloqueia scripts e redirecionamento fora da lista',async()=>{
-  let launch,options,routeHandler,closed=0;const frame={};const result={title:'Documentacao',text:'Conteudo publico',links:[]};
-  const page={mainFrame:()=>frame,on:()=>{},url:()=>url,evaluate:async()=>result,goto:async()=>{
+  let launch,options,routeHandler,action,closed=0;const result={title:'Documentacao',text:'Conteudo publico',links:[]};
+  const page={on:()=>{},url:()=>url,evaluate:async()=>result,goto:async()=>{
     for(const [target,type,method,expected] of [[url,'document','GET','continue'],['https://private.local/','document','GET','abort'],[url,'script','GET','abort'],[url,'document','POST','abort'],[url+'?secret=x','document','GET','abort']]){
-      let action;await routeHandler({request:()=>({url:()=>target,resourceType:()=>type,method:()=>method,isNavigationRequest:()=>true,frame:()=>frame}),abort:()=>{action='abort';},continue:()=>{action='continue';}});assert.equal(action,expected);
+      await routeHandler({requestId:'fixture',frameId:'main',resourceType:type==='document'?'Document':'Script',request:{url:target,method}});assert.equal(action,expected);
     }return {ok:()=>true,headers:()=>({'content-type':'text/html'})};
   }};
-  const context={route:async(pattern,handler)=>{routeHandler=handler;},routeWebSocket:async()=>{},on:()=>{},newPage:async()=>page,close:async()=>{closed++;}};
+  const context={newCDPSession:async()=>({on:(_event,handler)=>{routeHandler=handler;},send:async command=>{if(command==='Page.getFrameTree')return {frameTree:{frame:{id:'main'}}};if(command==='Fetch.continueRequest')action='continue';if(command==='Fetch.failRequest')action='abort';}}),routeWebSocket:async()=>{},on:()=>{},newPage:async()=>page,close:async()=>{closed++;}};
   const browser={newContext:async value=>{options=value;return context;},version:()=> 'fixture',close:async()=>{closed++;}};
   const value=await readPublicPage(url,[url],{targets:async()=>new Map(),proxy:async()=>({settings:{server:'http://127.0.0.1:12345'},metrics:()=>({bytes:10}),close:async()=>{closed++;}}),chromium:{launch:async value=>{launch=value;return browser;}}});
   assert.equal(launch.chromiumSandbox,true);assert.equal(launch.channel,'msedge');assert.ok(launch.args.includes('--disable-gpu'));assert.ok(!launch.args.includes('--no-sandbox'));
@@ -90,7 +90,7 @@ test('API exige controle privado para navegador e ativacao MCP; chamada do agent
   const base=`http://127.0.0.1:${server.address().port}`,{token}=await(await fetch(base+'/api/session')).json();const headers={Origin:base,'X-HX-Session':token,'Content-Type':'application/json'};
   assert.equal((await fetch(base+'/api/browser/read',{method:'POST',headers,body:'{}'})).status,403);
   assert.equal((await fetch(base+'/api/developer/jobs',{method:'POST',headers,body:JSON.stringify({research:{allowRead:true,urls:[url]}})})).status,403);assert.equal(jobs,0);
-  assert.equal((await fetch(base+'/api/browser/read',{method:'POST',headers:{...headers,'X-HX-Windows':'private'},body:'{}'})).status,200);assert.equal(reads,1);
+  assert.equal((await fetch(base+'/api/browser/read',{method:'POST',headers:{...headers,'X-HX-Windows':'private'},body:'{"project":"p"}'})).status,200);assert.equal(reads,1);
   assert.equal((await fetch(base+'/api/agent-tools',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,403);
   const grant=tools.issue({project:'p',jobId:'a'.repeat(32),urls:[url],minutes:1});const agentHeaders={'Content-Type':'application/json',Authorization:'Bearer '+grant.token};
   assert.equal((await fetch(base+'/api/agent-tools',{method:'POST',headers:{...agentHeaders,Origin:'https://evil.example'},body:'{}'})).status,403);

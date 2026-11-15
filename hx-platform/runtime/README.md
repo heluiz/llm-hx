@@ -65,5 +65,6 @@ um órfão sem registro de filho exige revisão manual, em vez de encerramento p
 Um kit avulso sem runtime do painel continua utilizável e mostra aviso de falta
 de coordenação. Se houver arquivo de reserva presente, ele recusa a inicialização.
 Na instalação atual o runtime está disponível e a coordenação é obrigatória.
-ComfyUI, Voicebox, benchmarks avulsos e ferramentas externas não participam dessa
-reserva; a verificação prévia de processos/VRAM não elimina corridas com eles.
+Na versão 0.10, os atalhos atualizados de ComfyUI e Voicebox também mantêm a
+reserva durante a aplicação. Abertura direta dos executáveis e ferramentas
+externas continua fora dela; a checagem prévia não elimina corridas com eles.

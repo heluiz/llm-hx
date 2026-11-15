@@ -1,5 +1,51 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: supervisão e laboratório 0.10
+
+Implementados fila FIFO do Developer, políticas por projeto, três ferramentas
+MCP, inventário TCP privado limitado, reteste estático e PDF, backup verificável
+do estado e avaliação de Python executado em sandbox. A chave privada Windows
+agora protege também chat, histórico, projetos e todas as operações privadas.
+Os atalhos de imagem e voz participam da reserva de GPU.
+
+Validações reais concluídas:
+
+- 85 testes Node aprovados, sem falhas nem testes ignorados, no repositório e
+  na cópia instalada. 113 arquivos do painel sincronizados e conferidos por hash.
+- Backup anterior em C:\LLM\Backups\hx2-v010-20261115-104114, com manifesto SHA256
+  e inventários Ubuntu antes/depois. Instalados qemu-utils, xorriso e dependências
+  oficiais, sem upgrades. Os 12 arquivos de pesos/projetores mantiveram caminho,
+  tamanho e mtime do inventário inicial (129.908.428.672 bytes); sem reler os pesos.
+- Dois projetos novos processados em sequência pelo Qwen3-Coder, com 6 e 4 testes
+  aprovados; um terceiro cancelado na fila sem execução. MCP de documentos e
+  auditoria usado pelo agente em outro projeto, com 3 testes aprovados.
+- Oito modelos avaliados em duas tarefas de código, três seeds e 50 entradas
+  ocultas por resposta válida. Foram 2.200 casos executados em 44 respostas;
+  quatro respostas restantes não forneceram código válido. Cancelamento real
+  preservou relatório parcial e liberou a reserva, sem substituir a avaliação completa.
+- Nmap restrito à fixture HTTP no próprio localhost. Nenhuma rede externa
+  inventariada. PDF gerado e aberto; backup de 33 arquivos restaurado e conferido
+  em diretório novo, sem substituir estado ativo.
+- VM hx-lab-8d63c259: Ubuntu 24.04 oficial verificado por SHA256, 2 GiB de RAM,
+  2 vCPUs, zero placas de rede e integrações desativadas. Testes sintéticos internos
+  passaram. Uma alteração foi gravada e sincronizada no disco; após restaurar o
+  snapshot, sua ausência foi confirmada. Resultado final ready, VM desligada.
+- ComfyUI abriu com CUDA e respondeu ao health check; nenhuma imagem gerada.
+- Voicebox abriu e sua reserva funcionou, mas o backend CUDA não conseguiu
+  ocupar 127.0.0.1:17493 (Windows 10048). Um bind independente confirmou o bloqueio
+  local da porta, sem listener visível. Não houve geração de áudio nem mudança
+  de porta, perfis, modelos, firewall ou serviços do Windows. A sessão de teste
+  foi encerrada e a reserva liberada. A saúde do serviço de voz segue pendente.
+- Auditoria da plataforma concluída sobre a árvore anterior às correções.
+  Três achados e uma falha de redirecionamento confirmada posteriormente foram
+  corrigidos; veja [evidências e limites](HX2-SEGURANCA-010.md).
+
+O incremento mantém modelos, tuning e projetos anteriores. Não instala um
+servidor MCP arbitrário, não oferece automação geral do Windows nem isolamento
+Unix por projeto do Developer. PostgreSQL, notificações, correlação CVE e
+Cyberlab avançado continuam pendentes; a VM preparada aceita apenas dados
+sintéticos. Os registros abaixo descrevem as versões anteriores.
+
 ## Atualização de 15/11/2026: terminal offline por projeto 0.9
 
 Terminal integrado ao painel, protegido pela chave privada Windows, sessão e
