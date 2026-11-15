@@ -1,10 +1,11 @@
 import {renderEvidence} from './security-evidence.js';
+import {accessDenied,accessMessage} from './access.js';
 const el=id=>document.getElementById(id);let lastReport=null;
 async function api(path,body,html=false){
   const {token}=await(await fetch('/api/session')).json();
   const key=sessionStorage.getItem('hx-windows-key');if(!key)throw Error('Abra o atalho de controles Windows para exportar PDF.');
   const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(body?{'Content-Type':'application/json'}:{}),...(key?{'X-HX-Windows':key}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error('Operação indisponível. Confira escopo, WSL e dados locais.');return html==='pdf'?response.blob():html?response.text():response.json();
+  if(accessDenied(response))throw Error(accessMessage);if(!response.ok)throw Error('Operação indisponível. Confira escopo, WSL e dados locais.');return html==='pdf'?response.blob():html?response.text():response.json();
 }
 el('security-connect').addEventListener('click',async()=>{
   try{const report=await api('/api/developer/projects');el('security-project').replaceChildren(...report.projects.map(project=>{const option=document.createElement('option');option.value=project.name;option.textContent=project.name;return option;}));el('security-status').textContent='Escolha um projeto e autorize somente a leitura estática.';el('security-authorize').checked=false;}

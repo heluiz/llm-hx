@@ -1,4 +1,6 @@
 import './navigation.js';
+import {resolvePage} from './guide-data.js';
+import {isPrivateReady,requirePrivate,accessDenied,accessMessage} from './access.js';
 import {updateDeveloperModels} from './developer.js';
 import './security-lab.js';
 import './windows.js';
@@ -47,7 +49,7 @@ async function refresh() {
     const state=await response.json(); const m=state.metrics; const gpu=m.gpu?.[0];
     populateChatModels(state.models,state.preferredModel);
     updateDeveloperModels(state.models,state.preferredModel);
-    if(!historyLoaded){historyLoaded=true;loadHistory().catch(showHistoryError);renderRuntime().catch(()=>{});}
+    if(!historyLoaded&&isPrivateReady()){historyLoaded=true;loadHistory().catch(showHistoryError);renderRuntime().catch(()=>{});}
     const ram=m.memory;
     el('metrics').replaceChildren(
       card('CPU', `${format(m.cpuPercent)} %`, 'Carga atual do processador'),
@@ -67,28 +69,31 @@ async function refresh() {
       card(name, m.listeningPorts ? m.listeningPorts.includes(port) ? 'Porta aberta' : 'Porta fechada' : 'Indisponível', `Porta ${port}`)));
     el('wsl').textContent=`Distros registradas: ${m.distros?.join(', ') || 'não disponíveis'}. A coleta não inicia distros.`;
     el('status').textContent=`Atualizado ${new Date(state.sampledAt).toLocaleTimeString('pt-BR')} · atualização a cada ${readPreferences(localStorage).refreshSeconds} s`;
-    try{await renderEvaluations();}catch{el('evaluation-status').textContent='Avaliações indisponíveis; os registros anteriores podem estar desatualizados.';}
-    await renderQuality();
+
   } catch {
     el('status').textContent='Sem conexão com a coleta. Os valores anteriores podem estar desatualizados.';
     el('warnings').textContent='Falha ao atualizar. Use Atualizar para tentar novamente.';
-  } finally { busy=false; el('refresh').disabled=false; refreshActivity(); }
+  } finally { busy=false; el('refresh').disabled=false; }
 }
 el('refresh').addEventListener('click',refresh);
 let refreshTimer;
-function scheduleRefresh(){clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(!document.hidden)refresh();},readPreferences(localStorage).refreshSeconds*1000);}
-refresh();scheduleRefresh();addEventListener('hx-preferences-changed',scheduleRefresh);
+async function refreshVisible(){if(document.hidden)return;const page=resolvePage(location.hash);if(['overview','models','services'].includes(page))await refresh();else if(page==='evaluations'){try{await renderEvaluations();await renderQuality();}catch{el('evaluation-status').textContent='Avaliações indisponíveis; registros anteriores podem estar desatualizados.';}}else if(page==='activity')await refreshActivity();}
+function scheduleRefresh(){clearInterval(refreshTimer);refreshTimer=setInterval(refreshVisible,readPreferences(localStorage).refreshSeconds*1000);}
+refresh();refreshVisible();scheduleRefresh();addEventListener('hx-preferences-changed',scheduleRefresh);addEventListener('hashchange',refreshVisible);addEventListener('visibilitychange',refreshVisible);
 
 let conversation=[],activeChat=null,chatModel='',historyLoaded=false;
+if(!isPrivateReady())showHistoryError();
+addEventListener('hx-private-access',event=>{historyLoaded=false;if(event.detail.ready)loadHistory().catch(showHistoryError);else showHistoryError();});
 const historyLabels={queued:'na fila',loading:'carregando',running:'em execução',completed:'concluída',cancelled:'cancelada',error:'com erro',interrupted:'interrompida'};
 async function historyRequest(path){
   const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});if(!auth.ok)throw Error('Sessão indisponível');
   const {token}=await auth.json();
   const response=await fetch(path,{headers:{'X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},signal:AbortSignal.timeout(5000)});
-  if(!response.ok)throw Error('Histórico indisponível');return response.json();
+  if(accessDenied(response))throw Error(accessMessage);if(!response.ok)throw Error('Histórico indisponível');return response.json();
 }
-function showHistoryError(){el('history-status').textContent='Não foi possível carregar o histórico. Os arquivos locais foram preservados.';}
+function showHistoryError(){el('history-status').textContent=isPrivateReady()?'Não foi possível carregar o histórico. Os arquivos locais foram preservados.':accessMessage;}
 async function loadHistory(){
+  if(!isPrivateReady()){showHistoryError();return;}historyLoaded=true;
   const report=await historyRequest('/api/chat/history');const select=el('chat-history'),previous=select.value;
   const first=document.createElement('option');first.value='';first.textContent='Selecione uma conversa…';
   select.replaceChildren(first,...report.conversations.map(record=>{const option=document.createElement('option');option.value=record.id;option.textContent=`${new Date(record.createdAt).toLocaleString('pt-BR')} · ${historyLabels[record.status]||record.status} · ${record.title}`;return option;}));
@@ -135,22 +140,22 @@ function addMessage(label,text='') {
 }
 function clearChat(){conversation=[];el('chat-log').replaceChildren();el('chat-input').value='';el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
 el('chat-new').addEventListener('click',clearChat);
-el('chat-model').addEventListener('change',clearChat);
+el('chat-model').addEventListener('change',()=>{const draft=el('chat-input').value;clearChat();el('chat-input').value=draft;el('chat-status').textContent='Modelo alterado. Nova conversa; histórico anterior preservado e rascunho mantido.';});
 el('chat-cancel').addEventListener('click',()=>activeChat?.abort());
 el('chat-form').addEventListener('submit',async event=>{
-  event.preventDefault();if(activeChat)return;
+  event.preventDefault();if(activeChat)return;try{requirePrivate();}catch(error){el('chat-status').textContent=error.message;return;}
   const text=el('chat-input').value.trim(),model=el('chat-model').value;if(!text||!model)return;
   if(chatModel!==model){conversation=[];chatModel=model;}
   const messages=[...conversation.slice(-8),{role:'user',content:text}];
-  addMessage('Você',text);const answer=addMessage(model);let output='',completed=false;
+  let answer,output='',completed=false;
   activeChat=new AbortController();el('chat-send').disabled=true;el('chat-cancel').disabled=false;el('chat-model').disabled=true;el('chat-new').disabled=true;
   el('history-open').disabled=true;el('chat-history').disabled=true;
   try{
     const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
     const {token}=await auth.json();
     const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify({model,messages}),signal:activeChat.signal});
-    if(!response.ok)throw Error(response.status===403?'Acesso privado indisponível. Reabra ABRIR-CONTROLES-WINDOWS.bat na pasta do painel e envie novamente.':`Falha na sessão (${response.status}). Confira a mensagem e tente novamente.`);
-    const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
+    accessDenied(response);if(!response.ok)throw Error(response.status===403?'Acesso privado indisponível. Reabra ABRIR-PAINEL.bat na pasta do painel e envie novamente.':`Falha na sessão (${response.status}). Confira a mensagem e tente novamente.`);
+    addMessage('Você',text);answer=addMessage(model);const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();
       for(const line of lines){if(!line.trim())continue;const entry=JSON.parse(line);
         if(entry.type==='state')el('chat-status').textContent={queued:'Na fila local…',loading:'Carregando o modelo…',running:'Respondendo no seu computador…'}[entry.status]||entry.status;
@@ -161,6 +166,6 @@ el('chat-form').addEventListener('submit',async event=>{
     }
     if(!completed)throw Error('A resposta foi interrompida.');
     conversation=[...messages,{role:'assistant',content:output}];el('chat-input').value='';
-  }catch(error){el('chat-status').textContent=activeChat.signal.aborted?'Conversa interrompida. O modelo será descarregado.':error.message;if(!output)answer.textContent='Sem resposta concluída.';}
+  }catch(error){el('chat-status').textContent=activeChat.signal.aborted?'Conversa interrompida. O modelo será descarregado.':error.message;if(answer&&!output)answer.textContent='Sem resposta concluída.';}
   finally{activeChat=null;el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;el('history-open').disabled=false;el('chat-history').disabled=false;loadHistory().catch(showHistoryError);}
 });

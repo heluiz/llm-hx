@@ -63,3 +63,8 @@ test('Windows recupera trava de PID reutilizado e recusa alvo sem identidade', {
   assert.equal((await recoverRuntime(root)).recovered,true);
   await assert.rejects(readFile(path),{code:'ENOENT'});await release();
 });
+
+test('historico acima de 2000 registros preserva o mais recente e a reconciliacao considera todos',async t=>{
+  const {data,history,record}=await fixture(t);for(let i=0;i<2500;i++){const name=i.toString(16).padStart(32,'0');await mkdir(join(data,name));await writeFile(join(data,name,'conversation.json'),JSON.stringify({...record,id:name,status:'completed',createdAt:'2026-01-01'}));}
+  const newest='f'.repeat(32);await mkdir(join(data,newest));await writeFile(join(data,newest,'conversation.json'),JSON.stringify({...record,id:newest,status:'completed',createdAt:'2026-12-01'}));assert.equal((await history.ids()).length,2502);const listed=await history.list();assert.equal(listed.conversations[0].id,newest);assert.equal(listed.unreadable,0);assert.equal((await history.reconcile()).interrupted,1);
+});

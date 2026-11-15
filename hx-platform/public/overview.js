@@ -1,3 +1,4 @@
+import {isPrivateReady,accessMessage} from './access.js';
 import {windowsApi} from './windows.js';
 import {readPreferences} from './preferences.js';
 const el=id=>document.getElementById(id),kinds={web:['Web/API','#web-security'],chat:['Chat','#chat'],developer:['Developer','#developer'],terminal:['Terminal','#terminal'],network:['Inventário','#network']};
@@ -17,7 +18,7 @@ function renderActivity(){
   }));
 }
 export async function refreshActivity(){
-  if(!sessionStorage.getItem('hx-windows-key')){el('activity-status').textContent='Abra o painel pelo atalho Windows para consultar as notificações privadas.';return;}
+  if(!isPrivateReady()){el('activity-status').textContent=accessMessage;return;}
   try{const report=await windowsApi('/api/activity');visible=report.events;renderActivity();el('activity-status').textContent=report.unavailable.length?'Parte do histórico está indisponível. Os registros foram preservados.':visible.length?'Até 40 estados recentes. O acompanhamento funciona enquanto esta aba estiver aberta.':'Nenhuma execução registrada.';}
   catch{el('activity-status').textContent='Não foi possível atualizar as notificações. A lista anterior pode estar desatualizada.';}
 }

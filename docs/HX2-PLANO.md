@@ -74,3 +74,9 @@ de 7/8 continuam delimitadas: inventário autorizado e VM sintética sem rede.
 Bearer e matriz de acesso declarada estão disponíveis. Ainda faltam autenticação
 por sessão/formulários e exploração genérica, análise avançada, automação geral, isolamento
 Unix por projeto do Developer, configuração avançada de execução e migração de histórico para PostgreSQL.
+
+## Revisão independente — prioridade atual
+
+Primeira etapa 0.16 entregue e validada: abertura, acesso, coleta por área e corte
+do histórico. Próximo incremento: ciclo do chat, limites e conversa persistida;
+depois isolamento por execução e mensagens/fluxos. Ver a triagem independente.

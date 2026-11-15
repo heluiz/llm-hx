@@ -1,10 +1,10 @@
-# Painel local — versão 0.12
+# Painel local — versão 0.16
 
 Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
 http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.
 Após reiniciar, reabra pelo atalho: a chave muda a cada inicialização bem-sucedida.
 Acessar só o endereço permite monitoramento; conteúdo privado e ações exigem a chave.
-`ABRIR-CONTROLES-WINDOWS.bat` reabre esse acesso. Ctrl+C encerra o serviço próprio.
+`ABRIR-PAINEL.bat` reabre esse acesso. Ctrl+C encerra o serviço próprio.
 
 Pré-requisitos existentes: Windows, PowerShell 5.1, Node 22+, AgenteHX e Edge.
 Pesquisa/PDF usam `playwright-core` 1.65.1 fixado no lock; instalação:
@@ -13,7 +13,7 @@ Inferência usa llama.cpp/CUDA e modelos locais, sem API paga.
 
 ## Como começar
 
-Abra `ABRIR-CONTROLES-WINDOWS.bat` na pasta do painel. A tela **Comece aqui**
+Abra `ABRIR-PAINEL.bat` na pasta do painel. A tela **Comece aqui**
 permite escolher a tarefa. O aviso de acesso distingue consulta, controles
 privados disponíveis e chave expirada. Cada ação mantém sua aprovação própria.
 

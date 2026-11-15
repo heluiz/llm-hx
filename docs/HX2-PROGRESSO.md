@@ -1,5 +1,24 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: correções da revisão independente 0.16
+
+Autorização explícita: validar e corrigir por prioridade. Primeira entrega cobre
+abertura idempotente, acesso privado, atualização de recursos por área, histórico
+sem corte arbitrário e ajustes de composição do chat. A chave só é entregue pelo
+atalho após conferir PID, início e porta com o registro protegido do painel.
+Atalho antigo continua compatível. Nenhum registro existente foi removido.
+
+Validação: 121 testes Node aprovados na cópia instalada, sem falhas ou testes
+pulados. Inicialização real e duas reaberturas verificadas sem segundo servidor.
+Regressões CUA com serviços sintéticos cobrem modo consulta, streaming, navegação,
+expiração 403 sem bolha falsa, campos web e layout móvel 390 × 844. Painel real
+0.16 conferido com acesso privado e compositor visível. Sem inferência real nesta
+etapa; contexto 4.096/resposta 512 e recarga por mensagem ainda são limites explícitos.
+Backup anterior: C:\LLM\Backups\hx2-v016-20261115T233113Z.
+
+Triagem, pontos confirmados e prioridades restantes em
+[HX2-REVISAO-INDEPENDENTE-TRIAGEM.md](HX2-REVISAO-INDEPENDENTE-TRIAGEM.md).
+
 ## Atualização de 15/11/2026: orientação e navegação 0.15
 
 Revisão solicitada após concluir a entrega 0.14. A tela Comece aqui apresenta

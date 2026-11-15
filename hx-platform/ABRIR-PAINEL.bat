@@ -7,10 +7,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "" /b node windows\open.mjs
-echo O painel abrira no navegador com acesso privado do seu usuario Windows.
-echo Se o painel ja estiver aberto, use esse endereco.
-echo Para habilitar os controles Windows, use ABRIR-CONTROLES-WINDOWS.bat.
-echo Ctrl+C encerra apenas esta janela do painel.
-node server.mjs
+echo O painel sera iniciado se necessario e aberto com acesso privado.
+echo Se esta janela iniciar o servidor, mantenha-a aberta durante o uso.
+node windows\start.mjs
 if errorlevel 1 pause

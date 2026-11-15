@@ -15,7 +15,7 @@ export class HistoryStore {
   constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',data=join(root,'HX-state','chat'),inspect=inspectProcess}={}){Object.assign(this,{data,inspect});}
   async ids(){
     let directories;try{directories=await readdir(this.data,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return [];throw error;}
-    return directories.filter(entry=>entry.isDirectory()&&idPattern.test(entry.name)).map(entry=>entry.name).slice(0,2000);
+    return directories.filter(entry=>entry.isDirectory()&&idPattern.test(entry.name)).map(entry=>entry.name);
   }
   async raw(id){
     if(!idPattern.test(id)){const error=Error('Conversa nao encontrada');error.code='ENOENT';throw error;}

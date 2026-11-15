@@ -2,7 +2,7 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.15](hx-platform/README.md):
+O incremento atual é o [painel local 0.16](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 A tela Comece aqui organiza as ferramentas por objetivo; cada área mostra passos,
 pré-requisitos, resultado esperado e limites. Consulte a [revisão da interface](docs/HX2-INTERFACE-REVISAO.md).

@@ -1,3 +1,5 @@
+import {join} from 'node:path';
+import {atomicJson} from './evaluation/session.mjs';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -11,7 +13,7 @@ import {DeveloperService} from './developer/service.mjs';
 import {ProjectService} from './developer/projects.mjs';
 import {SecurityService,reportHtml} from './security/service.mjs';
 import {CyberlabService} from './cyberlab/service.mjs';
-import {WindowsService,prepareWindowsControl} from './windows/service.mjs';
+import {WindowsService,controlDirectory,prepareWindowsControl} from './windows/service.mjs';
 import {BrowserService} from './browser/service.mjs';
 import {ToolGrants} from './tools/grants.mjs';
 import {TerminalService} from './terminal/service.mjs';
@@ -29,6 +31,7 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guide-data.js', ['guide-data.js', 'text/javascript; charset=utf-8']],
   ['/navigation.js', ['navigation.js', 'text/javascript; charset=utf-8']],
+  ['/access.js', ['access.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/developer.js', ['developer.js', 'text/javascript; charset=utf-8']],
   ['/security-lab.js', ['security-lab.js', 'text/javascript; charset=utf-8']],
@@ -288,7 +291,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.15.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.16.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -333,11 +336,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   catch{recovery={status:'manual',message:'Estado anterior requer revisao. Historico preservado; execucoes ambiguas nao serao iniciadas.'};}
   const windowsControl={key:null};
   const server = createServer({history,recovery,projects,developer,windowsControl,browser,tools,terminal,network,web,vault,cve,security,policies});
-  server.on('error', error => { console.error(`Não foi possível iniciar o painel: ${error.code}`); process.exitCode=1; });
+  server.on('error', error => { if(process.send){process.send({event:'hx-listen-error',code:error.code});process.disconnect();}else console.error(`Não foi possível iniciar o painel: ${error.code}`);process.exitCode=1; });
   server.listen(port, '127.0.0.1', async () => {
     console.log(`LLM-HX: http://127.0.0.1:${port} (chat local supervisionado)`);
-    if(process.platform==='win32'){try{windowsControl.key=await prepareWindowsControl(root);}catch{console.error('Controles Windows desabilitados: chave privada local indisponivel.');}}
+    if(process.platform==='win32'){try{const key=await prepareWindowsControl(root);await atomicJson(join(controlDirectory(root),'panel-instance.json'),{pid:process.pid,startedMs:Date.now()-process.uptime()*1000,port});windowsControl.key=key;}catch{console.error('Controles Windows desabilitados: chave privada local indisponivel.');}}
     if(windowsControl.key)console.log('Controles Windows: ABRIR-CONTROLES-WINDOWS.bat (chave privada local).');
+    if(process.send)process.send({event:'hx-ready'});
   });
   for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => {server.closeChat();server.close();});
 }
