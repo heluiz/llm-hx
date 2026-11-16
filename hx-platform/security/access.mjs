@@ -1,12 +1,13 @@
 import {PublicError} from '../errors.mjs';
-import {readHttp} from './http-read.mjs';
+import {auditReader} from './http-read.mjs';
 import {setTimeout} from 'node:timers/promises';
 export function accessFields(input){
   if(input?.allowAccessCheck!==true||!Array.isArray(input.credentialIds)||input.credentialIds.length!==2||new Set(input.credentialIds).size!==2||input.credentialIds.some(id=>typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id))||typeof input.idKey!=='string'||!/^[A-Za-z0-9_]{1,32}$/.test(input.idKey)||!Array.isArray(input.expectedIds)||input.expectedIds.length!==2||input.expectedIds.some(id=>!['string','number'].includes(typeof id)||!String(id).length||String(id).length>128)||String(input.expectedIds[0])===String(input.expectedIds[1]))throw new PublicError('Autorize matriz A/A, B/B e negacao cruzada com dois objetos distintos');
   return {credentialIds:[...input.credentialIds],idKey:input.idKey,expectedIds:input.expectedIds.map(String)};
 }
-export async function auditAccess(scope,{authorizations,signal,read=readHttp,delay=()=>setTimeout(250,undefined,{signal})}={}){
+export async function auditAccess(scope,{authorizations,signal,read,lookup,delay=()=>setTimeout(250,undefined,{signal})}={}){
   if(authorizations.length!==2||authorizations[0]===authorizations[1])throw new PublicError('Use duas credenciais distintas');
+  read ||= await auditReader(scope.urls,{signal,lookup});
   const responses=[];let requests=0;
   async function sample(account,resource){
     signal?.throwIfAborted();const response=await read(new URL(scope.urls[resource]),{authorization:authorizations[account],signal});requests++;await delay();let objectMatches=false;
@@ -22,5 +23,5 @@ export async function auditAccess(scope,{authorizations,signal,read=readHttp,del
       if(unexpected)findings.push({evidenceRefs:[a.id,b.id,value.id],rule:'declared-access-matrix',file:scope.urls[resource],line:'GET',cwe:'CWE-639',severity:'alta segundo matriz declarada',verified:true,evidence:`Conta ${value.account} recebeu objeto ${value.resource} com identificador e hash iguais a resposta do titular.`,message:'Aplicar autorizacao por objeto no servidor. Resultado depende da matriz de acesso explicitamente declarada pelo operador.'});
     }
   }
-  return {findings,responses,access:{baselineValidated,checks,outcome:!baselineValidated?'inconclusive':findings.length?'unexpected-access':checks.every(check=>check.result==='denied')?'declared-denials-observed':'inconclusive'},coverage:{requests,maximumRequests:4,authenticated:true,methods:['GET'],redirectsFollowed:0},limitations:['A matriz esperada foi declarada pelo operador; nao descobre papeis nem enumera objetos.','Respostas variaveis ou sem marcador/hash correspondente sao inconclusivas, nao prova de seguranca.','Nao grava corpos nem credenciais; identificadores fornecidos e hashes permanecem no relatorio privado.']};
+  return {findings,responses,...(read.targets?{resolvedTargets:read.targets}:{}),access:{baselineValidated,checks,outcome:!baselineValidated?'inconclusive':findings.length?'unexpected-access':checks.every(check=>check.result==='denied')?'declared-denials-observed':'inconclusive'},coverage:{requests,maximumRequests:4,authenticated:true,methods:['GET'],redirectsFollowed:0},limitations:['A matriz esperada foi declarada pelo operador; nao descobre papeis nem enumera objetos.','Respostas variaveis ou sem marcador/hash correspondente sao inconclusivas, nao prova de seguranca.','Nao grava corpos nem credenciais; identificadores fornecidos e hashes permanecem no relatorio privado.']};
 }

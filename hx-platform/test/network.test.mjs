@@ -9,9 +9,9 @@ import {SecurityService,reportHtml} from '../security/service.mjs';
 import {reportPdf} from '../security/pdf.mjs';
 import {createServer} from '../server.mjs';
 const input={project:'fixture',targets:['127.0.0.1'],ports:[8080],authorization:'Laboratorio proprio; fixture descartavel',allowScan:true};
-test('escopo de rede exige autorizacao, IPv4 privado exato e lista pequena de portas',()=>{
-  assert.deepEqual(networkScope({...input,ports:[8080,8080,22]}).ports,[22,8080]);
-  for(const bad of [null,{...input,allowScan:false},{...input,authorization:'x'},{...input,project:'../escape'},{...input,targets:['8.8.8.8']},{...input,targets:['10.0.0.0/24']},{...input,targets:['localhost']},{...input,targets:['10.0.0.1 --script all']},{...input,targets:Array(9).fill('127.0.0.1')},{...input,ports:[0]},{...input,ports:['80']},{...input,ports:Array(17).fill(80)}])assert.throws(()=>networkScope(bad));
+test('escopo de rede exige autorizacao, IPv4 publico ou privado exato e lista pequena de portas',()=>{
+  assert.deepEqual(networkScope({...input,ports:[8080,8080,22]}).ports,[22,8080]);assert.deepEqual(networkScope({...input,targets:['203.0.113.10']}).targets,['203.0.113.10']);
+  for(const bad of [null,{...input,allowScan:false},{...input,authorization:'x'},{...input,project:'../escape'},{...input,targets:['10.0.0.0/24']},{...input,targets:['localhost']},{...input,targets:['10.0.0.1 --script all']},{...input,targets:Array(9).fill('127.0.0.1')},{...input,ports:[0]},{...input,ports:['80']},{...input,ports:Array(17).fill(80)}])assert.throws(()=>networkScope(bad));
   const args=scanArguments(networkScope(input));for(const forbidden of ['-sV','-sC','--script','-A','-O','-sU'])assert.ok(!args.includes(forbidden));assert.ok(args.includes('-sT'));assert.equal(args.at(-1),'127.0.0.1');
 });
 test('parser XML bloqueia entidades, DTD e escopo excessivo',{skip:process.platform!=='win32'},async()=>{

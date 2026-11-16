@@ -1,5 +1,33 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: destinos públicos por escolha do operador 0.19
+
+Pedido explícito: remover bloqueio de alvos públicos e deixar a escolha do destino
+com o operador. Inventário aceita IPv4 públicos/privados/loopback literais. Web e
+cofre aceitam domínio DNS ou IPv4, mantendo origem, prefixo e certificado HTTPS.
+Nenhuma lista de empresas/programas aprovados foi adicionada.
+
+DNS é resolvido uma vez por auditoria e fixado durante os GETs, preservando Host e
+nome HTTPS. O IP efetivamente usado fica no JSON e HTML/PDF. DNS inválido, URL fora
+do escopo e destino do próprio painel são recusados antes de enviar credenciais.
+Uma porta numericamente igual à do painel em um destino remoto é permitida.
+Cancelamento, proteção de tokens, autenticação local, métodos e limites técnicos
+das ferramentas permanecem. A mudança não implementa novas técnicas de exploração.
+
+Validação: 137 testes Node aprovados na instalação, sem falhas/pulados. Testes com
+DNS controlado e servidores locais verificam seis GETs fixados, Host original,
+verificação HTTPS preservada, API/persistência/integridade/exportação e escopo do
+Bearer. CUA aceitou domínio no formulário com respostas simuladas, limpou aprovação
+após execução e não apresentou erro JS. Corrigida também a adoção do projeto comum
+quando a seleção começa diretamente em uma ferramenta.
+
+154 arquivos instalados conferidos por SHA256, painel 0.19 saudável e abertura
+privada validada sem segundo servidor. Doze pesos/projetores inalterados. Backup
+anterior: C:\LLM\Backups\hx2-v019-20261116T012038Z. Sem push/API paga.
+Nenhum site de terceiros recebeu varredura ou credencial durante a validação.
+IPv6, parâmetros de URL e expansão automática de alvos continuam fora das funções
+implementadas; limites aparecem na interface e no README de Security.
+
 ## Atualização de 15/11/2026: revisão independente 0.18
 
 Entrega instalada após autorização para validar e corrigir por prioridade.

@@ -13,9 +13,9 @@ import {reportHtml} from '../security/service.mjs';
 import {createServer} from '../server.mjs';
 const input={project:'fixture',authorization:'Laboratorio proprio; somente fixture sintetica',allowWebAudit:true,urls:['http://127.0.0.1:48781/api']};
 async function listen(t,handler){const server=http.createServer(handler);server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));return `http://127.0.0.1:${server.address().port}`;}
-test('auditoria web limita URLs privadas exatas sem credenciais, consultas, painel ou outras origens',()=>{
-  assert.equal(webScope(input).urls.length,1);
-  for(const change of [{allowWebAudit:false},{authorization:'x'},{urls:['https://example.com']},{urls:['http://169.254.169.254/']},{urls:['http://127.0.0.1:8077/']},{urls:['file:///C:/x']},{urls:['http://user:pass@127.0.0.1/']},{urls:['http://127.0.0.1/api?token=secret']},{urls:['http://127.0.0.1/#x']},{urls:['http://127.0.0.1/','http://10.0.0.1/']},{urls:Array(3).fill(input.urls[0])}])assert.throws(()=>webScope({...input,...change}));
+test('auditoria web limita URLs exatas publicas ou privadas sem credenciais, consultas, painel ou outras origens',()=>{
+  assert.equal(webScope(input).urls.length,1);assert.deepEqual(webScope({...input,urls:['https://example.com/api']}).urls,['https://example.com/api']);
+  for(const change of [{allowWebAudit:false},{authorization:'x'},{urls:['http://127.0.0.1:8077/']},{urls:['file:///C:/x']},{urls:['http://user:pass@127.0.0.1/']},{urls:['http://127.0.0.1/api?token=secret']},{urls:['http://127.0.0.1/#x']},{urls:['http://127.0.0.1/','http://10.0.0.1/']},{urls:Array(3).fill(input.urls[0])}])assert.throws(()=>webScope({...input,...change}));
 });
 test('HTTP observa CORS em duas origens sem credenciais e sem guardar corpo ou cookies',async t=>{
   let calls=0;const base=await listen(t,(req,res)=>{calls++;assert.equal(req.method,'GET');assert.equal(req.headers.cookie,undefined);assert.equal(req.headers.authorization,undefined);res.setHeader('Content-Type','text/html');res.setHeader('Set-Cookie','session=DO_NOT_PERSIST_COOKIE; SameSite=None');if(req.headers.origin){res.setHeader('Access-Control-Allow-Origin',req.headers.origin);res.setHeader('Access-Control-Allow-Credentials','true');}res.end('DO_NOT_PERSIST_BODY');});

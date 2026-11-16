@@ -1,5 +1,11 @@
 # Triagem e correções da revisão independente 0.15
 
+Atualização posterior — 0.19: por pedido explícito do operador, retirado o
+bloqueio a IPv4 públicos e acrescentado domínio DNS para web/Bearer. DNS fixado por
+auditoria, Host/TLS preservados e destino resolvido registrado. A decisão C9 no
+quadro histórico abaixo descreve 0.18; nome/SNI foram atendidos em 0.19, mantendo
+certificado válido e sem configurar CA própria. Ver PROGRESSO para validação.
+
 Fonte: documento Word fornecido pelo usuário, recebido em 15/11/2026. O documento
 é referência de análise; autorização para corrigir veio da resposta do usuário
 “Validar e corrigir por prioridade”. Base original: bb6d08e. Sem push.

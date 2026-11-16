@@ -1,7 +1,8 @@
 import {PublicError} from '../errors.mjs';
 import {completeReport,verifyReport} from './evidence.mjs';
-import {networkScope} from './network.mjs';
-import {readHttp} from './http-read.mjs';
+import {networkScope,networkApproval} from './network.mjs';
+import {auditReader} from './http-read.mjs';
+import {auditUrl} from './targets.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {mkdir,readFile,readdir,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -14,18 +15,15 @@ import {accessFields,auditAccess} from './access.mjs';
 
 export function webScope(input){
   if(input?.allowWebAudit!==true||!Array.isArray(input.urls)||!input.urls.length||input.urls.length>2)throw new PublicError('Autorize ate duas URLs exatas');
-  const urls=input.urls.map(value=>{
-    if(typeof value!=='string'||value.length>1000)throw new PublicError('URL invalida');let url;try{url=new URL(value);}catch{throw new PublicError('URL invalida');}
-    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||Number(url.port|| (url.protocol==='https:'?443:80))===Number(process.env.LLMHX_PORT||8077))throw new PublicError('URL fora do escopo');
-    networkScope({project:input.project,targets:[url.hostname],ports:[Number(url.port||(url.protocol==='https:'?443:80))],authorization:input.authorization,allowScan:true});
-    return url.href;
-  });
+  networkApproval({...input,allowScan:true});
+  const urls=input.urls.map(value=>auditUrl(value).href);
   if(new Set(urls.map(value=>new URL(value).origin)).size!==1)throw new PublicError('Use somente uma origem autorizada');
   if(input.credentialId!=null&&(input.allowAuthenticatedAudit!==true||typeof input.credentialId!=='string'||!/^[a-f0-9]{32}$/.test(input.credentialId)))throw new PublicError('Autorize o uso da credencial selecionada');
   return {project:input.project,authorization:input.authorization.trim(),urls:[...new Set(urls)],...(input.credentialId?{credentialIds:[input.credentialId]}:{})};
 }
 const origins=['https://hx-probe.invalid','https://hx-check.invalid'];
-export async function auditWeb(scope,{authorization,signal,read=readHttp,delay=()=>setTimeout(250,undefined,{signal})}={}){
+export async function auditWeb(scope,{authorization,signal,read,lookup,delay=()=>setTimeout(250,undefined,{signal})}={}){
+  read ||= await auditReader(scope.urls,{signal,lookup});
   const responses=[],findings=[],observations=[];let requests=0;
   for(const value of scope.urls){
     const url=new URL(value),samples=[];
@@ -45,7 +43,7 @@ export async function auditWeb(scope,{authorization,signal,read=readHttp,delay=(
     const headers=Object.fromEntries(['content-type','server','x-powered-by','content-security-policy','x-frame-options','x-content-type-options','strict-transport-security','referrer-policy'].filter(name=>typeof h[name]==='string').map(name=>[name,h[name].slice(0,1024)]));
     responses.push({url:value,status:base.status,bytes:base.bytes,bodySha256:base.sha256,redirectBlocked:[301,302,303,307,308].includes(base.status),...(authorization?{headerPresence:Object.fromEntries(Object.keys(headers).map(name=>[name,true]))}:{headers}),cookies});
   }
-  return {findings,responses,observations,coverage:{urls:scope.urls.length,requests,bodyBytesLimit:262144,methods:['GET'],redirectsFollowed:0,authenticated:!!authorization},...(authorization?{authenticationNotice:'Bearer enviado manualmente pelo teste; CORS observado nao demonstra que um site externo obtem o token. Valores de cabecalhos e corpos nao foram armazenados.'}:{})};
+  return {findings,responses,observations,...(read.targets?{resolvedTargets:read.targets}:{}),coverage:{urls:scope.urls.length,requests,bodyBytesLimit:262144,methods:['GET'],redirectsFollowed:0,authenticated:!!authorization},...(authorization?{authenticationNotice:'Bearer enviado manualmente pelo teste; CORS observado nao demonstra que um site externo obtem o token. Valores de cabecalhos e corpos nao foram armazenados.'}:{})};
 }
 export class WebAuditService {
   constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',data=join(controlDirectory(root),'web-audit'),projects,vault=new CredentialVault({root,projects}),scanner=auditWeb,inspect=inspectProcess}={}){Object.assign(this,{data,projects,vault,scanner,inspect});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};}
@@ -82,7 +80,7 @@ export class WebAuditService {
   async execute(scope,operation,{signal,lab=false,engine=lab?'http-lab-synthetic':'http-bounded'}={}){
     if(this.active)throw new PublicError('Auditoria web ocupada');const controller=new AbortController(),combined=AbortSignal.any([controller.signal,AbortSignal.timeout(35000),...(signal?[signal]:[])]);let finish,baseline;
     this.active={controller,project:scope.project,credentialIds:scope.credentialIds||[],done:new Promise(resolve=>finish=resolve)};
-    const record={id:randomBytes(16).toString('hex'),...scope,engine,controller:this.controller,createdAt:new Date().toISOString(),status:'running',limitations:['Somente URLs privadas exatas; ate seis GETs, sem cookies, formularios, descoberta de caminhos ou redirecionamentos.',scope.credentialIds?.length?'Bearer selecionado exige aprovacao propria e fica restrito ao projeto, origem e prefixo; somente HTTPS fora do loopback.':'Nenhuma credencial enviada.','Ausencia de indicios nao comprova seguranca. A matriz de acesso e declarada pelo operador; variacoes de resposta podem ser inconclusivas.','O laboratorio SQLi testa somente aplicacao sintetica em namespace offline; nao aceita amostras.']};
+    const record={id:randomBytes(16).toString('hex'),...scope,engine,controller:this.controller,createdAt:new Date().toISOString(),status:'running',limitations:['Somente URLs autorizadas exatas, publicas ou privadas; ate seis GETs, sem cookies, formularios, descoberta de caminhos ou redirecionamentos.',scope.credentialIds?.length?'Bearer selecionado exige aprovacao propria e fica restrito ao projeto, origem e prefixo; somente HTTPS fora do loopback.':'Nenhuma credencial enviada.','Ausencia de indicios nao comprova seguranca. A matriz de acesso e declarada pelo operador; variacoes de resposta podem ser inconclusivas.','O laboratorio SQLi testa somente aplicacao sintetica em namespace offline; nao aceita amostras.']};
     try{await this.projects.detail(scope.project);await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);combined.throwIfAborted();const {previousReport,...result}=await operation(combined);baseline=previousReport;combined.throwIfAborted();Object.assign(record,result,{status:'completed'});return record;}
     catch(error){record.status=combined.aborted?'cancelled':'error';record.error='Auditoria interrompida ou indisponivel';throw error;}
     finally{record.finishedAt=new Date().toISOString();try{completeReport(record,{previous:baseline});await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);}finally{this.active=null;finish();}}

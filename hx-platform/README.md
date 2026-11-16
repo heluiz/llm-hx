@@ -1,4 +1,4 @@
-# Painel local — versão 0.18
+# Painel local — versão 0.19
 
 Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
 http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.
@@ -114,3 +114,12 @@ A coleta de recursos e o polling do Developer acompanham a área visível.
 
 Veja a triagem completa em ../docs/HX2-REVISAO-INDEPENDENTE-TRIAGEM.md. Não houve
 instalação de ARTEX, API paga, teste em terceiros nem habilitação de malware.
+
+## Alvos públicos — 0.19
+
+Web/API aceita URLs exatas com domínio DNS ou IPv4 público/privado. Inventário
+aceita IPv4 públicos, privados e loopback informados pelo operador. A escolha do
+destino não é bloqueada por ser público. DNS é fixado uma vez por auditoria e
+aparece nos relatórios; nome HTTPS e certificado continuam validados. Autorizações,
+credenciais por origem/prefixo, métodos, limites, cancelamento e controles locais
+continuam explícitos. Não adiciona exploração automática nem técnicas inexistentes.

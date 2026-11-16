@@ -1,4 +1,4 @@
-# HX Security — versão 0.15
+# HX Security — versão 0.19
 
 O painel separa triagem estática, inventário, auditoria web/API, CVEs candidatas e
 validação sintética. Cada operação usa sessão, chave Windows e política do projeto.
@@ -12,7 +12,7 @@ pode ocultar um indício. Relatórios e hashes mantidos em C:\LLM\HX-state\secur
 
 ## Rede e serviços
 
-Modo simples: até oito IPv4 privados/loopback exatos e dezesseis portas TCP,
+Modo simples: até oito IPv4 públicos, privados ou loopback exatos e dezesseis portas TCP,
 connect sem DNS, CIDR, UDP, identificação de SO ou exploração, até 20 s por host.
 Modo serviços: aprovação adicional, um IP e quatro portas, -sV --version-light,
 até 45 s por host. Envia mensagens de protocolo; reserve uma janela apropriada.
@@ -39,11 +39,15 @@ associação CPE/CVE não confirma exploração nem ausência de outras vulnerab
 
 Na área Verificar uma API ou site, escolha Cabeçalhos e configuração HTTP,
 carregue os projetos, escolha um e informe até duas
-URLs privadas da mesma origem e a autorização. Até seis GETs, incluindo duas
+URLs públicas ou privadas da mesma origem e a autorização. Até seis GETs, incluindo duas
 origens .invalid para verificar reflexão CORS com credenciais. Sem cookies ou
 Authorization por padrão; Bearer opcional exige o cofre e autorização própria.
 Sem formulários, parâmetros, descoberta de caminhos ou redirects.
-Recusa a porta do painel e destinos públicos. TLS sempre validado. Limites:
+Aceita domínio DNS ou IPv4, público ou privado, escolhido pelo operador. Recusa
+o próprio painel em loopback. A mesma porta em um destino remoto é permitida. Resolve DNS para IPv4 uma vez por auditoria e fixa
+o endereço durante os GETs, preservando Host e nome/certificado HTTPS. Destinos
+resolvidos ficam no relatório/HTML/PDF. Sem pesquisa automática de outros alvos.
+TLS sempre validado. Limites:
 256 KiB por resposta, 16 KiB de cabeçalhos, três segundos por GET e 35 s por operação.
 GET pode causar efeitos em aplicações mal implementadas: confirme o escopo.
 Verifica CSP/enquadramento em HTML, nosniff, HSTS em HTTPS, atributos de cookies e
@@ -64,7 +68,7 @@ metadados, sem rota para abrir o token. Outros processos do mesmo usuário Windo
 não são isolados por DPAPI: não constitui cofre contra comprometimento da conta.
 Não enviar tokens em prompts, autorizações, URLs, rótulos ou logs.
 
-Destinos IPv4 privados exatos, origem e caminho delimitados. Sem query/fragmentos,
+Domínio ou IPv4 público/privado exato, origem e caminho delimitados. Sem query/fragmentos,
 usuário/senha ou escapes de caminho. HTTPS validado é obrigatório fora de 127/8;
 HTTP loopback atende laboratório próprio. Sem cookies, login, renovação ou refresh.
 A política `authenticated-audit` e a aprovação da ação são adicionais a `web-audit`.
@@ -153,3 +157,14 @@ Fontes: [Nmap versão/NSE](https://nmap.org/book/nse-vscan.html),
 [sondagens leves](https://nmap.org/book/vscan-technique.html),
 [NVD API](https://nvd.nist.gov/developers/vulnerabilities),
 [OWASP CORS](https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/11-Client-side_Testing/07-Testing_Cross_Origin_Resource_Sharing).
+
+
+## Escolha dos destinos — 0.19
+
+Não há bloqueio por um IPv4 ser público. O operador escolhe os endereços e declara
+o escopo em cada execução. Web aceita domínios DNS e IPv4; inventário Nmap continua
+com IPv4 literais, sem CIDR ou expansão por DNS. IPv6 ainda não está implementado.
+Os limites de requisições, tamanho, duração e autenticação são os da ferramenta,
+sem novos bloqueios por categoria de empresa ou por existir programa de recompensa.
+A alteração foi validada com DNS controlado e servidores próprios locais; nenhum
+alvo de terceiros foi escolhido para varredura.

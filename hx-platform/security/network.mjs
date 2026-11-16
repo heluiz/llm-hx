@@ -11,9 +11,12 @@ import {controlDirectory} from '../windows/service.mjs';
 import {atomicJson,childEnvironment} from '../evaluation/session.mjs';
 import {inspectProcess} from '../runtime/lease.mjs';
 const execute=promisify(execFile);
-export function networkScope(input){
+export function networkApproval(input){
   if(input?.allowScan!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.authorization!=='string'||input.authorization.trim().length<10||input.authorization.length>1000)throw new PublicError('Informe projeto e evidencia da autorizacao');
-  if(!Array.isArray(input.targets)||!input.targets.length||input.targets.length>8||input.targets.some(value=>{if(typeof value!=='string'||!isIPv4(value))return true;const [a,b]=value.split('.').map(Number);return !(a===10||a===127||a===172&&b>=16&&b<=31||a===192&&b===168);}))throw new PublicError('Autorize ate oito IPv4 privados ou loopback exatos; sem redes ou nomes');
+}
+export function networkScope(input){
+  networkApproval(input);
+  if(!Array.isArray(input.targets)||!input.targets.length||input.targets.length>8||input.targets.some(value=>typeof value!=='string'||!isIPv4(value)))throw new PublicError('Autorize ate oito IPv4 exatos, publicos, privados ou loopback; sem redes ou nomes');
   if(!Array.isArray(input.ports)||!input.ports.length||input.ports.length>16||input.ports.some(port=>!Number.isInteger(port)||port<1||port>65535))throw new PublicError('Autorize ate dezesseis portas TCP exatas');
   if(input.mode!=null&&!['ports','services'].includes(input.mode))throw new PublicError('Modo de rede invalido');
   if(input.mode==='services'&&(input.allowServiceProbes!==true||input.targets.length!==1||input.ports.length>4))throw new PublicError('Autorize sondagens de servico em um IPv4 e ate quatro portas');
@@ -47,7 +50,7 @@ export class NetworkService {
     const scope=networkScope(input);if(this.active)throw new PublicError('Inventario de rede ocupado');
     const controller=new AbortController(),combined=AbortSignal.any([controller.signal,AbortSignal.timeout(185000),...(signal?[signal]:[])]);
     let finish;this.active={controller,project:scope.project,done:new Promise(resolve=>finish=resolve)};
-    const record={id:randomBytes(16).toString('hex'),...scope,engine:'nmap-tcp-connect',controller:this.controller,createdAt:new Date().toISOString(),status:'running',policy:'private-ipv4-explicit-tcp-connect-v2',limitations:['Inventario ativo TCP connect; envia conexoes aos alvos autorizados.',scope.mode==='services'?'Sondagens de versao leves com base NSE vazia exclusiva desta aplicacao. Sem scripts NSE, templates de exploracao ou descoberta de SO.':'Sem deteccao de versao, NSE, exploracao ou descoberta de SO.','Porta aberta, banner e CPE sao evidencias de identificacao, nao comprovacao de vulnerabilidade.','Se o controlador for encerrado a forca, Nmap pode continuar ate o limite de '+(scope.mode==='services'?'45':'20')+' s por host; nunca repete a varredura ao reiniciar.']};
+    const record={id:randomBytes(16).toString('hex'),...scope,engine:'nmap-tcp-connect',controller:this.controller,createdAt:new Date().toISOString(),status:'running',policy:'ipv4-explicit-tcp-connect-v3',limitations:['Inventario ativo TCP connect; envia conexoes aos alvos autorizados.',scope.mode==='services'?'Sondagens de versao leves com base NSE vazia exclusiva desta aplicacao. Sem scripts NSE, templates de exploracao ou descoberta de SO.':'Sem deteccao de versao, NSE, exploracao ou descoberta de SO.','Porta aberta, banner e CPE sao evidencias de identificacao, nao comprovacao de vulnerabilidade.','Se o controlador for encerrado a forca, Nmap pode continuar ate o limite de '+(scope.mode==='services'?'45':'20')+' s por host; nunca repete a varredura ao reiniciar.']};
     try{await this.projects.detail(scope.project);await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);const result=await this.scanner(scope,{signal:combined});combined.throwIfAborted();Object.assign(record,result,{status:'completed'});return record;}
     catch(error){record.status=combined.aborted?'cancelled':'error';record.error='Inventario interrompido ou indisponivel';throw error;}
     finally{record.finishedAt=new Date().toISOString();try{completeReport(record);await mkdir(this.data,{recursive:true});await atomicJson(join(this.data,record.id+'.json'),record);}finally{this.active=null;finish();}}

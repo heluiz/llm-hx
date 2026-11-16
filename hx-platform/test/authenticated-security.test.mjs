@@ -16,7 +16,8 @@ import {createServer} from '../server.mjs';
 const token='hx-synthetic-only-bearer-token-123456',id='a'.repeat(32),id2='b'.repeat(32);
 test('escopo de Bearer exige projeto, HTTPS fora do loopback e prefixo sem escapes',()=>{
   assert.equal(credentialTarget('fixture','http://127.0.0.1:18081/api/'),'http://127.0.0.1:18081/api');
-  for(const value of ['http://10.0.0.1/api','https://example.com/api','http://127.0.0.1:8077/','http://user:pass@127.0.0.1/','http://127.0.0.1/api?token=x','http://127.0.0.1/api%2fadmin'])assert.throws(()=>credentialTarget('fixture',value));
+  assert.equal(credentialTarget('fixture','https://example.com/api'),'https://example.com/api');
+  for(const value of ['http://10.0.0.1/api','http://127.0.0.1:8077/','http://user:pass@127.0.0.1/','http://127.0.0.1/api?token=x','http://127.0.0.1/api%2fadmin'])assert.throws(()=>credentialTarget('fixture',value));
   const input={project:'fixture',urls:['http://127.0.0.1:18081/api'],authorization:'Fixture propria autorizada',allowWebAudit:true,credentialId:id};assert.throws(()=>webScope(input));assert.deepEqual(webScope({...input,allowAuthenticatedAudit:true}).credentialIds,[id]);
 });
 test('DPAPI preserva token sem publicar valor; destino, contexto e revogacao falham fechados',{skip:process.platform!=='win32'},async t=>{

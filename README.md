@@ -2,7 +2,7 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.18](hx-platform/README.md):
+O incremento atual é o [painel local 0.19](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 A revisão independente gerou correções de acesso, chat, histórico e isolamento
 por execução do Developer; veja a [triagem](docs/HX2-REVISAO-INDEPENDENTE-TRIAGEM.md).
@@ -23,6 +23,9 @@ por pedido. Há inventário TCP autorizado, PDF, backup com restauração de tes
 console da VM própria sintética sem rede. Auditoria web/API e validação HTTP/SQLi
 sintética já estão disponíveis; serviços/versões e consulta de CVEs candidatas têm
 autorização própria. Imagem/voz também usam a reserva de GPU.
+Web/API aceita domínios e IPv4 públicos ou privados exatos escolhidos pelo operador;
+inventário aceita IPv4 públicos/privados literais. DNS é fixado por auditoria, com
+nome/certificado HTTPS preservados.
 A auditoria aceita Bearer protegido por DPAPI, restrito ao projeto e destino, e
 verifica uma matriz declarada de duas contas/dois objetos com até quatro GETs.
 Relatórios novos registram cobertura, fontes vinculadas por hash e retestes com

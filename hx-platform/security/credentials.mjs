@@ -4,16 +4,15 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {mkdir,lstat,readFile,readdir} from 'node:fs/promises';
-import {networkScope} from './network.mjs';
+import {auditUrl} from './targets.mjs';
 import {controlDirectory} from '../windows/service.mjs';
 import {atomicJson,childEnvironment} from '../evaluation/session.mjs';
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
 const validToken=value=>typeof value==='string'&&value.length>=16&&value.length<=4096&&/^[A-Za-z0-9._~+\/=\-]+$/.test(value);
 const context=record=>createHash('sha256').update(JSON.stringify([record.id,record.project,record.baseUrl])).digest('base64');
 export function credentialTarget(project,value){
-  if(typeof value!=='string'||value.length>1000)throw new PublicError('Prefixo invalido');let url;try{url=new URL(value);}catch{throw new PublicError('Prefixo invalido');}
-  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||!/^\/[A-Za-z0-9._~\/-]*$/.test(url.pathname)||Number(url.port||(url.protocol==='https:'?443:80))===Number(process.env.LLMHX_PORT||8077))throw new PublicError('Destino da credencial invalido');
-  networkScope({project,authorization:'Escopo de credencial definido pelo operador',targets:[url.hostname],ports:[Number(url.port||(url.protocol==='https:'?443:80))],allowScan:true});
+  if(typeof project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(project))throw new PublicError('Selecione um projeto valido');
+  const url=auditUrl(value);if(!/^\/[A-Za-z0-9._~\/-]*$/.test(url.pathname))throw new PublicError('Prefixo de caminho invalido');
   if(url.protocol==='http:'&&!url.hostname.startsWith('127.'))throw new PublicError('Bearer exige HTTPS fora do loopback');
   return url.origin+(url.pathname.replace(/\/+$/,'')||'/');
 }

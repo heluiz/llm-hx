@@ -12,7 +12,15 @@ function choose(name){
 }
 picker.addEventListener('change',()=>choose(picker.value));
 for(const select of selectors){
-  select.addEventListener('change',()=>{if(!syncing&&select.value&&[...picker.options].some(option=>option.value===select.value))choose(select.value);});
+  select.addEventListener('change',()=>{
+    if(syncing||!select.value)return;
+    if(![...picker.options].some(option=>option.value===select.value)){
+      const names=[...select.options].map(option=>option.value).filter(name=>/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name));
+      picker.replaceChildren(new Option('Selecione um projeto…',''),...names.map(name=>new Option(name,name)));
+      for(const peer of selectors)if(peer!==select)peer.replaceChildren(new Option('Selecione um projeto…',''),...names.map(name=>new Option(name,name)));
+    }
+    choose(select.value);
+  });
   new MutationObserver(()=>{if(!syncing&&current&&[...select.options].some(option=>option.value===current)&&select.value!==current){select.value=current;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));}}).observe(select,{childList:true});
 }
 document.getElementById('project-context-load').addEventListener('click',async()=>{

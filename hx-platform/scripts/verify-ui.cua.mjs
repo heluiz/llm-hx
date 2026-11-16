@@ -31,3 +31,10 @@ export async function verifyProjectContext(tab){
   await tab.playwright.locator('#network-project').selectOption('fixture');for(const id of ids)assert.equal(await tab.playwright.locator('#'+id).evaluate(select=>select.value),'fixture');
   return {nineProjectSelectorsSynced:true,projectChangeClearsApproval:true,toolRefreshKeepsProject:true};
 }
+
+export async function verifyPublicTargetForm(tab){
+  await tab.playwright.locator('#main-navigation a[href="#web-security"]').click();await tab.playwright.locator('#web-connect').click();await tab.playwright.locator('#web-project').selectOption('fixture');
+  assert.equal(await tab.playwright.locator('#project-context-select').evaluate(select=>select.value),'fixture');
+  await tab.playwright.locator('#web-urls').fill('https://audit.example.com/api/status');await tab.playwright.locator('#web-authorization').fill('Fixture de interface propria; respostas simuladas, sem trafego externo.');await tab.playwright.locator('#web-approve').check();await tab.playwright.locator('#web-run').click();
+}
+export async function verifyPublicTargetResult(tab){assert.match(await tab.playwright.locator('#web-status').innerText(),/Auditoria concluída/);assert.match(await tab.playwright.locator('#web-output').innerText(),/audit.example.com/);assert.equal(await tab.playwright.locator('#web-approve').evaluate(input=>input.checked),false);return {publicTargetFormAccepted:true,projectContextAdopted:true,approvalConsumed:true};}
