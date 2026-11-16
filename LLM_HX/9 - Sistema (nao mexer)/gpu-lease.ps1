@@ -7,6 +7,7 @@ foreach ($candidate in @(
     if (Test-Path -LiteralPath $candidate) { $HxLeaseScript = (Resolve-Path -LiteralPath $candidate).Path; break }
 }
 function Invoke-HxLease($Reservation, [string]$Action, [int]$ChildPid = 0) {
+    if (-not (Test-Path -LiteralPath $Reservation.Script)) { return }
     $arguments = @('-NoProfile', '-NonInteractive', '-File', $Reservation.Script, '-Root', $Reservation.Root,
         '-Action', $Action, '-OwnerPid', "$PID", '-LeaseId', $Reservation.Id)
     if ($Action -eq 'Acquire') {
@@ -19,9 +20,8 @@ function Invoke-HxLease($Reservation, [string]$Action, [int]$ChildPid = 0) {
 }
 function Open-HxGpuLease([string]$Root, [string]$Purpose) {
     if (-not $HxLeaseScript) {
-        if (Test-Path -LiteralPath (Join-Path $Root '.hx-supervisor.lock')) { throw 'Reserva do painel presente. Feche a sessao ativa antes de abrir outro modelo.' }
         # shortcut: a standalone kit has no panel runtime; install the panel to arbitrate startup races.
-        Write-Warning 'Painel nao encontrado: coordenacao de GPU indisponivel neste kit avulso.'
+        # Sem painel: os atalhos funcionam sozinhos (um modelo por vez).
         return $null
     }
     $reservation = @{ Root=$Root; Script=$HxLeaseScript; Id=[guid]::NewGuid().ToString('N'); Purpose=$Purpose }

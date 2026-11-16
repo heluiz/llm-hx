@@ -1,40 +1,6 @@
 # LLM_HX — IA local no Predator
 
-## Modernização 2.0 — em andamento
-
-O incremento atual é o [painel local 0.19](hx-platform/README.md):
-abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
-A revisão independente gerou correções de acesso, chat, histórico e isolamento
-por execução do Developer; veja a [triagem](docs/HX2-REVISAO-INDEPENDENTE-TRIAGEM.md).
-A tela Comece aqui organiza as ferramentas por objetivo; cada área mostra passos,
-pré-requisitos, resultado esperado e limites. Consulte a [revisão da interface](docs/HX2-INTERFACE-REVISAO.md).
-Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
-envia uma mensagem. Reutiliza o modelo na conversa e libera após 60 segundos sem acompanhamento,
-ou pelo botão Encerrar modelo. Preserva os ajustes existentes.
-Veja o [diagnóstico inicial](docs/HX2-DIAGNOSTICO.md), o
-[plano por fases](docs/HX2-PLANO.md) e o [registro de validação](docs/HX2-PROGRESSO.md).
-Além do chat, oferece HX Developer no WSL com aprovação por projeto, triagem
-estática de Python com relatório HTML e aulas com laboratórios sintéticos.
-A ponte Windows exporta documentos e abre a pasta/plano mediante autorização;
-os atalhos de texto/agente compartilham a reserva de GPU com o painel.
-Pesquisa de documentação usa Edge separado; o Developer recebe MCP limitado às
-páginas e documentos aprovados, além de triagem Python. A fila aceita até três rodadas
-por pedido. Há inventário TCP autorizado, PDF, backup com restauração de teste e
-console da VM própria sintética sem rede. Auditoria web/API e validação HTTP/SQLi
-sintética já estão disponíveis; serviços/versões e consulta de CVEs candidatas têm
-autorização própria. Imagem/voz também usam a reserva de GPU.
-Web/API aceita domínios e IPv4 públicos ou privados exatos escolhidos pelo operador;
-inventário aceita IPv4 públicos/privados literais. DNS é fixado por auditoria, com
-nome/certificado HTTPS preservados.
-A auditoria aceita Bearer protegido por DPAPI, restrito ao projeto e destino, e
-verifica uma matriz declarada de duas contas/dois objetos com até quatro GETs.
-Relatórios novos registram cobertura, fontes vinculadas por hash e retestes com
-controles comparáveis; execução parcial fica inconclusiva.
-Veja também a [avaliação do ARTEX](docs/HX2-ARTEX-AVALIACAO.md).
-Notificações privadas resumem execuções recentes; preferências locais ajustam a
-atualização e o movimento da interface sem mudar permissões ou modelos.
-Inferência continua local, sem APIs pagas. Controle geral do Windows, formulários,
-pentest profissional e Cyberlab avançado seguem em desenvolvimento.
+O painel gráfico (hx-platform) foi removido em 16/11/2026; o uso é pelos atalhos e pelo agente (OpenCode / Claude Code). O código antigo continua no histórico do Git.
 
 > **Repositório público.** Guarda só os atalhos, scripts, workflows e guias da IA local. Ficam de fora os modelos, a instalação do ComfyUI, a distro do agente, as fotos de referência e os resultados, as amostras de voz e os logs. Nunca envie credenciais, inventários pessoais ou backups para o GitHub.
 

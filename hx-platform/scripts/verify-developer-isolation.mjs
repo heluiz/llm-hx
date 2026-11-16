@@ -1,6 +1,0 @@
-import {readFile} from 'node:fs/promises';import {spawn} from 'node:child_process';
-const isolation=await readFile(new URL('../developer/isolation.py',import.meta.url),'utf8'),tests=await readFile(new URL('../developer/isolation_test.py',import.meta.url),'utf8');
-const loop=await readFile(new URL('../../LLM_HX/9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url),'utf8').catch(()=>readFile(new URL('../../9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url),'utf8'));
-const loopTests=await readFile(new URL('../developer/loop_test.py',import.meta.url),'utf8');
-const child=spawn('wsl.exe',['-d','AgenteHX','-u','agente','--exec','python3','-I','-c',"import json,sys; payload=json.load(sys.stdin); exec(compile(payload['tests'],'<hx-isolation-tests>','exec')); exec(compile(payload['loopTests'],'<hx-loop-tests>','exec'))"],{windowsHide:true,env:{...process.env,WSL_UTF8:'1'},stdio:['pipe','inherit','inherit']});
-const timer=setTimeout(()=>child.kill(),45000);child.stdin.end(JSON.stringify({isolation,tests,loop:loop.replace(/\r\n/g,'\n'),loopTests}));child.once('exit',code=>{clearTimeout(timer);process.exitCode=code||0;});child.once('error',()=>{clearTimeout(timer);process.exitCode=1;});

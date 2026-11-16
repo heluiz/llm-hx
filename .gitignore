@@ -27,7 +27,6 @@ backup_atalhos_*/
 backup_antes_*/
 PAUSADO.flag
 # Dados locais e credenciais da plataforma
-hx-platform/data/
 node_modules/
 .env
 .env.*
