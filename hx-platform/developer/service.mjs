@@ -1,3 +1,4 @@
+import {PublicError,publicError} from '../errors.mjs';
 import {mkdir,readFile,readdir,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
@@ -11,7 +12,7 @@ import {researchScope} from '../browser/policy.mjs';
 async function loopSource(){
   const paths=[new URL('../../LLM_HX/9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url),new URL('../../9 - Sistema (nao mexer)/agente/wsl/bin/agente-loop.sh',import.meta.url)];
   for(const path of paths){try{return (await readFile(path,'utf8')).replace(/\r\n/g,'\n');}catch(error){if(error.code!=='ENOENT')throw error;}}
-  throw Error('Kit do agente nao encontrado');
+  throw new PublicError('Kit do agente nao encontrado');
 }
 export class DeveloperService {
   constructor({root=process.env.LLMHX_ROOT||'C:\\LLM',projects=new ProjectService(),data=join(root,'HX-state','developer'),config=loadConfig,models=()=>inventory(root),source=loopSource,
@@ -20,19 +21,19 @@ export class DeveloperService {
   }
   start(input){const accepted=this.admission.then(()=>this.enqueue(input));this.admission=accepted.catch(()=>{});return accepted;}
   async enqueue(input){
-    if(this.closing||this.queue.length>=4)throw Error('Fila do Developer cheia ou encerrada');
-    if(!input||input.allowExecution!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.model!=='string')throw Error('Autorize a execucao no projeto selecionado');
-    const minutes=input.minutes??3;if(!Number.isInteger(minutes)||minutes<1||minutes>10)throw Error('Limite de tempo invalido');
-    const rounds=input.rounds??1;if(!Number.isInteger(rounds)||rounds<1||rounds>3||minutes*rounds>10)throw Error('Autorize ate tres rodadas e dez minutos de geracao no total');
-    if(this.queue.some(job=>job.record.project===input.project))throw Error('Projeto ja esta na fila');
-    const research=researchScope(input.research);if(research&&!this.tools)throw Error('Pesquisa MCP requer o painel local');
+    if(this.closing||this.queue.length>=4)throw new PublicError('Fila do Developer cheia ou encerrada');
+    if(!input||input.allowExecution!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.model!=='string')throw new PublicError('Autorize a execucao no projeto selecionado');
+    const minutes=input.minutes??3;if(!Number.isInteger(minutes)||minutes<1||minutes>10)throw new PublicError('Limite de tempo invalido');
+    const rounds=input.rounds??1;if(!Number.isInteger(rounds)||rounds<1||rounds>3||minutes*rounds>10)throw new PublicError('Autorize ate tres rodadas e dez minutos de geracao no total');
+    if(this.queue.some(job=>job.record.project===input.project))throw new PublicError('Projeto ja esta na fila');
+    const research=researchScope(input.research);if(research&&!this.tools)throw new PublicError('Pesquisa MCP requer o painel local');
     const localTools=input.localTools;
-    if(localTools!=null&&(!this.tools||localTools.allowRead!==true||typeof localTools.documents!=='boolean'||typeof localTools.audit!=='boolean'||(!localTools.documents&&!localTools.audit)))throw Error('Autorize as ferramentas locais MCP');
-    const project=await this.projects.detail(input.project);if(project.loopRunning||project.chatRunning)throw Error('Projeto ocupado');if(project.counts?.pending===0)throw Error('Projeto sem tarefas pendentes');
-    const {models}=await this.models();const model=models.find(m=>m.id===input.model);if(!model)throw Error('Modelo nao encontrado');
-    if(this.closing)throw Error('Developer encerrado');
+    if(localTools!=null&&(!this.tools||localTools.allowRead!==true||typeof localTools.documents!=='boolean'||typeof localTools.audit!=='boolean'||(!localTools.documents&&!localTools.audit)))throw new PublicError('Autorize as ferramentas locais MCP');
+    const project=await this.projects.detail(input.project);if(project.loopRunning||project.chatRunning)throw new PublicError('Projeto ocupado');if(project.counts?.pending===0)throw new PublicError('Projeto sem tarefas pendentes');
+    const {models}=await this.models();const model=models.find(m=>m.id===input.model);if(!model)throw new PublicError('Modelo nao encontrado');
+    if(this.closing)throw new PublicError('Developer encerrado');
     const id=randomBytes(16).toString('hex'),controller=new AbortController();
-    const record={id,project:input.project,model:model.id,minutes,rounds,status:'queued',createdAt:new Date().toISOString(),controller:this.controller,approval:{project:input.project,rounds,minutesPerRound:minutes,at:new Date().toISOString(),actions:['read-project','edit-project','run-verification','local-git'],environment:'WSL-agente'}};
+    const record={id,project:input.project,model:model.id,minutes,rounds,status:'queued',createdAt:new Date().toISOString(),controller:this.controller,approval:{project:input.project,rounds,minutesPerRound:minutes,at:new Date().toISOString(),actions:['read-project','edit-project','run-verification','local-git'],environment:'WSL-project-network-namespace'}};
     if(research){record.research={urls:research.urls,maximumReads:4};record.approval.actions.push('read-approved-public-pages');}
     if(localTools){record.localTools={documents:localTools.documents,audit:localTools.audit};record.approval.actions.push('scoped-local-mcp');}
     const directory=join(this.data,id);await mkdir(directory,{recursive:true});await atomicJson(join(directory,'job.json'),record);
@@ -48,8 +49,9 @@ export class DeveloperService {
       await mkdir(directory,{recursive:true});await save();
       controller.signal.throwIfAborted();
       const current=await this.projects.detail(record.project);controller.signal.throwIfAborted();
-      if(current.loopRunning||current.chatRunning)throw Error('Projeto ocupado ao sair da fila');
+      if(current.loopRunning||current.chatRunning)throw new PublicError('Projeto ocupado ao sair da fila');
       if(current.counts?.pending===0){record.status='skipped';record.reason='Tarefas ja concluidas enquanto aguardava';return;}
+      const isolationSource=await readFile(new URL('./isolation.py',import.meta.url),'utf8');record.isolationHash=createHash('sha256').update(isolationSource).digest('hex');
       const source=await this.source();record.runnerHash=createHash('sha256').update(source).digest('hex');
       const config=await this.config();release=await this.lease({purpose:'developer',runId:record.id});
       record.status='loading';await save();
@@ -64,12 +66,12 @@ export class DeveloperService {
       // Cancellation can arrive before the WSL process metadata is written.
       const stopTimer=setInterval(()=>{if(controller.signal.aborted)stop();},500);
       let result;
-      try{result=await this.projects.call({action:'run',name:record.project,id:record.id,minutes:record.minutes,rounds:record.rounds,key:session.key,source,...(mcp?{mcp}:{})});}
+      try{result=await this.projects.call({action:'run',name:record.project,id:record.id,minutes:record.minutes,rounds:record.rounds,key:session.key,source,isolationSource,...(mcp?{mcp}:{})});}
       finally{clearInterval(stopTimer);controller.signal.removeEventListener('abort',stop);if(stopping)await stopping;}
       record.code=result.code;record.result=result.project;record.log={...result.log,text:result.log.text.split(session.key).join('[redacted]')};
       if(grant)record.log.text=record.log.text.split(grant.token).join('[redacted]');
       record.status=controller.signal.aborted?'cancelled':result.code===0?(result.project.counts?.blocked?'blocked':'completed'):result.code===4?'checkpoint':'error';
-    }catch(error){record.status=controller.signal.aborted?'cancelled':'error';record.error=String(error.message).slice(0,200);}
+    }catch(error){record.status=controller.signal.aborted?'cancelled':'error';record.error=String(error.message).slice(0,200);record.publicError=publicError(error,'Execucao interrompida. Consulte o registro local; o trabalho foi preservado.');}
     finally{
       if(grant)this.tools.revoke(grant.token);
       try{if(session)await session.stop();}finally{
@@ -82,7 +84,7 @@ export class DeveloperService {
   async jobs(){
     let folders;try{folders=await readdir(this.data,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return {jobs:[]};throw error;}
     const jobs=[];
-    for(const folder of folders.filter(f=>f.isDirectory()&&/^[a-f0-9]{32}$/.test(f.name))){try{const path=join(this.data,folder.name,'job.json');const stat=await lstat(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>128*1024)continue;const r=JSON.parse(await readFile(path,'utf8'));jobs.push({id:r.id,project:r.project,model:r.model,status:r.status,createdAt:r.createdAt,finishedAt:r.finishedAt,code:r.code});}catch{}}
+    for(const folder of folders.filter(f=>f.isDirectory()&&/^[a-f0-9]{32}$/.test(f.name))){try{const path=join(this.data,folder.name,'job.json');const stat=await lstat(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>128*1024)continue;const r=JSON.parse(await readFile(path,'utf8'));jobs.push({id:r.id,project:r.project,model:r.model,status:r.status,createdAt:r.createdAt,finishedAt:r.finishedAt,code:r.code,...(r.publicError?{error:r.publicError}:{})});}catch{}}
     return {jobs:jobs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,30),capacity:4,pending:this.queue.length};
   }
   async reconcile(){

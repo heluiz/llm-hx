@@ -17,8 +17,8 @@ retoma tarefas pendentes do PLAN.md, sem repetir tarefas concluídas.
 A tela acompanha tarefas, documentos, log limitado e as 30 execuções mais
 recentes. Interromper solicita parada do grupo Linux validado por PID, criação e
 argumentos. A solicitação é repetida se chegar antes do registro do processo.
-O watchdog para o loop se o servidor local desaparecer. Não é uma interrupção
-instantânea garantida de todos os descendentes que deliberadamente se desacoplem.
+O watchdog para o loop se o servidor local desaparecer. A execução do painel usa namespace de PID: encerrar a sandbox encerra seus
+descendentes. O encerramento ainda depende de o Windows/WSL responder.
 
 O modelo usa a mesma reserva exclusiva de GPU, limites de RAM e pausa do pregão
 do chat. Developer mantém uma fila FIFO de até quatro trabalhos, contando o ativo,
@@ -30,7 +30,7 @@ a reserva; abertura direta dos executáveis e ferramentas externas ficam fora de
 ## Persistência e limites
 
 `C:\LLM\HX-state\developer\<id>` guarda aprovação, hash do executor, estado,
-resumo e logs. O projeto mantém PLAN.md, PROGRESS.md, relatórios e commits no WSL.
+resumo e logs. Também registra SHA256 do isolamento. O projeto mantém PLAN.md, PROGRESS.md, relatórios e commits no WSL.
 Após reinício, execuções de controladores comprovadamente encerrados são marcadas
 interrompidas, com cópia anterior preservada. Reabrir a tela não repete tarefas.
 
@@ -47,18 +47,34 @@ A concessão é somente de leitura,
 limitada à rodada e não entrega a chave Windows ao agente. A rodada sem pesquisa
 continua usando a configuração anterior.
 
-O agente continua sem disco C:, interop Windows ou sudo. Porém os projetos usam
-o mesmo usuário Linux: **não há sandbox de sistema operacional por projeto**.
-A aprovação identifica o projeto solicitado, mas não restringe todas as permissões
-Unix do OpenCode. Use somente código confiável, sem credenciais no usuário agente.
-Não executar amostras desconhecidas neste ambiente. A autorização cobre edição,
+O agente continua sem disco C:, interop Windows ou sudo. Cada execução do painel
+usa Bubblewrap com namespaces de rede/PID/usuário, raiz somente leitura, HOME/tmp
+novos e somente o projeto com escrita. O diretório do projeto é fixado por descritor,
+fechado antes de rodar o código. Hard links e sockets preexistentes são recusados.
+O binário OpenCode, Node e bibliotecas do kit são montados somente para leitura;
+configurações, histórico e credenciais do usuário Linux ficam fora da montagem.
+
+A rede da execução alcança somente dois relays locais: inferência e MCP aprovado.
+Um socket Unix encaminha apenas caminhos/métodos fixos; o broker injeta as chaves
+fora da sandbox. Chave real de inferência e token real MCP não entram no projeto.
+Sem DNS/internet direta, instalação de pacotes ou acesso às outras APIs do painel.
+O MCP continua limitado às URLs/documentos do projeto e quatro chamadas aprovadas.
+
+Isso compartilha kernel WSL; não equivale a uma VM para malware nem protege contra
+outro processo privilegiado já executando fora da sandbox. Os atalhos antigos do
+agente continuam no ambiente Linux anterior, sem esse isolamento por execução.
+Use código confiável e sem segredos no projeto. A aprovação cobre edição,
 verificação e Git local, sem push/publicação automática.
 
 ## Verificação
 
-`node --test` usa fixtures e não carrega modelos nem inicia WSL.
+`node --test` não carrega modelos. No Windows, o teste de isolamento inicia WSL
+com dados temporários e serviços HTTP sintéticos, sem GPU.
 `npm run verify-python` inicia AgenteHX, testa ponte, analisador, labs e sintaxe Bash
 com arquivos temporários. `npm run verify-developer` e
 `npm run verify-developer-cancel` criam projetos demonstrativos preservados no WSL
 e carregam Qwen3-Coder local; use GPU livre. Não alteram projetos existentes.
-Esses testes reais não fazem parte da suíte rápida.
+Os testes com modelos reais não fazem parte da suíte rápida.
+`npm run verify-developer-isolation` confere arquivos/rede/ambiente, inferência e
+MCP por relays, bloqueio das APIs privadas, OpenCode e atualização do plano/Git.
+Falha ao atualizar o plano preserva o trabalho e não registra conclusão falsa.

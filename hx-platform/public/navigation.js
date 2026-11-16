@@ -36,3 +36,5 @@ async function checkAccess(){
 }
 addEventListener('hx-access-expired',()=>{el('access-status').textContent='Acesso privado expirado. Reabra ABRIR-PAINEL.bat; os registros foram preservados.';el('access-status').dataset.state='limited';});
 el('access-refresh').addEventListener('click',checkAccess);addEventListener('hx-controls-changed',checkAccess);checkAccess();
+
+new ResizeObserver(entries=>document.documentElement.style.setProperty('--panel-status-height',entries[0].target.getBoundingClientRect().height+'px')).observe(el('access-status').parentElement);

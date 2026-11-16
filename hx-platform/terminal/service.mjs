@@ -1,3 +1,4 @@
+import {PublicError} from '../errors.mjs';
 import {mkdir,readFile,readdir,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
@@ -10,8 +11,8 @@ const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
 const running=status=>['queued','running','stopping'].includes(status);
 const runnerSource=()=>readFile(new URL('./runner.py',import.meta.url),'utf8');
 export function validateCommand(input){
-  if(!input||input.allowExecution!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.command!=='string'||!input.command.trim()||input.command.length>4096||input.command.includes('\0'))throw Error('Autorize o comando e o projeto');
-  const seconds=input.seconds??30;if(!Number.isInteger(seconds)||seconds<5||seconds>120)throw Error('Limite de tempo invalido');
+  if(!input||input.allowExecution!==true||typeof input.project!=='string'||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(input.project)||typeof input.command!=='string'||!input.command.trim()||input.command.length>4096||input.command.includes('\0'))throw new PublicError('Autorize o comando e o projeto');
+  const seconds=input.seconds??30;if(!Number.isInteger(seconds)||seconds<5||seconds>120)throw new PublicError('Limite de tempo invalido');
   return {project:input.project,command:input.command.replace(/\r\n?/g,'\n'),seconds};
 }
 export class TerminalService {
@@ -19,18 +20,18 @@ export class TerminalService {
     Object.assign(this,{data,projects,source,inspect});this.active=null;this.controller={pid:process.pid,startedMs:Date.now()-process.uptime()*1000};
   }
   async folder(id,create=false){
-    if(!validId(id))throw Error('Execucao invalida');
+    if(!validId(id))throw new PublicError('Execucao invalida');
     if(create)await mkdir(this.data,{recursive:true});
-    const base=await lstat(this.data);if(!base.isDirectory()||base.isSymbolicLink())throw Error('Historico invalido');
+    const base=await lstat(this.data);if(!base.isDirectory()||base.isSymbolicLink())throw new PublicError('Historico invalido');
     const path=join(this.data,id);if(create)await mkdir(path);
-    const info=await lstat(path);if(!info.isDirectory()||info.isSymbolicLink())throw Error('Historico invalido');return path;
+    const info=await lstat(path);if(!info.isDirectory()||info.isSymbolicLink())throw new PublicError('Historico invalido');return path;
   }
   async start(input){
-    const scope=validateCommand(input);if(this.active)throw Error('Terminal ocupado');
-    const project=await this.projects.detail(scope.project);if(project.loopRunning||project.chatRunning)throw Error('Projeto ocupado');
-    if(this.active)throw Error('Terminal ocupado');
-    const endpoint=this.endpoint?.();if(!endpoint)throw Error('Painel indisponivel');
-    const source=await this.source();if(this.active)throw Error('Terminal ocupado');
+    const scope=validateCommand(input);if(this.active)throw new PublicError('Terminal ocupado');
+    const project=await this.projects.detail(scope.project);if(project.loopRunning||project.chatRunning)throw new PublicError('Projeto ocupado');
+    if(this.active)throw new PublicError('Terminal ocupado');
+    const endpoint=this.endpoint?.();if(!endpoint)throw new PublicError('Painel indisponivel');
+    const source=await this.source();if(this.active)throw new PublicError('Terminal ocupado');
     const id=randomBytes(16).toString('hex');
     const record={id,...scope,status:'queued',output:'',bytes:0,createdAt:new Date().toISOString(),controller:this.controller,runnerHash:createHash('sha256').update(source).digest('hex'),approval:{at:new Date().toISOString(),actions:['read-project','execute-offline'],policy:'project-readonly-no-network-v1'}};
     const active={id,record,token:randomBytes(32).toString('hex'),controller:new AbortController()};this.active=active;
@@ -54,7 +55,7 @@ export class TerminalService {
       timer=setInterval(()=>{if(controller.signal.aborted)stop();},500);
       checkpoint=setInterval(()=>{save().catch(error=>{saveError=error;controller.abort();});},500);
       const result=await this.projects.call({action:'terminal-run',name:record.project,id:record.id,command:record.command,seconds:record.seconds,endpoint,token:active.token,source},{onEvent:event=>{
-        if(event.event!=='terminal-output'||typeof event.text!=='string'||Buffer.byteLength(record.output)+Buffer.byteLength(event.text)>196608)throw Error('Saida excessiva');record.output+=event.text;
+        if(event.event!=='terminal-output'||typeof event.text!=='string'||Buffer.byteLength(record.output)+Buffer.byteLength(event.text)>196608)throw new PublicError('Saida excessiva');record.output+=event.text;
       }});
       Object.assign(record,result);record.status=controller.signal.aborted?'cancelled':result.reason==='timeout'?'timeout':result.reason==='output-limit'?'output-limit':result.code===0?'completed':'error';
       if(saveError)throw saveError;
@@ -69,8 +70,8 @@ export class TerminalService {
   async close(){if(this.active){await this.cancel(this.active.id);await this.active?.done;}}
   async load(id){
     if(this.active?.id===id)return structuredClone(this.active.record);
-    const path=join(await this.folder(id),'job.json'),info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.size>512*1024)throw Error('Registro invalido');
-    const record=JSON.parse(await readFile(path,'utf8'));if(record.id!==id)throw Error('Registro invalido');return record;
+    const path=join(await this.folder(id),'job.json'),info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.size>512*1024)throw new PublicError('Registro invalido');
+    const record=JSON.parse(await readFile(path,'utf8'));if(record.id!==id)throw new PublicError('Registro invalido');return record;
   }
   async jobs(){
     let folders;try{folders=await readdir(this.data,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return {jobs:[]};throw error;}

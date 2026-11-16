@@ -19,3 +19,15 @@ export async function verifyExpired(tab){
   const count=await tab.playwright.locator('#chat-log .chat-message').count();await tab.playwright.locator('#chat-input').fill('Pedido após expirar a chave');await tab.playwright.locator('#chat-send').click();return {bubblesBefore:count};
 }
 export async function verifyExpiredResult(tab,count){assert.equal(await tab.playwright.locator('#chat-log .chat-message').count(),count);assert.equal(await tab.playwright.locator('#chat-send').evaluate(button=>button.matches(':disabled')),true);assert.match(await tab.playwright.locator('#access-status').innerText(),/expirado/);return {expiredKeyBlocked:true,noFalseBubbleOn403:true};}
+
+export async function verifyProjectContext(tab){
+  await tab.playwright.locator('#main-navigation a[href="#network"]').click();
+  if(await tab.playwright.locator('#project-context').getAttribute('open')===null)await tab.playwright.locator('#project-context > summary').click();
+  await tab.playwright.locator('#project-context-load').click();await tab.playwright.locator('#project-context-select').selectOption('fixture');
+  const ids=['developer-project','terminal-project','browser-project','windows-project','security-project','tools-project','credential-project','web-project','network-project'];
+  for(const id of ids)assert.equal(await tab.playwright.locator('#'+id).evaluate(select=>select.value),'fixture');
+  await tab.playwright.locator('#network-approve').check();await tab.playwright.locator('#project-context-select').selectOption('fixture-two');assert.equal(await tab.playwright.locator('#network-approve').evaluate(box=>box.checked),false);
+  await tab.playwright.locator('#network-connect').click();assert.equal(await tab.playwright.locator('#network-project').evaluate(select=>select.value),'fixture-two');
+  await tab.playwright.locator('#network-project').selectOption('fixture');for(const id of ids)assert.equal(await tab.playwright.locator('#'+id).evaluate(select=>select.value),'fixture');
+  return {nineProjectSelectorsSynced:true,projectChangeClearsApproval:true,toolRefreshKeepsProject:true};
+}

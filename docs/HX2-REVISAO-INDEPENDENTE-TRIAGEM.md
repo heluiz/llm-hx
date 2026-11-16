@@ -66,3 +66,70 @@ trabalhos do kit nem promete que todo modelo cabe com os demais programas aberto
 0,274 s reutilizado; encerramento liberou modelo/reserva. CUA com fixture confere
 resposta preservada na navegação, contagem 100/16.384, estado pronto, encerramento
 e viewport móvel. Nenhum benchmark dos oito modelos ou prompt de contexto cheio.
+
+## Terceira etapa — Developer, causas e contexto 0.18
+
+R1 confirmado como capacidade ampla, sem exploração demonstrada. Corrigido no
+Developer do painel com Bubblewrap por execução: somente projeto com escrita,
+HOME/tmp novos, sem rede direta e com relays de métodos/caminhos fixos para modelo
+e MCP autorizado. Chaves reais ficam no broker externo. PID namespace, morte
+com o controlador, descritor do projeto fechado e recusa de hard links/sockets.
+Não altera firewall global ou UID da distro. Atalhos antigos mantêm comportamento
+anterior e isso está explícito; kernel compartilhado exige código confiável.
+
+Teste real Qwen3-Coder: função somar e três pytest, commit local e PLAN concluído.
+Segundo teste: cancelamento confirmou loop encerrado e tarefa preservada pendente.
+O primeiro teste achou awk sem alvo /etc/alternatives dentro da montagem. Corrigido
+o conjunto de bibliotecas públicas e o loop: atualização do plano é atômica e
+falha bloqueia conclusão, preservando trabalho. Testes positivo/negativo conferem
+Git/plano. A cópia WSL anterior tem diferenças legadas; aplicar só essa correção,
+com backup, sem substituir seus outros parâmetros pelo loop do painel.
+
+C8: PublicError identifica mensagens previstas e públicas; exceções de SO/processo
+ficam genéricas. Parsers de URL não ecoam entrada, WSL usa lista fixa e erro de
+arquivo existente não revela caminho. Erro público separado no resumo Developer.
+Guarda HTTP/origem/chaves, JSON, CSP e validação por operação preservados.
+
+C5: seleção compartilhada de projeto em nove ferramentas, com dependência WSL
+explicada antes de executar; mudar projeto limpa aprovações. Carregar projetos
+não executa ferramentas. Projetos fora do WSL permanecem proposta de arquitetura,
+sem migração automática dos dados/autorização existentes.
+
+C6/U10: Developer consulta projeto/log somente na sua área visível. Resumo privado
+com links mostra trabalhos do painel a partir da memória, sem PowerShell/CIM.
+Chat aquecido e botão para liberar GPU ficam no aviso fixo enquanto necessários.
+Aplicativos externos não são apresentados como supervisionados por esse resumo.
+U9/C9: chave por aba e conta Windows, IPv4 literal e certificado válido explícitos.
+
+Validação: 132 testes Node no Windows, incluindo isolamento WSL sintético sem GPU;
+real com modelo e cancelamento acima; CUA para nove seletores, aprovações, atualização,
+streaming/navegação, sessão, expiração automática e largura 390 px sem overflow.
+Na expiração, heartbeat bloqueou antes do novo envio: duas bolhas preservadas,
+compositor e seletor compartilhado desabilitados; nenhum erro JS registrado.
+
+## Decisões sobre os demais apontamentos
+
+| Itens | Resultado e limite |
+|---|---|
+| C1–C4 | Corrigidos e testados; sessão aquecida tem expiração e reserva exclusiva. Latência medida só no Gemma curto. |
+| C5 | Pré-requisito e repetição corrigidos na interface; separar cadastro de trabalho do WSL exige nova arquitetura/migração. |
+| C6 | Coleta por área, Developer por área e acompanhamento global leve; páginas ocultas pausam coleta. |
+| C7 | Corte e agrupamento corrigidos, originais preservados. Não foi criado índice/retencão: não há evidência de escala local que justifique apagar dados ou migrar agora. |
+| C8 | Causas previstas classificadas e seguras; imprevistos continuam genéricos e registros locais preservados. |
+| C9 | Restrição intencional e confirmada; não é falha de TLS. Sem evidência para “quase nunca funciona”. Nome/SNI/CA próprios são extensão futura; não ignorar certificados. |
+| C10 | Regressões CUA repetíveis com mocks mais testes reais Windows/WSL. Sem navegador separado em CI nem usuários externos. |
+| C11 | Versões, atalho e READMEs atualizados. |
+| C12 | Tratamento público de erros compartilhado; nenhuma reescrita ampla de rotas sem defeito demonstrado. |
+| R1 | Isolamento por execução no painel validado; kernel/conta fora da sandbox e atalhos antigos mantêm limites publicados. |
+| R2 | Reserva mantida, diagnóstico numérico, tamanho em arquivo explícito. Não reduzir proteção para forçar todo modelo a caber. |
+| R3 | Ameaça da mesma conta e chave por aba explícitas. Código de uso único não resolveria processo malicioso já na conta Windows. |
+| R4 | Falta de política não pula autorização individual; não demonstrado bypass. Default deny e retenção de backups alteram comportamento/dados existentes, não aplicados silenciosamente. |
+| R5 | Parâmetros diferentes confirmados, regressão de desempenho não medida. Não substituir tuned pelos resultados de um pedido curto. |
+| U1 | Mantidos destinos por tarefa e menu agrupado. Treze hubs são alternativa estética sem teste de usuários que demonstre ganho. |
+| U2–U5 | Compositor/histórico/guia, hierarquia de botões, espaços, foco e aviso fixo ajustados. Margem de rolagem acompanha altura do aviso. |
+| U6–U7 | Termos/limites nos guias; seletor mostra tamanho e erros mostram memória real/estimada. Tamanho não significa RAM necessária. |
+| U8–U10 | Rascunho preservado, chave por aba explicada, trabalhos em curso e GPU do chat visíveis. |
+
+Propostas não aplicadas acima são decisões de escopo com justificativa, não defeitos
+marcados como corrigidos. Esta revisão não certifica segurança total, qualidade de
+todo código gerado nem prontidão de pentest profissional.

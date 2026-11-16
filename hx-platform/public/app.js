@@ -1,3 +1,4 @@
+import './project-context.js';
 import './navigation.js';
 import {resolvePage} from './guide-data.js';
 import {isPrivateReady,requirePrivate,accessDenied,accessMessage} from './access.js';
@@ -159,7 +160,7 @@ el('chat-form').addEventListener('submit',async event=>{
     addMessage('Você',text);answer=addMessage(model);const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();
       for(const line of lines){if(!line.trim())continue;const entry=JSON.parse(line);
-        if(entry.conversationId)conversationId=entry.conversationId;
+        if(entry.conversationId)conversationId=entry.conversationId;if(entry.type==='state'&&['queued','running'].includes(entry.status))refreshChatSession().catch(()=>{});
         if(entry.type==='context')el('chat-context').textContent=`Contexto medido: ${entry.inputTokens.toLocaleString('pt-BR')} de ${entry.context.toLocaleString('pt-BR')} tokens; ${entry.outputReserve.toLocaleString('pt-BR')} reservados para a resposta.`;
         if(entry.type==='state')el('chat-status').textContent={queued:'Na fila local…',loading:'Carregando o modelo…',running:'Respondendo no seu computador…'}[entry.status]||entry.status;
         if(entry.type==='delta'){output+=entry.text;answer.textContent=output;}
@@ -180,9 +181,12 @@ async function chatControl(path,payload={}){
 }
 async function refreshChatSession(){
   if(!isPrivateReady())return;
+  const {operations}=await historyRequest('/api/operations');el('operations-status').textContent=operations.length?'Tarefas neste painel:':'Tarefas neste painel: nenhuma';el('operations-links').replaceChildren(...operations.map(item=>{const link=document.createElement('a');link.href='#'+item.area;link.textContent=item.label+(item.count>1?` · ${item.count} pedidos`:'')+' →';return link;}));
   const status=conversationId&&!document.hidden&&resolvePage(location.hash)==='chat'?await chatControl('/api/chat/session/keepalive',{conversationId}):await historyRequest('/api/chat/session');
-  if(status.status==='review'){el('chat-session-end').disabled=true;el('chat-session-state').textContent='Liberação não confirmada. Encerre e reabra o painel para verificar a recuperação.';return;}
-  const loaded=status.status!=='idle';el('chat-session-end').disabled=!loaded;el('chat-session-state').textContent=loaded?`${status.model} · ${status.status==='ready'?'pronto para continuar':'em uso'} · GPU reservada`:'Chat sem modelo carregado · GPU liberada pelo chat';
+  if(status.status==='review'){el('chat-session-state').parentElement.hidden=false;el('chat-session-end').disabled=true;el('chat-session-state').textContent='Liberação não confirmada. Encerre e reabra o painel para verificar a recuperação.';return;}
+  const loaded=status.status!=='idle';el('chat-session-state').parentElement.hidden=!loaded;el('chat-session-end').disabled=!loaded;el('chat-session-state').textContent=loaded?`${status.model} · ${status.status==='ready'?'pronto para continuar':'em uso'} · GPU reservada`:'Chat sem modelo carregado · GPU liberada pelo chat';
 }
 el('chat-session-end').addEventListener('click',async()=>{try{await chatControl('/api/chat/session/end');await refreshChatSession();el('chat-status').textContent='Modelo encerrado. O histórico foi preservado; enviar outra mensagem carrega novamente.';}catch(error){el('chat-session-state').textContent=error.message;}});
-setInterval(()=>refreshChatSession().catch(()=>{}),15000);addEventListener('hx-private-access',()=>{if(!isPrivateReady()){el('chat-session-end').disabled=true;el('chat-session-state').textContent=accessMessage;}else refreshChatSession().catch(()=>{});});addEventListener('hashchange',()=>refreshChatSession().catch(()=>{}));addEventListener('visibilitychange',()=>refreshChatSession().catch(()=>{}));
+setInterval(()=>refreshChatSession().catch(()=>{}),15000);addEventListener('hx-private-access',()=>{if(!isPrivateReady()){el('operations-status').textContent=accessMessage;el('operations-links').replaceChildren();el('chat-session-state').parentElement.hidden=true;el('chat-session-end').disabled=true;el('chat-session-state').textContent=accessMessage;}else refreshChatSession().catch(()=>{});});addEventListener('hashchange',()=>refreshChatSession().catch(()=>{}));addEventListener('visibilitychange',()=>refreshChatSession().catch(()=>{}));
+
+addEventListener('hx-operations-changed',()=>refreshChatSession().catch(()=>{}));

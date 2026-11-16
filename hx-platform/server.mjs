@@ -1,3 +1,4 @@
+import {publicError} from './errors.mjs';
 import {join} from 'node:path';
 import {atomicJson} from './evaluation/session.mjs';
 import http from 'node:http';
@@ -28,6 +29,7 @@ import {CveService} from './security/cve.mjs';
 import {activityView,settingsView} from './maintenance/overview.mjs';
 
 const assets = new Map([
+  ['/project-context.js', ['project-context.js', 'text/javascript; charset=utf-8']],
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guide-data.js', ['guide-data.js', 'text/javascript; charset=utf-8']],
   ['/navigation.js', ['navigation.js', 'text/javascript; charset=utf-8']],
@@ -96,16 +98,21 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
         const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
         try{const result=await tools.call(bearer[1],await readJson(req),{signal:controller.signal});res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));}
-        catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Ferramenta indisponivel ou fora da concessao'}));}return;
+        catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Ferramenta indisponivel ou fora da concessao')}));}return;
       }
       const publicApi=['/api/session','/api/health','/api/state','/api/runtime','/api/evaluations','/api/code-evaluations'];
       if(req.url.startsWith('/api/')&&!publicApi.includes(req.url)){
         if(req.headers['x-hx-session']!==token){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Sessao invalida'}));return;}
         if(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Reabra o painel pelo atalho Windows para autorizar o acesso privado.'}));return;}
       }
+      if(req.url==='/api/operations'){
+        const operations=[];
+        for(const [area,label,count] of [['chat','Chat',chat.pending||0],['developer','Programação',developer.queue?.length||0],['terminal','Comando',terminal.active?1:0],['research','Leitura de página',browser.active?1:0],['network','Inventário',network.active||cve.active?1:0],['web-security','Verificação web',web.active?1:0],['backup','Backup',backup.active?1:0]])if(count)operations.push({area,label,count});
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({operations}));return;
+      }
       if(req.method==='GET'&&(req.url==='/api/activity'||req.url==='/api/settings')){
         try{const result=req.url==='/api/activity'?await activityView({history,developer,terminal,network,web}):await settings();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));}
-        catch{res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Resumo indisponivel. Os registros foram preservados.'}));}return;
+        catch(error){res.writeHead(503,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Resumo indisponivel. Os registros foram preservados.')}));}return;
       }
       if(req.url.startsWith('/api/tools/')){
         try{
@@ -122,7 +129,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           else if(/^\/api\/tools\/policy\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await policies.get(req.url.split('/').at(-1));
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Politica nao alterada. Confira projeto, autorizacao e integridade do registro.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Politica nao alterada. Confira projeto, autorizacao e integridade do registro.')}));}return;
       }
       if(req.url.startsWith('/api/lab-vm/')){
         try{
@@ -130,7 +137,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           if(vmWrite){if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}const input=await readJson(req);result=req.url.endsWith('/open')?await vm.open(input):await vm.access(input);}
           else if(req.url==='/api/lab-vm/list')result=await vm.list();else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Laboratorio indisponivel. Confira VM verificada, escopo, acesso e UAC do Windows.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Laboratorio indisponivel. Confira VM verificada, escopo, acesso e UAC do Windows.')}));}return;
       }
       if(req.url.startsWith('/api/backup/')){
         try{
@@ -143,7 +150,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           }else if(req.url==='/api/backup/list')result=await backup.list();
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Backup nao concluido. Feche execucoes ativas e confira autorizacao, limites e integridade.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Backup nao concluido. Feche execucoes ativas e confira autorizacao, limites e integridade.')}));}return;
       }
       if(req.url.startsWith('/api/credentials/')){
         try{
@@ -153,7 +160,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             else{result=await vault.revoke(input);if(web.active?.credentialIds?.includes(input.id))await web.close();}
           }else if(req.url==='/api/credentials/list')result=await vault.list();else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Credencial indisponivel. Confira projeto, prefixo privado, HTTPS, Bearer e autorizacao. Nenhum token e devolvido pela API.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Credencial indisponivel. Confira projeto, prefixo privado, HTTPS, Bearer e autorizacao. Nenhum token e devolvido pela API.')}));}return;
       }
       if(req.url.startsWith('/api/web/')){
         try{
@@ -168,7 +175,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             if(req.url.endsWith('/html')||req.url.endsWith('/pdf')){const pdf=req.url.endsWith('/pdf'),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const body=pdf?await reportPdf(reportHtml(result),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])}):reportHtml(result);res.writeHead(200,{'Content-Type':pdf?'application/pdf':'text/html; charset=utf-8'}).end(body);return;}
           }else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Auditoria nao concluida. Confira URLs privadas exatas, autorizacao, politica, TLS e limites.'}));}return;
+        }catch(error){if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Auditoria nao concluida. Confira URLs privadas exatas, autorizacao, politica, TLS e limites.')}));}return;
       }
       if(req.url.startsWith('/api/network/')){
         try{
@@ -185,7 +192,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             if(req.url.endsWith('/html')||req.url.endsWith('/pdf')){const pdf=req.url.endsWith('/pdf'),controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});const body=pdf?await reportPdf(reportHtml(result),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])}):reportHtml(result);res.writeHead(200,{'Content-Type':pdf?'application/pdf':'text/html; charset=utf-8'}).end(body);return;}
           }else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:cveWrite?'Consulta CVE indisponivel. Aguarde sete segundos, confira CPE, autorizacao e internet/NVD. Evidencias anteriores preservadas.':'Inventario indisponivel. Confira autorizacao, IPs privados exatos, portas e Nmap.'}));}return;
+        }catch(error){if(!res.destroyed)res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,cveWrite?'Consulta CVE indisponivel. Aguarde sete segundos, confira CPE, autorizacao e internet/NVD. Evidencias anteriores preservadas.':'Inventario indisponivel. Confira autorizacao, IPs privados exatos, portas e Nmap.')}));}return;
       }
       if(req.url.startsWith('/api/terminal/')){
         try{
@@ -197,7 +204,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           else if(/^\/api\/terminal\/jobs\/[a-f0-9]{32}$/.test(req.url))result=await terminal.load(req.url.split('/').at(-1));
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(terminalWrite?202:200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Terminal indisponivel. Confira autorizacao, projeto livre e Bubblewrap.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Terminal indisponivel. Confira autorizacao, projeto livre e Bubblewrap.')}));}return;
       }
       if(req.url.startsWith('/api/browser/')){
         try{
@@ -209,7 +216,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           }else if(/^\/api\/browser\/pages\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await browser.list(req.url.split('/').at(-1));
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Leitura indisponivel. Confira pagina HTTPS publica, escopo, navegador e disponibilidade.'}));}return;
+        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Leitura indisponivel. Confira pagina HTTPS publica, escopo, navegador e disponibilidade.')}));}return;
       }
       if(req.url.startsWith('/api/windows/')){
         try{
@@ -220,7 +227,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           }else if(/^\/api\/windows\/exports\/[a-z0-9][a-z0-9_-]{0,63}$/.test(req.url))result=await windows.list(req.url.split('/').at(-1));
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Operacao Windows nao concluida. Confira autorizacao, exportacao e registro local.'}));}return;
+        }catch(error){res.writeHead(error.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Operacao Windows nao concluida. Confira autorizacao, exportacao e registro local.')}));}return;
       }
       if(req.url.startsWith('/api/security/')||req.url.startsWith('/api/cyberlab/')){
         if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
@@ -240,7 +247,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             const report=await security.load(req.url.split('/')[4]);res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(reportHtml(report));return;
           }else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Operacao nao concluida. Confira o escopo local e a disponibilidade do WSL.'}));}return;
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Operacao nao concluida. Confira o escopo local e a disponibilidade do WSL.')}));}return;
       }
       if(req.url.startsWith('/api/developer/')){
         if(req.headers['x-hx-session']!==token){res.writeHead(403).end('Sessao invalida');return;}
@@ -260,7 +267,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
           else if(req.url==='/api/developer/jobs')result=await developer.jobs();
           else {res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(developerWrite?202:200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Operacao do agente nao concluida. Confira projeto, autorizacao e disponibilidade do WSL.'}));}
+        }catch(error){res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Operacao do agente nao concluida. Confira projeto, autorizacao e disponibilidade do WSL.')}));}
         return;
       }
       if(req.url==='/api/chat/session'||chatControl){
@@ -284,7 +291,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         try{
           const result=req.url==='/api/chat/history'?await history.list():await history.load(req.url.split('/').at(-1));
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
-        }catch(error){res.writeHead(error.code==='ENOENT'?404:503,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Historico indisponivel'}));}
+        }catch(error){res.writeHead(error.code==='ENOENT'?404:503,{'Content-Type':'application/json'}).end(JSON.stringify({error:publicError(error,'Historico indisponivel')}));}
         return;
       }
       if (req.url === '/api/state') {
@@ -296,7 +303,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.17.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.18.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -311,11 +318,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
   return server;
 }
 
-function publicChatError(error){
-  // Do not expose OS paths, process arguments or inference keys in HTTP errors.
-  const message=String(error.message);
-  return /^(Selecione|Historico|Mensagem|Conversa|Fila cheia|Modelo nao|Recursos insuficientes|Pausa do pregao|RAM abaixo|O modelo nao|O chat ainda|Estado de execucao|Outra sessao local|Controle de recursos)/.test(message)?message:'Falha na conversa local. Consulte o registro da execucao.';
-}
+function publicChatError(error){return publicError(error,'Falha na conversa local. Consulte o registro da execucao.');}
 
 function readJson(req,limit=32768){
   return new Promise((resolve,reject)=>{

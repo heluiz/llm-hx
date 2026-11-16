@@ -1,4 +1,4 @@
-# Painel local — versão 0.17
+# Painel local — versão 0.18
 
 Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
 http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.
@@ -47,6 +47,8 @@ Disponível:
 - [Chat](chat/README.md) com streaming, histórico, checkpoints e cancelamento.
 - [Developer](developer/README.md): fila de quatro pedidos, até três rodadas,
   geração total autorizada de dez minutos, testes e commits locais por projeto.
+  Sandbox por execução: projeto com escrita, rede somente para modelo/MCP, sem
+  downloads de pacotes. Atalhos antigos e kernel WSL mantêm limites próprios.
 - [Pesquisa](browser/README.md): páginas públicas HTTPS exatas em Edge descartável,
   proxy com IP público fixado e validação de cada salto de redirecionamento por CDP.
 - [MCP](tools/README.md): páginas, quatro documentos fixos e triagem Python;
@@ -99,3 +101,16 @@ Continuam em desenvolvimento: interação geral Windows/formulários, servidores
 arbitrários, isolamento de Developer por projeto, histórico PostgreSQL,
 configurações avançadas de execução, correlação avançada, autenticação por sessão/formulários,
 pentest profissional e Cyberlab avançado. Bearer e matriz declarada já estão disponíveis.
+
+## Correções da revisão independente
+
+0.16–0.18: abertura idempotente e acesso realmente bloqueado sem chave; chat com
+sessão reutilizada, contexto 16.384 e resposta 1.536; histórico por conversa sem
+corte arbitrário. Projeto compartilhado entre as ferramentas, com dependência
+WSL explícita e aprovações limpas na troca. Erros previstos mostram causa segura;
+falhas internas continuam sem caminhos, argumentos ou chaves na resposta HTTP.
+Resumo privado de tarefas usa estado em memória, sem coleta pesada de processos.
+A coleta de recursos e o polling do Developer acompanham a área visível.
+
+Veja a triagem completa em ../docs/HX2-REVISAO-INDEPENDENTE-TRIAGEM.md. Não houve
+instalação de ARTEX, API paga, teste em terceiros nem habilitação de malware.

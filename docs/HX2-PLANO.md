@@ -77,6 +77,8 @@ Unix por projeto do Developer, configuração avançada de execução e migraç�
 
 ## Revisão independente — prioridade atual
 
-Primeira etapa 0.16 entregue e validada: abertura, acesso, coleta por área e corte
-do histórico. Próximo incremento: ciclo do chat, limites e conversa persistida;
-depois isolamento por execução e mensagens/fluxos. Ver a triagem independente.
+Revisão 0.16–0.18 entregue e validada: abertura/acesso, chat com sessão reutilizada,
+contexto e histórico, isolamento por execução do Developer, erros seguros e projeto
+compartilhado na interface. Propostas de separar cadastro do WSL, nome/SNI/CA, índice
+de histórico e redesenho em hubs têm decisões explícitas na triagem independente;
+não foram confundidas com falhas comprovadas ou aplicadas como migrações silenciosas.

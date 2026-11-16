@@ -1,3 +1,4 @@
+import {PublicError} from '../errors.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { realpath } from 'node:fs/promises';
@@ -13,7 +14,7 @@ async function operation(root,action,leaseId='',details={},targetPid=0){
   if(targetPid)args.push('-TargetPid',String(targetPid));
   const {stdout}=await execute('powershell.exe',args,{windowsHide:true,timeout:20000,maxBuffer:65536});
   const result=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());
-  if(!result.ok){const error=Error(result.message);error.code=result.code;error.diagnostic=result.detail;throw error;}
+  if(!result.ok){const error=new PublicError(result.message);error.code=result.code;error.diagnostic=result.detail;throw error;}
   return result;
 }
 export const recoverRuntime=root=>operation(root,'Recover');

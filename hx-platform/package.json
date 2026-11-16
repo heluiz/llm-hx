@@ -1,6 +1,6 @@
 {
   "name": "llm-hx-platform",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,6 +15,7 @@
     "verify-terminal": "node scripts/verify-terminal.mjs",
     "verify-python": "node scripts/verify-python.mjs",
     "verify-developer": "node scripts/verify-developer.mjs",
+    "verify-developer-isolation": "node scripts/verify-developer-isolation.mjs",
     "verify-developer-cancel": "node scripts/verify-developer-cancel.mjs",
     "verify-browser": "node scripts/verify-browser.mjs",
     "verify-research-agent": "node scripts/verify-research-agent.mjs",

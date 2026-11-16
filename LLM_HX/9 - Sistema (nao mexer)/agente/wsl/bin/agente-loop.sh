@@ -150,10 +150,12 @@ proxima_tarefa() { grep -m1 -E "$RE_PEND" PLAN.md 2>/dev/null || true; }
 # troca_linha "<linha exata atual>" "<linha nova>"  (so a 1a ocorrencia; sem interpretar \)
 troca_linha() {
   local tmp
-  tmp="$(mktemp)"
-  VELHA="$1" NOVA="$2" awk 'BEGIN { v = ENVIRON["VELHA"]; n = ENVIRON["NOVA"]; feito = 0 }
-    { if (!feito && $0 == v) { print n; feito = 1 } else { print } }' PLAN.md > "$tmp" && cat "$tmp" > PLAN.md
-  rm -f "$tmp"
+  tmp="$(mktemp "$ESTADO/PLAN.XXXXXX")" || return 1
+  if ! VELHA="$1" NOVA="$2" awk 'BEGIN { v = ENVIRON["VELHA"]; n = ENVIRON["NOVA"]; feito = 0 }
+    { if (!feito && $0 == v) { print n; feito = 1 } else { print } } END { if (!feito) exit 3 }' PLAN.md > "$tmp"; then
+    rm -f "$tmp"; return 1
+  fi
+  if ! chmod --reference=PLAN.md "$tmp" || ! mv -f "$tmp" PLAN.md; then rm -f "$tmp"; return 1; fi
 }
 marcar_feita() {
   local linha=$1 cr="" base nova
@@ -403,7 +405,7 @@ while :; do
   dur="$(duracao $((SECONDS - inicio)))"
 
   if [ $vcod -eq 0 ] && [ $concluiu -eq 1 ]; then
-    marcar_feita "$linha"
+    marcar_feita "$linha" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: concluida - $tarefa" >/dev/null 2>&1 || true
     echo 0 > "$ESTADO/tentativas"
@@ -439,7 +441,7 @@ while :; do
     else
       motivo="agente nao confirmou a conclusao em $tent tentativas - revise"
     fi
-    marcar_bloqueada "$linha" "$motivo"
+    marcar_bloqueada "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     {
       printf '\n## Rodada %s — tarefa BLOQUEADA pelo loop\n' "$RODADA"
       printf -- '- Tarefa: %s\n- Motivo: %s\n' "$tarefa" "$motivo"

@@ -1,4 +1,5 @@
-import {requirePrivate,accessDenied} from './access.js';
+import {resolvePage} from './guide-data.js';
+import {requirePrivate,accessDenied,accessMessage} from './access.js';
 const el=id=>document.getElementById(id);
 let connected=false,polling=false,detailSignature='',jobSignature='',selectedProject=null,jobActive=false;
 function updateRunButton(){el('developer-run').disabled=jobActive||!selectedProject||selectedProject.counts.pending===0||selectedProject.loopRunning||selectedProject.chatRunning;}
@@ -7,7 +8,7 @@ export async function api(path,body,extraHeaders={},signal){
   requirePrivate();
   const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});const {token}=await auth.json();
   const response=await fetch(path,{method:body?'POST':'GET',headers:{'X-HX-Session':token,...(sessionStorage.getItem('hx-windows-key')?{'X-HX-Windows':sessionStorage.getItem('hx-windows-key')}:{}),...(body?{'Content-Type':'application/json'}:{}),...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});
-  const result=await response.json();accessDenied(response);if(!response.ok)throw Error(result.error||'Operação indisponível');return result;
+  if(accessDenied(response))throw Error(accessMessage);const result=await response.json().catch(()=>{throw Error('Resposta do painel indisponível. Tente novamente.');});if(!response.ok)throw Error(result.error||'Operação indisponível');if(body)dispatchEvent(new Event('hx-operations-changed'));return result;
 }
 export function updateDeveloperModels(models,preferred){
   const select=el('developer-model'),previous=select.value;
@@ -38,7 +39,7 @@ async function refresh(){
     if(report.projects.some(p=>p.name===previous))select.value=previous;
     if(jobSignature!==JSON.stringify(runs.jobs))el('developer-jobs').replaceChildren(...runs.jobs.map(job=>{
       const row=document.createElement('tr');for(const value of [job.project,job.model,labels[job.status]||job.status,new Date(job.createdAt).toLocaleString('pt-BR')]){const td=document.createElement('td');td.textContent=value;row.append(td);}
-      const action=document.createElement('td');
+      const action=document.createElement('td');if(job.error){const message=document.createElement('p');message.className='muted';message.textContent=job.error;action.append(message);}
       if(['queued','loading','running'].includes(job.status)){const button=document.createElement('button');button.textContent='Interromper';button.addEventListener('click',async()=>{button.disabled=true;try{await api('/api/developer/jobs/'+job.id+'/cancel',{});el('developer-status').textContent='Parada solicitada. O modelo e o processo da rodada serão encerrados.';}catch(error){el('developer-status').textContent=error.message;}});action.append(button);}
       row.append(action);return row;
     }));
@@ -69,4 +70,8 @@ el('developer-run').addEventListener('click',async()=>{
   try{const run=research||localTools?(await import('./windows.js')).windowsApi:api;await run('/api/developer/jobs',{project,model,minutes:Number(el('developer-minutes').value),rounds:Number(el('developer-rounds').value),allowExecution:true,...(research?{research}:{}),...(localTools?{localTools}:{})});el('developer-authorize').checked=false;el('developer-research').checked=false;el('developer-local-approve').checked=false;await refresh();}
   catch(error){el('developer-status').textContent=error.message;}finally{updateRunButton();}
 });
-setInterval(()=>{if(connected&&!document.hidden)refresh();},8000);
+setInterval(()=>{if(connected&&!document.hidden&&resolvePage(location.hash)==='developer')refresh();},8000);
+
+addEventListener('hashchange',()=>{if(connected&&resolvePage(location.hash)==='developer')refresh();});
+
+addEventListener('hx-project-context-loaded',()=>{connected=true;if(resolvePage(location.hash)==='developer')refresh();});

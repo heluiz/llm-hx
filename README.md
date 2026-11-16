@@ -2,8 +2,10 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.17](hx-platform/README.md):
+O incremento atual é o [painel local 0.18](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
+A revisão independente gerou correções de acesso, chat, histórico e isolamento
+por execução do Developer; veja a [triagem](docs/HX2-REVISAO-INDEPENDENTE-TRIAGEM.md).
 A tela Comece aqui organiza as ferramentas por objetivo; cada área mostra passos,
 pré-requisitos, resultado esperado e limites. Consulte a [revisão da interface](docs/HX2-INTERFACE-REVISAO.md).
 Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você

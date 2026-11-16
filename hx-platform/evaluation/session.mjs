@@ -1,3 +1,4 @@
+import {PublicError} from '../errors.mjs';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { open, mkdir, rename, unlink } from 'node:fs/promises';
@@ -34,13 +35,13 @@ export function childEnvironment(source=process.env) {
 
 export async function requestJson(url, key, body, signal, timeoutMs=120000) {
   const target=new URL(url);
-  if(target.protocol!=='http:' || target.hostname!=='127.0.0.1' || target.username || target.password) throw Error('Endpoint deve ser loopback HTTP');
+  if(target.protocol!=='http:' || target.hostname!=='127.0.0.1' || target.username || target.password) throw new PublicError('Endpoint deve ser loopback HTTP');
   const timed=AbortSignal.timeout(timeoutMs);
   const response=await fetch(target,{method:body?'POST':'GET',headers:{Authorization:`Bearer ${key}`,...(body?{'Content-Type':'application/json'}:{})},
     ...(body?{body:JSON.stringify(body)}:{}),signal:signal?AbortSignal.any([signal,timed]):timed,redirect:'error'});
-  if(!response.ok) throw Error(`API local respondeu HTTP ${response.status}`);
+  if(!response.ok) throw new PublicError(`API local respondeu HTTP ${response.status}`);
   const text=await response.text();
-  if(text.length>2*1024*1024)throw Error('Resposta local excessiva');
+  if(text.length>2*1024*1024)throw new PublicError('Resposta local excessiva');
   return JSON.parse(text);
 }
 
@@ -58,16 +59,16 @@ export class ModelSession {
     try {await file.writeFile(JSON.stringify(record)+'\n');}finally{await file.close();}
   }
   async start() {
-    if(process.platform!=='win32')throw Error('Supervisao de modelos requer Windows');
-    if(!this.lease?.attach)throw Error('Sessao requer uma reserva de recursos verificavel');
+    if(process.platform!=='win32')throw new PublicError('Supervisao de modelos requer Windows');
+    if(!this.lease?.attach)throw new PublicError('Sessao requer uma reserva de recursos verificavel');
     this.signal?.throwIfAborted();
-    if(tradingPause(this.config))throw Error('Pausa do pregao ativa');
+    if(tradingPause(this.config))throw new PublicError('Pausa do pregao ativa');
     await mkdir(this.directory,{recursive:true});
     await this.event('checking');
     const {stdout}=await execute('powershell.exe',['-NoProfile','-NonInteractive','-File',preflightScript,'-Root',this.root],{timeout:15000,windowsHide:true,maxBuffer:65536});
     const free=JSON.parse(stdout.replace(/^\uFEFF/,'').trim());
     const needed=requiredFreeRamMiB(this.model.bytes,free.gpuTotalMiB)+(this.context>4096?1024:0);
-    if(free.existingLlamaProcesses || free.externalGpuWorkloads || free.gpuUsedMiB>512 || free.freeRamMiB<needed)throw Error(`Recursos insuficientes: RAM livre ${Math.floor(free.freeRamMiB)} MiB; estimativa necessaria ${needed} MiB; VRAM usada ${Math.floor(free.gpuUsedMiB)} MiB (maximo ocioso 512); processos de modelo ${free.existingLlamaProcesses}, imagem/voz ${free.externalGpuWorkloads}. Feche a carga existente ou escolha um modelo menor`);
+    if(free.existingLlamaProcesses || free.externalGpuWorkloads || free.gpuUsedMiB>512 || free.freeRamMiB<needed)throw new PublicError(`Recursos insuficientes: RAM livre ${Math.floor(free.freeRamMiB)} MiB; estimativa necessaria ${needed} MiB; VRAM usada ${Math.floor(free.gpuUsedMiB)} MiB (maximo ocioso 512); processos de modelo ${free.existingLlamaProcesses}, imagem/voz ${free.externalGpuWorkloads}. Feche a carga existente ou escolha um modelo menor`);
     this.before=free;
     this.signal?.throwIfAborted();
     const log=await open(join(this.directory,'server.log'),'a');
@@ -86,7 +87,7 @@ export class ModelSession {
     const start=Date.now();
     while(Date.now()-start<180000) {
       this.signal?.throwIfAborted();
-      if(this.childError || this.exitInfo || this.pauseTriggered || this.resourceAbort)throw Error(this.resourceAbort?'RAM abaixo da reserva minima':this.pauseTriggered?'Pausa do pregao ativa':'Servidor terminou durante a carga; consulte o log local');
+      if(this.childError || this.exitInfo || this.pauseTriggered || this.resourceAbort)throw new PublicError(this.resourceAbort?'RAM abaixo da reserva minima':this.pauseTriggered?'Pausa do pregao ativa':'Servidor terminou durante a carga; consulte o log local');
       try {
         await requestJson(`http://127.0.0.1:${this.port}/health`,this.key,null,this.signal,1500);
         const models=await requestJson(`http://127.0.0.1:${this.port}/v1/models`,this.key,null,this.signal,1500);
@@ -96,7 +97,7 @@ export class ModelSession {
       } catch(error){if(this.signal?.aborted)throw error;}
       await delay(400,undefined,{signal:this.signal});
     }
-    throw Error('Tempo de carga excedido (180 s)');
+    throw new PublicError('Tempo de carga excedido (180 s)');
   }
   startMonitor() {
     if(!this.child.pid)return;
@@ -121,9 +122,9 @@ export class ModelSession {
   }
   async request(body) {
     this.signal?.throwIfAborted();
-    if(this.pauseTriggered)throw Error('Pausa do pregao ativa');
-    if(this.resourceAbort)throw Error('RAM abaixo da reserva minima');
-    if(this.status!=='running')throw Error('Servidor nao esta pronto');
+    if(this.pauseTriggered)throw new PublicError('Pausa do pregao ativa');
+    if(this.resourceAbort)throw new PublicError('RAM abaixo da reserva minima');
+    if(this.status!=='running')throw new PublicError('Servidor nao esta pronto');
     return requestJson(`http://127.0.0.1:${this.port}/v1/chat/completions`,this.key,body,this.signal);
   }
   async stop() {

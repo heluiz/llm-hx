@@ -151,7 +151,10 @@ def main(request):
             pid = metadata['pid']
             try:
                 command = Path('/proc/' + str(pid) + '/cmdline').read_bytes().split(b'\0')
-                if ticks(pid) != metadata['ticks'] or os.getpgid(pid) != pid or command[1:4] != [b'-s', b'--', path.name.encode()]:
+                marker = [b'--setenv', b'HX_PLATFORM_RUN_ID', run_id.encode()]
+                isolated = metadata.get('kind') == 'hx-developer-isolated' and command[0] == b'/usr/bin/bwrap' and any(command[i:i+3] == marker for i in range(len(command)))
+                legacy = metadata.get('kind') is None and command[0] == b'/usr/bin/bash' and command[1:4] == [b'-s', b'--', path.name.encode()]
+                if ticks(pid) != metadata['ticks'] or os.getpgid(pid) != pid or not (isolated or legacy):
                     raise ValueError('Identidade da execucao nao confere')
                 os.killpg(pid, signal.SIGTERM)
                 return {'stopRequested': True}
@@ -177,51 +180,57 @@ def main(request):
             helper = run_dir / 'hx-tools.py'
             helper.write_text(mcp['source'], encoding='utf-8')
             environment.update(AGENTE_HX_MCP_FILE=str(helper), HX_TOOLS_URL=mcp['endpoint'], HX_TOOLS_TOKEN=mcp['token'], HX_TOOLS_URLS=json.dumps(mcp['urls']), HX_TOOLS_DOCS='1' if mcp.get('documents') else '0', HX_TOOLS_AUDIT='1' if mcp.get('audit') else '0')
+        isolation_source = request.get('isolationSource')
+        if not isinstance(isolation_source, str) or len(isolation_source) > 20000:
+            raise ValueError('Isolamento do Developer obrigatorio')
+        isolated = {'__name__': 'hx_developer_isolation'}
+        exec(compile(isolation_source, '<hx-developer-isolation>', 'exec'), isolated)
         stop = threading.Event()
         with (run_dir / 'runner.log').open('wb') as log:
-            child = subprocess.Popen(['/usr/bin/bash', '-s', '--', path.name, '--agente', 'opencode', '--tentativas', '4', '--minutos', str(minutes), '--rodadas', str(rounds), '--porta', '8091', '--verificacao', '1'],
-                                     stdin=subprocess.PIPE, stdout=log, stderr=log, env=environment, start_new_session=True)
-            (run_dir / 'process.json').write_text(json.dumps({'pid': child.pid, 'ticks': ticks(child.pid), 'id': run_id}), encoding='utf-8')
-            def watchdog():
-                while not stop.wait(1):
-                    try:
-                        health = urllib.request.Request('http://127.0.0.1:8091/health', headers={'Authorization': 'Bearer ' + key})
-                        with urllib.request.urlopen(health, timeout=2) as response:
-                            if response.status != 200:
-                                raise ValueError('Modelo indisponivel')
-                    except Exception:
-                        if child.poll() is None:
-                            try:
-                                os.killpg(child.pid, signal.SIGTERM)
-                            except ProcessLookupError:
-                                pass
-                        return
-            monitor = threading.Thread(target=watchdog, daemon=True)
-            monitor.start()
-            try:
-                child.communicate(source.encode(), timeout=(minutes * 60 + 90) * rounds)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGTERM)
+            loop_command = ['/usr/bin/bash', '-s', '--', path.name, '--agente', 'opencode', '--tentativas', '4', '--minutos', str(minutes), '--rodadas', str(rounds), '--porta', '18091', '--verificacao', '1']
+            with isolated['isolation'](path, run_id, environment, key, mcp, loop_command) as (command, directory_fd):
+                child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=log, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}, start_new_session=True, pass_fds=(directory_fd,))
+                (run_dir / 'process.json').write_text(json.dumps({'kind': 'hx-developer-isolated', 'pid': child.pid, 'ticks': ticks(child.pid), 'id': run_id}), encoding='utf-8')
+                def watchdog():
+                    while not stop.wait(1):
+                        try:
+                            health = urllib.request.Request('http://127.0.0.1:8091/health', headers={'Authorization': 'Bearer ' + key})
+                            with urllib.request.urlopen(health, timeout=2) as response:
+                                if response.status != 200:
+                                    raise ValueError('Modelo indisponivel')
+                        except Exception:
+                            if child.poll() is None:
+                                try:
+                                    os.killpg(child.pid, signal.SIGTERM)
+                                except ProcessLookupError:
+                                    pass
+                            return
+                monitor = threading.Thread(target=watchdog, daemon=True)
+                monitor.start()
                 try:
-                    child.wait(timeout=10)
+                    child.communicate(source.encode(), timeout=(minutes * 60 + 90) * rounds)
                 except subprocess.TimeoutExpired:
-                    os.killpg(child.pid, signal.SIGKILL)
-                    child.wait(timeout=5)
-            finally:
-                stop.set()
-                monitor.join(timeout=3)
-                configuration = path / '.agente/opencode.json'
-                try:
-                    settings = json.loads(read(configuration)['text'])
-                    options = settings.get('provider', {}).get('llamacpp', {}).get('options', {})
-                    if options.get('apiKey') == key:
-                        options['apiKey'] = 'expired-local-session'
-                    if mcp and isinstance(settings.get('mcp', {}).get('hx_browser'), dict):
-                        settings['mcp']['hx_browser']['enabled'] = False
-                        settings['mcp']['hx_browser']['environment']['HX_TOOLS_TOKEN'] = 'expired-capability'
-                    configuration.write_text(json.dumps(settings), encoding='utf-8')
-                except Exception:
-                    pass
+                    os.killpg(child.pid, signal.SIGTERM)
+                    try:
+                        child.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(child.pid, signal.SIGKILL)
+                        child.wait(timeout=5)
+                finally:
+                    stop.set()
+                    monitor.join(timeout=3)
+                    configuration = path / '.agente/opencode.json'
+                    try:
+                        settings = json.loads(read(configuration)['text'])
+                        options = settings.get('provider', {}).get('llamacpp', {}).get('options', {})
+                        if options.get('apiKey') in (key, 'isolated-local-session'):
+                            options['apiKey'] = 'expired-local-session'
+                        if mcp and isinstance(settings.get('mcp', {}).get('hx_browser'), dict):
+                            settings['mcp']['hx_browser']['enabled'] = False
+                            settings['mcp']['hx_browser']['environment']['HX_TOOLS_TOKEN'] = 'expired-capability'
+                        configuration.write_text(json.dumps(settings), encoding='utf-8')
+                    except Exception:
+                        pass
         return {'code': child.returncode, 'project': overview(path), 'log': read(run_dir / 'runner.log', 16384, True)}
     if action == 'detail':
         if not path.is_dir():

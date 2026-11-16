@@ -48,3 +48,21 @@ A otimização foi de navegação/apresentação. O DOM e as execuções são pr
 não foi realizado benchmark de velocidade ou consumo. Atualização periódica em
 aba oculta continua pausada como antes. Não houve teste com usuários externos,
 leitor de tela dedicado ou geração real de imagem/voz nesta revisão.
+
+
+## Retorno da revisão independente — 0.16 a 0.18
+
+Acesso sem chave bloqueia os controles; abertura inicia ou reutiliza a instância.
+Chat: guia/histórico recolhidos, compositor primeiro, rascunho preservado ao trocar
+modelo, sessão reutilizada e contagem real de contexto. Projeto comum às nove
+ferramentas, com motivo/WSL visível e aprovações limpas ao mudar. Aviso fixo mostra
+tarefas do painel e modelo de chat reservado; controles seguem escopados.
+Erros previstos mostram causa segura; instruções explicam chave por aba, TLS/IP,
+limites da sandbox do painel e dos atalhos antigos. A rolagem considera a altura
+real do aviso para não ocultar o título da área.
+
+132 testes instalados e regressões CUA com serviços sintéticos. Nove seletores,
+atualização, expiração, streaming/navegação e encerramento conferidos. Painel real
+em 390/800 px sem overflow, viewport padrão restaurado, sem erro JS. Validação de
+chat real Gemma e Developer Qwen3-Coder registrada na triagem; não é benchmark dos
+oito modelos nem teste de usabilidade com participantes externos.

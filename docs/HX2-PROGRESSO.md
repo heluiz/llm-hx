@@ -1,5 +1,42 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: revisão independente 0.18
+
+Entrega instalada após autorização para validar e corrigir por prioridade.
+Developer do painel agora usa isolamento por execução de projeto/rede/PID com
+relays fixos para modelo e MCP. Chaves reais ficam fora da sandbox; hard links e
+sockets preexistentes são recusados. Não altera firewall global. Atalhos antigos
+continuam no ambiente anterior e kernel WSL permanece compartilhado.
+
+Causas previstas usam erros públicos classificados; detalhes inesperados de SO,
+processos, caminhos e chaves não são ecoados. Projeto compartilhado entre nove
+ferramentas, troca limpa aprovações, dependência WSL explícita. Resumo privado de
+tarefas e controles de GPU do chat no aviso fixo; consulta leve, sem CIM/PowerShell.
+Developer só acompanha projeto/log em sua área visível. Limites TLS/IPv4 e chave
+por aba/conta Windows publicados. Nenhum bypass de certificado ou redução de RAM.
+
+Verificação concluída:
+
+- 132 testes Node na cópia instalada: zero falhas e zero pulados. Inclui WSL real
+  com HTTP sintético para isolamento, relays e Git/plano; não usa GPU nesse teste.
+- Qwen3-Coder real: função somar, três pytest, commit local e PLAN concluído. Outra
+  execução foi cancelada; loop encerrado e tarefa preservada pendente.
+- Atualização do plano agora atômica e falha não declara conclusão. Cópia WSL
+  recebeu somente essa correção, preservando diferenças legadas e backup anterior.
+- CUA: nove seletores sincronizados, aprovações limpas, seleção conservada ao
+  atualizar ferramenta, resposta preservada ao navegar, sessão/encerramento,
+  expiração automática bloqueando chat/contexto sem bolha nova e sem erros JS.
+- Painel instalado conferido em 390 e 800 px sem overflow horizontal; captura final
+  em viewport padrão restaurado, sem erros JS. Modelos reais listados.
+- 152 arquivos do painel correspondem por SHA256. Backup de 81 registros restaurado
+  e conferido em nova pasta; estado ativo/cofre preservados. Doze pesos/projetores
+  com caminho/tamanho/data inalterados. Nenhuma API paga ou push.
+
+Backup de código anterior: C:\LLM\Backups\hx2-v018-20261116T004943Z.
+Triagem completa e decisões sobre propostas não aplicadas em
+[HX2-REVISAO-INDEPENDENTE-TRIAGEM.md](HX2-REVISAO-INDEPENDENTE-TRIAGEM.md).
+Não certifica pentest profissional, código não confiável ou segurança absoluta.
+
 ## Atualização de 15/11/2026: conversa e sessão 0.17
 
 Modelo reutilizado na mesma conversa, com reserva única, encerramento global e

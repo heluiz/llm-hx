@@ -24,3 +24,9 @@ main>section{scroll-margin-top:90px}@media(max-width:650px){main>section{scroll-
 #chat-log{max-height:42vh;overflow:auto}#chat-log:empty{display:none}.chat-limit-note{font-size:12px;color:var(--muted)}#chat>.module-guide{margin-bottom:10px}
 
 .chat-session-bar{margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:.8rem;overflow-wrap:anywhere}.chat-session-bar button{padding:8px 12px}.chat-session-bar:has(button:disabled){color:var(--muted)}
+
+.operation-links{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--green)}#operations-status{font-size:12px}#project-context{margin-bottom:22px}#developer-jobs td:last-child{white-space:normal;min-width:150px;max-width:350px}
+
+.access-bar{flex-wrap:wrap}.access-bar .chat-session-bar{flex-basis:100%;margin:0}.chat-session-bar[hidden]{display:none}.operations-bar{display:flex;flex-wrap:wrap;gap:6px 12px;flex-basis:100%}.operations-bar p{margin:0}#operations-links{font-size:12px}
+
+main>section{scroll-margin-top:calc(var(--panel-status-height,120px) + 16px)}@media(max-width:650px){main>section{scroll-margin-top:calc(var(--panel-status-height,160px) + 88px)}}

@@ -1,15 +1,16 @@
+import {PublicError} from '../errors.mjs';
 import {isIPv4,isIP} from 'node:net';
 import {Resolver} from 'node:dns/promises';
 
 export function documentUrl(value){
-  if(typeof value!=='string'||value.length>2048)throw Error('URL invalida');
-  const url=new URL(value);
-  if(url.protocol!=='https:'||url.port||url.username||url.password||url.search||isIP(url.hostname)||!url.hostname.includes('.')||!/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(url.hostname)||/\.(localhost|local|internal|home|lan|test|invalid)$/.test(url.hostname))throw Error('Autorize somente paginas HTTPS publicas, sem parametros ou credenciais');
-  url.hash='';if(url.pathname.length>1)url.pathname=url.pathname.replace(/\/+$/,'');if(url.href.length>2048)throw Error('URL normalizada excessiva');return url.href;
+  if(typeof value!=='string'||value.length>2048)throw new PublicError('URL invalida');
+  let url;try{url=new URL(value);}catch{throw new PublicError('URL invalida');}
+  if(url.protocol!=='https:'||url.port||url.username||url.password||url.search||isIP(url.hostname)||!url.hostname.includes('.')||!/^([a-z0-9-]+\.)+[a-z0-9-]+$/.test(url.hostname)||/\.(localhost|local|internal|home|lan|test|invalid)$/.test(url.hostname))throw new PublicError('Autorize somente paginas HTTPS publicas, sem parametros ou credenciais');
+  url.hash='';if(url.pathname.length>1)url.pathname=url.pathname.replace(/\/+$/,'');if(url.href.length>2048)throw new PublicError('URL normalizada excessiva');return url.href;
 }
 export function researchScope(input){
   if(input==null)return null;
-  if(input.allowRead!==true||!Array.isArray(input.urls)||input.urls.length<1||input.urls.length>4)throw Error('Autorize de uma a quatro paginas de documentacao');
+  if(input.allowRead!==true||!Array.isArray(input.urls)||input.urls.length<1||input.urls.length>4)throw new PublicError('Autorize de uma a quatro paginas de documentacao');
   return {allowRead:true,urls:[...new Set(input.urls.map(documentUrl))]};
 }
 export function publicIPv4(address){
@@ -21,7 +22,7 @@ export async function publicTargets(urls,lookup=host=>new Resolver({timeout:3000
   const targets=new Map();
   for(const url of urls){const host=new URL(documentUrl(url)).hostname;if(targets.has(host))continue;
     const addresses=await lookup(host);
-    if(!Array.isArray(addresses)||!addresses.length||addresses.some(address=>!publicIPv4(address)))throw Error('DNS privado, especial ou sem IPv4 publico foi recusado');
+    if(!Array.isArray(addresses)||!addresses.length||addresses.some(address=>!publicIPv4(address)))throw new PublicError('DNS privado, especial ou sem IPv4 publico foi recusado');
     targets.set(host,addresses[0]);
   }
   return targets;
