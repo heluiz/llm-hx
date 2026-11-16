@@ -1,5 +1,24 @@
 # Progresso — LLM-HX 2.0
 
+## Atualização de 15/11/2026: conversa e sessão 0.17
+
+Modelo reutilizado na mesma conversa, com reserva única, encerramento global e
+liberação após 60 s sem acompanhamento da aba visível no chat. Cancelar, falhar,
+pausa e monitor de RAM mantêm descarregamento. Falha de limpeza exige revisão;
+não declara GPU livre nem inicia outra carga. Developer/backup liberam só chat
+ocioso. Não encerra processos alheios nem modifica firewall do Windows/WSL.
+
+Contexto 16.384/saída 1.536, contado no tokenizador, sem truncar mensagens antigas.
+Até 63 mensagens/80 KB; só o corpo do chat sobe a 128 KiB. Histórico agrupado por
+conversa/título inicial, mantendo snapshots e registros antigos. Diagnóstico de
+recursos informa valores reais; tamanho em arquivo no seletor não é promessa de RAM.
+
+Validação: 128 testes Node sem falhas/pulados, CUA sintético e painel instalado.
+Gemma real: primeiro texto 7,893 s inicial e 0,274 s reutilizado; sessão encerrada
+liberou reserva. Não mediu os oito modelos nem contexto cheio. 144 arquivos do
+painel instalados; 12 pesos/projetores com caminho/tamanho/data preservados.
+Backup anterior em C:\LLM\Backups\hx2-v017-20261116T000808Z. Sem API paga/push.
+
 ## Atualização de 15/11/2026: correções da revisão independente 0.16
 
 Autorização explícita: validar e corrigir por prioridade. Primeira entrega cobre

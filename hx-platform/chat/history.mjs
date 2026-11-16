@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { atomicJson } from '../evaluation/session.mjs';
 import { inspectProcess } from '../runtime/lease.mjs';
-import { validateChat } from './service.mjs';
+import { validateChat,validateConversationId } from './service.mjs';
 
 const idPattern=/^[a-f0-9]{32}$/;
 const statuses=new Set(['queued','loading','running','completed','cancelled','error','interrupted']);
@@ -21,24 +21,25 @@ export class HistoryStore {
     if(!idPattern.test(id)){const error=Error('Conversa nao encontrada');error.code='ENOENT';throw error;}
     const directory=join(this.data,id),path=join(directory,'conversation.json');
     const dir=await lstat(directory),stat=await lstat(path);
-    if(!dir.isDirectory()||dir.isSymbolicLink()||!stat.isFile()||stat.isSymbolicLink()||stat.size>256*1024)throw Error('Historico invalido');
+    if(!dir.isDirectory()||dir.isSymbolicLink()||!stat.isFile()||stat.isSymbolicLink()||stat.size>512*1024)throw Error('Historico invalido');
     const record=JSON.parse((await readFile(path,'utf8')).replace(/^\uFEFF/,''));
-    validateChat(record);
+    validateChat(record);if(record.conversationId!=null)validateConversationId(record.conversationId);
     if(record.id!==id||!statuses.has(record.status)||typeof record.assistant!=='string'||record.assistant.length>65536)throw Error('Historico invalido');
     return record;
   }
   async load(id){
     const record=await this.raw(id);
-    return {id,model:record.model,status:record.status,messages:record.messages.map(m=>({role:m.role,content:m.content})),assistant:record.assistant,
+    return {id,conversationId:record.conversationId||id,contextUsage:record.contextUsage,model:record.model,status:record.status,messages:record.messages.map(m=>({role:m.role,content:m.content})),assistant:record.assistant,
       createdAt:text(record.createdAt),finishedAt:text(record.finishedAt),updatedAt:text(record.updatedAt),finishReason:text(record.finishReason)};
   }
   async list(){
     const records=[];let unreadable=0;
     for(const id of await this.ids()){
-      try{const record=await this.raw(id);records.push({id,model:record.model,status:record.status,title:record.messages.at(-1).content.slice(0,100),createdAt:text(record.createdAt),finishedAt:text(record.finishedAt)});}catch{unreadable++;}
+      try{const record=await this.raw(id);records.push({id,model:record.model,status:record.status,conversationId:record.conversationId||id,title:record.messages[0].content.slice(0,100),createdAt:text(record.createdAt),finishedAt:text(record.finishedAt)});}catch{unreadable++;}
     }
     records.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
-    return {conversations:records.slice(0,50),unreadable};
+    const groups=new Map();for(const record of records)if(!groups.has(record.conversationId))groups.set(record.conversationId,record);
+    return {conversations:[...groups.values()].slice(0,50),unreadable};
   }
   async reconcile(){
     let interrupted=0,review=0;

@@ -1,3 +1,4 @@
+export const CHAT_CONTEXT=16384,CHAT_OUTPUT=1536;
 export async function* decodeSSE(body) {
   const reader=body.getReader(), decoder=new TextDecoder();
   let buffer='', bytes=0, ended=false;
@@ -30,10 +31,11 @@ export async function* streamSession(session,messages,signal) {
   const template=await requestJson(`${base}/apply-template`,session.key,{messages,add_generation_prompt:true},signal);
   if(typeof template.prompt!=='string')throw Error('Nao foi possivel medir o contexto');
   const encoded=await requestJson(`${base}/tokenize`,session.key,{content:template.prompt},signal);
-  if(!Array.isArray(encoded.tokens)||encoded.tokens.length+512+128>4096)throw Error('Conversa longa para o contexto atual. Inicie uma nova conversa.');
+  if(!Array.isArray(encoded.tokens)||encoded.tokens.length+CHAT_OUTPUT+128>session.context)throw Error('Conversa longa para o contexto atual. Inicie uma nova conversa.');
+  yield {contextUsage:{inputTokens:encoded.tokens.length,outputReserve:CHAT_OUTPUT,context:session.context}};
   const response=await fetch(`${base}/v1/chat/completions`,{method:'POST',headers:{Authorization:`Bearer ${session.key}`,'Content-Type':'application/json'},
-    body:JSON.stringify({model:session.model.id,messages,max_tokens:512,temperature:0.6,stream:true}),
-    signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),redirect:'error'});
+    body:JSON.stringify({model:session.model.id,messages,max_tokens:CHAT_OUTPUT,temperature:0.6,stream:true}),
+    signal:AbortSignal.any([signal,AbortSignal.timeout(300000)]),redirect:'error'});
   if(!response.ok)throw Error(`Modelo respondeu HTTP ${response.status}`);
   yield* decodeSSE(response.body);
 }

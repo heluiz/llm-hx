@@ -5,7 +5,7 @@ export async function verifyReadonly(tab){
   assert.equal(await tab.playwright.locator('#chat-send').evaluate(button=>button.matches(':disabled')),true);
   assert.equal(await tab.playwright.locator('#chat-input').evaluate(input=>input.matches(':disabled')),true);
   assert.equal(await tab.playwright.locator('#chat-log .chat-message').count(),0);
-  assert.match(await tab.playwright.locator('#history-status').innerText(),/acesso privado|ABRIR-PAINEL/);
+  assert.match(await tab.playwright.locator('#history-status').textContent(),/acesso privado|ABRIR-PAINEL/);
   for(const id of ['developer-run','web-run','network-run','credential-save','backup-create'])assert.equal(await tab.playwright.locator('#'+id).evaluate(button=>button.matches(':disabled')),true);
   return {readonlyButtonsBlocked:true,noFalseChatBubble:true,accessReasonVisible:true};
 }

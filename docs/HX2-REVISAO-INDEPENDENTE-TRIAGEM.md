@@ -45,3 +45,24 @@ Os testes originais no Windows passaram na entrega 0.15. A execução Linux info
 pelo revisor pulou dez testes nativos; não substitui verificação Windows nem mede
 latência de inferência. Contexto maior e sessão aquecida devem respeitar RAM, pausa
 operacional, reserva de GPU e a recuperação existente.
+
+## Segunda etapa — chat 0.17
+
+C1/C2 e C7: sessão reutilizada por conversa/modelo, acompanhamento somente com
+aba visível no chat, expiração de 60 s, encerramento explícito no cabeçalho global.
+Cancelamento/falha/pausa continuam descarregando; nenhuma preempção de processo
+alheio. Developer/backup liberam somente sessão ociosa antes de iniciar no painel.
+Contexto 16.384, saída 1.536, contagem real por template/tokenizador, sem corte
+silencioso das trocas. Limites de bytes/mensagens continuam finitos. Snapshots
+são agrupados por conversa e título inicial, sem migração destrutiva. Leitura
+continua proporcional ao número de registros; índice/retencão ficam para escala.
+
+R2/U7/U10 parcialmente: diagnóstico informa RAM livre/estimada, VRAM usada e
+processos; seletor mostra tamanho em arquivo, sem confundir com memória exigida.
+Cabeçalho informa a sessão de chat e como liberar GPU. Não resume ainda todos os
+trabalhos do kit nem promete que todo modelo cabe com os demais programas abertos.
+
+128 testes Node aprovados. Teste real Gemma: primeiro texto 7,893 s inicial,
+0,274 s reutilizado; encerramento liberou modelo/reserva. CUA com fixture confere
+resposta preservada na navegação, contagem 100/16.384, estado pronto, encerramento
+e viewport móvel. Nenhum benchmark dos oito modelos ou prompt de contexto cheio.

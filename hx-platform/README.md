@@ -1,4 +1,4 @@
-# Painel local — versão 0.16
+# Painel local — versão 0.17
 
 Execute `ABRIR-PAINEL.bat`. O atalho inicia o serviço em
 http://127.0.0.1:8077 e abre uma aba com o acesso privado do usuário Windows.

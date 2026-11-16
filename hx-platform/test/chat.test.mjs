@@ -12,7 +12,7 @@ import { createServer } from '../server.mjs';
 const input={model:'fixture',messages:[{role:'user',content:'Ola'}]};
 test('chat valida papeis, tamanho e modelo sem aceitar ferramentas ou caminhos',()=>{
   assert.deepEqual(validateChat(input),input);
-  for(const invalid of [{...input,model:'../escape'},{...input,messages:[{role:'system',content:'x'}]},{...input,messages:[]},{...input,messages:[{role:'user',content:'x'.repeat(4001)}]}])assert.throws(()=>validateChat(invalid));
+  for(const invalid of [{...input,model:'../escape'},{...input,messages:[{role:'system',content:'x'}]},{...input,messages:[]},{...input,messages:[{role:'user',content:'x'.repeat(16001)}]}])assert.throws(()=>validateChat(invalid));
 });
 
 test('parser preserva UTF8 entre chunks, ignora raciocinio e exige fim explicito',async()=>{
@@ -24,18 +24,18 @@ test('parser preserva UTF8 entre chunks, ignora raciocinio e exige fim explicito
 });
 
 async function serviceFixture(t,overrides={}){
-  const root=await mkdtemp(join(tmpdir(),'hx-chat-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const root=await mkdtemp(join(tmpdir(),'hx-chat-'));
   const events={active:0,max:0,stopped:0};
   const service=new ChatService({root,data:join(root,'chat'),getModels:async()=>({models:[{id:'fixture'}]}),config:async()=>({}),
     makeSession:()=>({start:async()=>{events.active++;events.max=Math.max(events.max,events.active);},stop:async()=>{events.active--;events.stopped++;}}),
     stream:async function*(){await delay(20);yield{text:'local'};yield{finishReason:'stop'};},...overrides});
-  t.after(()=>service.close());return{service,root,events};
+  t.after(async()=>{await service.close();await rm(root,{recursive:true,force:true});});return{service,root,events};
 }
 
 test('fila executa um modelo por vez, salva conversas e libera trava',async t=>{
   const {service,root,events}=await serviceFixture(t);
   const results=await Promise.all([service.chat(input),service.chat(input),service.chat(input)]);
-  assert.equal(events.max,1);assert.equal(events.active,0);assert.equal(events.stopped,3);
+  await service.end();assert.equal(events.max,1);assert.equal(events.active,0);assert.equal(events.stopped,3);
   assert.equal(service.pending,0);assert.equal(results[0].text,'local');
   for(const directory of await readdir(join(root,'chat'))){const record=JSON.parse(await readFile(join(root,'chat',directory,'conversation.json'),'utf8'));assert.equal(record.status,'completed');}
   await assert.rejects(readFile(join(root,'.hx-supervisor.lock')),{code:'ENOENT'});
@@ -66,7 +66,7 @@ test('API de chat exige origem, nonce e JSON e limita tamanho',async t=>{
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})).status,403);
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:JSON.stringify(input)})).status,403);
   assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers,body:'{broken'})).status,400);
-  assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers,body:JSON.stringify({content:'x'.repeat(33000)})})).status,413);
+  assert.equal((await fetch(`${base}/api/chat`,{method:'POST',headers,body:JSON.stringify({content:'x'.repeat(132000)})})).status,413);
   const response=await fetch(`${base}/api/chat`,{method:'POST',headers,body:JSON.stringify(input)});
   assert.match(await response.text(),/"text":"Ola"/);assert.equal(calls,1);
 });

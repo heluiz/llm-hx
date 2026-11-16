@@ -81,7 +81,7 @@ async function refreshVisible(){if(document.hidden)return;const page=resolvePage
 function scheduleRefresh(){clearInterval(refreshTimer);refreshTimer=setInterval(refreshVisible,readPreferences(localStorage).refreshSeconds*1000);}
 refresh();refreshVisible();scheduleRefresh();addEventListener('hx-preferences-changed',scheduleRefresh);addEventListener('hashchange',refreshVisible);addEventListener('visibilitychange',refreshVisible);
 
-let conversation=[],activeChat=null,chatModel='',historyLoaded=false;
+let conversation=[],conversationId=null,activeChat=null,chatModel='',historyLoaded=false;
 if(!isPrivateReady())showHistoryError();
 addEventListener('hx-private-access',event=>{historyLoaded=false;if(event.detail.ready)loadHistory().catch(showHistoryError);else showHistoryError();});
 const historyLabels={queued:'na fila',loading:'carregando',running:'em execução',completed:'concluída',cancelled:'cancelada',error:'com erro',interrupted:'interrompida'};
@@ -108,7 +108,7 @@ el('history-refresh').addEventListener('click',()=>loadHistory().catch(showHisto
 el('history-open').addEventListener('click',async()=>{
   if(activeChat||!el('chat-history').value)return;
   try{
-    const record=await historyRequest('/api/chat/history/'+el('chat-history').value);
+    const record=await historyRequest('/api/chat/history/'+el('chat-history').value);conversationId=record.conversationId||record.id;
     if(!Array.from(el('chat-model').options).some(option=>option.value===record.model))throw Error('Modelo indisponível');
     el('chat-log').replaceChildren();el('chat-model').value=record.model;chatModel=record.model;
     for(const message of record.messages)addMessage(message.role==='user'?'Você':record.model,message.content);
@@ -125,9 +125,10 @@ function populateChatModels(models,preferred) {
   const select=el('chat-model');
   if(activeChat)return;
   const previous=select.value;
-  for(const option of select.options)option.textContent=option.value+(option.value===preferred?' · preferido do kit':'');
+  const label=model=>model.id+` · ${format(model.bytes/2**30)} GiB em arquivo`+(model.id===preferred?' · preferido do kit':'');
+  for(const option of select.options){const model=models.find(m=>m.id===option.value);if(model)option.textContent=label(model);}
   if(Array.from(select.options).map(o=>o.value).join('|')!==models.map(m=>m.id).join('|')){
-    select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=model.id+(model.id===preferred?' · preferido do kit':'');return option;}));
+    select.replaceChildren(...models.map(model=>{const option=document.createElement('option');option.value=model.id;option.textContent=label(model);return option;}));
     select.value=models.some(m=>m.id===previous)?previous:models.some(m=>m.id===preferred)?preferred:models[0]?.id||'';
   }
   select.disabled=!models.length;el('chat-send').disabled=!models.length;
@@ -138,34 +139,50 @@ function addMessage(label,text='') {
   const content=document.createElement('div');content.className='chat-text';content.textContent=text;
   article.append(title,content);el('chat-log').append(article);return content;
 }
-function clearChat(){conversation=[];el('chat-log').replaceChildren();el('chat-input').value='';el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
+function clearChat(){conversationId=null;conversation=[];el('chat-context').textContent='O contexto será medido ao enviar a nova conversa.';el('chat-log').replaceChildren();el('chat-input').value='';el('chat-status').textContent='Nova conversa. O histórico anterior permanece salvo localmente.';}
 el('chat-new').addEventListener('click',clearChat);
 el('chat-model').addEventListener('change',()=>{const draft=el('chat-input').value;clearChat();el('chat-input').value=draft;el('chat-status').textContent='Modelo alterado. Nova conversa; histórico anterior preservado e rascunho mantido.';});
 el('chat-cancel').addEventListener('click',()=>activeChat?.abort());
 el('chat-form').addEventListener('submit',async event=>{
   event.preventDefault();if(activeChat)return;try{requirePrivate();}catch(error){el('chat-status').textContent=error.message;return;}
   const text=el('chat-input').value.trim(),model=el('chat-model').value;if(!text||!model)return;
-  if(chatModel!==model){conversation=[];chatModel=model;}
-  const messages=[...conversation.slice(-8),{role:'user',content:text}];
+  if(chatModel!==model){conversationId=null;conversation=[];chatModel=model;}
+  const messages=[...conversation,{role:'user',content:text}];
   let answer,output='',completed=false;
   activeChat=new AbortController();el('chat-send').disabled=true;el('chat-cancel').disabled=false;el('chat-model').disabled=true;el('chat-new').disabled=true;
   el('history-open').disabled=true;el('chat-history').disabled=true;
   try{
     const auth=await fetch('/api/session',{signal:activeChat.signal});if(!auth.ok)throw Error('Não foi possível iniciar a sessão.');
     const {token}=await auth.json();
-    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify({model,messages}),signal:activeChat.signal});
+    const response=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify({model,messages,...(conversationId?{conversationId}:{})}),signal:activeChat.signal});
     accessDenied(response);if(!response.ok)throw Error(response.status===403?'Acesso privado indisponível. Reabra ABRIR-PAINEL.bat na pasta do painel e envie novamente.':`Falha na sessão (${response.status}). Confira a mensagem e tente novamente.`);
     addMessage('Você',text);answer=addMessage(model);const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split('\n');buffer=lines.pop();
       for(const line of lines){if(!line.trim())continue;const entry=JSON.parse(line);
+        if(entry.conversationId)conversationId=entry.conversationId;
+        if(entry.type==='context')el('chat-context').textContent=`Contexto medido: ${entry.inputTokens.toLocaleString('pt-BR')} de ${entry.context.toLocaleString('pt-BR')} tokens; ${entry.outputReserve.toLocaleString('pt-BR')} reservados para a resposta.`;
         if(entry.type==='state')el('chat-status').textContent={queued:'Na fila local…',loading:'Carregando o modelo…',running:'Respondendo no seu computador…'}[entry.status]||entry.status;
         if(entry.type==='delta'){output+=entry.text;answer.textContent=output;}
         if(entry.type==='error')throw Error(entry.message);
-        if(entry.type==='done'){completed=true;el('chat-status').textContent=entry.finishReason==='length'?'Limite de resposta atingido. Você pode pedir para continuar.':'Resposta concluída. Modelo descarregado; conversa salva localmente.';}
+        if(entry.type==='done'){completed=true;el('chat-status').textContent=entry.finishReason==='length'?'Limite de resposta atingido. Você pode pedir para continuar.':`Resposta salva. ${entry.reused?'Modelo reutilizado':'Modelo carregado'}; primeiro texto em ${(entry.firstTokenMs/1000).toFixed(1)} s. Use Encerrar modelo para liberar a GPU.`;}
       }
     }
     if(!completed)throw Error('A resposta foi interrompida.');
-    conversation=[...messages,{role:'assistant',content:output}];el('chat-input').value='';
+    conversation=[...messages,{role:'assistant',content:output}];if(el('chat-input').value.trim()===text)el('chat-input').value='';
   }catch(error){el('chat-status').textContent=activeChat.signal.aborted?'Conversa interrompida. O modelo será descarregado.':error.message;if(answer&&!output)answer.textContent='Sem resposta concluída.';}
-  finally{activeChat=null;el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;el('history-open').disabled=false;el('chat-history').disabled=false;loadHistory().catch(showHistoryError);}
+  finally{activeChat=null;refreshChatSession().catch(()=>{});el('chat-send').disabled=false;el('chat-cancel').disabled=true;el('chat-model').disabled=false;el('chat-new').disabled=false;el('history-open').disabled=false;el('chat-history').disabled=false;loadHistory().catch(showHistoryError);}
 });
+
+async function chatControl(path,payload={}){
+  requirePrivate();const auth=await fetch('/api/session',{signal:AbortSignal.timeout(5000)});if(!auth.ok)throw Error('Sessão indisponível');const {token}=await auth.json();
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-HX-Session':token,'X-HX-Windows':sessionStorage.getItem('hx-windows-key')||''},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
+  if(accessDenied(response))throw Error(accessMessage);if(!response.ok)throw Error('Não foi possível encerrar ou acompanhar o modelo.');return response.json();
+}
+async function refreshChatSession(){
+  if(!isPrivateReady())return;
+  const status=conversationId&&!document.hidden&&resolvePage(location.hash)==='chat'?await chatControl('/api/chat/session/keepalive',{conversationId}):await historyRequest('/api/chat/session');
+  if(status.status==='review'){el('chat-session-end').disabled=true;el('chat-session-state').textContent='Liberação não confirmada. Encerre e reabra o painel para verificar a recuperação.';return;}
+  const loaded=status.status!=='idle';el('chat-session-end').disabled=!loaded;el('chat-session-state').textContent=loaded?`${status.model} · ${status.status==='ready'?'pronto para continuar':'em uso'} · GPU reservada`:'Chat sem modelo carregado · GPU liberada pelo chat';
+}
+el('chat-session-end').addEventListener('click',async()=>{try{await chatControl('/api/chat/session/end');await refreshChatSession();el('chat-status').textContent='Modelo encerrado. O histórico foi preservado; enviar outra mensagem carrega novamente.';}catch(error){el('chat-session-state').textContent=error.message;}});
+setInterval(()=>refreshChatSession().catch(()=>{}),15000);addEventListener('hx-private-access',()=>{if(!isPrivateReady()){el('chat-session-end').disabled=true;el('chat-session-state').textContent=accessMessage;}else refreshChatSession().catch(()=>{});});addEventListener('hashchange',()=>refreshChatSession().catch(()=>{}));addEventListener('visibilitychange',()=>refreshChatSession().catch(()=>{}));

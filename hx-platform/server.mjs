@@ -70,6 +70,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       mutations++;let ended=false;const finish=()=>{if(!ended){ended=true;mutations--;}};res.once('finish',finish);res.once('close',finish);
     }
     const chatRequest=req.method==='POST'&&req.url==='/api/chat';
+    const chatControl=req.method==='POST'&&['/api/chat/session/keepalive','/api/chat/session/end'].includes(req.url);
     const developerWrite=req.method==='POST'&&(['/api/developer/projects','/api/developer/jobs'].includes(req.url)||/^\/api\/developer\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const labWrite=req.method==='POST'&&['/api/security/audit','/api/cyberlab/answer','/api/cyberlab/lab'].includes(req.url);
     const windowsWrite=req.method==='POST'&&req.url==='/api/windows/run';
@@ -83,8 +84,8 @@ export function createServer({ state = createState(), evaluations = evaluationVi
     const policyWrite=req.method==='POST'&&req.url==='/api/tools/policy';
     const terminalWrite=req.method==='POST'&&(req.url==='/api/terminal/jobs'||/^\/api\/terminal\/jobs\/[a-f0-9]{32}\/cancel$/.test(req.url));
     const agentRequest=req.method==='POST'&&req.url==='/api/agent-tools';
-    if(req.method!=='GET'&&!chatRequest&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!networkWrite&&!webWrite&&!credentialWrite&&!cveWrite&&!backupWrite&&!vmWrite&&!policyWrite&&!terminalWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
-    if((chatRequest||developerWrite||labWrite||windowsWrite||browserWrite||networkWrite||webWrite||credentialWrite||cveWrite||backupWrite||vmWrite||policyWrite||terminalWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
+    if(req.method!=='GET'&&!chatRequest&&!chatControl&&!developerWrite&&!labWrite&&!windowsWrite&&!browserWrite&&!networkWrite&&!webWrite&&!credentialWrite&&!cveWrite&&!backupWrite&&!vmWrite&&!policyWrite&&!terminalWrite&&!agentRequest){res.setHeader('Allow','GET');res.writeHead(405).end('Metodo nao permitido');return;}
+    if((chatRequest||chatControl||developerWrite||labWrite||windowsWrite||browserWrite||networkWrite||webWrite||credentialWrite||cveWrite||backupWrite||vmWrite||policyWrite||terminalWrite)&&(req.headers.origin!==`http://${host}`||req.headers['x-hx-session']!==token)){res.writeHead(403).end('Sessao invalida');return;}
     try {
       if(req.method==='GET'&&req.url==='/api/terminal/heartbeat'){
         const bearer=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'');res.writeHead(terminal.heartbeat(bearer?.[1])?200:403).end();return;
@@ -138,7 +139,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
             const input=await readJson(req);
             if(mutations>1||chat.pending||developer.queue?.length||developer.active||browser.active||terminal.active||network.active||web.active||cve.active)throw Error('Operacoes ativas');
-            maintenance=true;try{result=req.url.endsWith('/create')?await backup.create(input):await backup.check(input);}finally{maintenance=false;}
+            await chat.releaseIdle?.();maintenance=true;try{result=req.url.endsWith('/create')?await backup.create(input):await backup.check(input);}finally{maintenance=false;}
           }else if(req.url==='/api/backup/list')result=await backup.list();
           else{res.writeHead(404).end('Nao encontrado');return;}
           res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result));
@@ -249,7 +250,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
             if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
             const input=await readJson(req);
             if(req.url==='/api/developer/jobs'){
-              await policies.require('developer',input.project);
+              await policies.require('developer',input.project);await chat.releaseIdle?.();
               if((input.research!=null||input.localTools!=null)&&(!windowsControl.key||req.headers['x-hx-windows']!==windowsControl.key)){res.writeHead(403,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Use o atalho de controles para autorizar ferramentas MCP'}));return;}
               if(input.research)await policies.require('research',input.project);if(input.localTools?.documents)await policies.require('mcp-documents',input.project);if(input.localTools?.audit)await policies.require('static-audit',input.project);
             }
@@ -262,9 +263,13 @@ export function createServer({ state = createState(), evaluations = evaluationVi
         }catch{res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Operacao do agente nao concluida. Confira projeto, autorizacao e disponibilidade do WSL.'}));}
         return;
       }
+      if(req.url==='/api/chat/session'||chatControl){
+        if(chatControl){if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}const input=await readJson(req);if(req.url.endsWith('/end'))await chat.end();else chat.heartbeat(input.conversationId);}
+        res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(chat.status()));return;
+      }
       if(chatRequest){
         if(req.headers['content-type']?.split(';')[0].trim()!=='application/json'){res.writeHead(415).end('JSON obrigatorio');return;}
-        const body=await readJson(req);
+        const body=await readJson(req,128*1024);
         const controller=new AbortController();
         res.on('close',()=>{if(!res.writableEnded)controller.abort(Error('Conversa interrompida'));});
         res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
@@ -291,7 +296,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
       }
       if(req.url==='/api/code-evaluations'){res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(await qualityView()));return;}
       if (req.url === '/api/health') {
-        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.16.0',controlsReady:!!windowsControl.key })); return;
+        res.writeHead(200, { 'Content-Type':'application/json' }).end(JSON.stringify({ status:'ok', mode:'local-chat', version:'0.17.0',controlsReady:!!windowsControl.key })); return;
       }
       const asset = assets.get(req.url);
       if (!asset) { res.writeHead(404).end('Não encontrado'); return; }
@@ -301,7 +306,7 @@ export function createServer({ state = createState(), evaluations = evaluationVi
   });
   tools.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/agent-tools`:null;
   terminal.endpoint=()=>server.address()?`http://127.0.0.1:${server.address().port}/api/terminal/heartbeat`:null;
-  server.closeChat=()=>{chat.close();tools.close();return Promise.all([developer.close(),browser.close(),terminal.close(),network.close(),web.close(),cve.close()]);};
+  server.closeChat=()=>{tools.close();return Promise.all([chat.close(),developer.close(),browser.close(),terminal.close(),network.close(),web.close(),cve.close()]);};
   server.on('close',()=>{server.closeChat().catch(()=>{});});
   return server;
 }
@@ -312,11 +317,11 @@ function publicChatError(error){
   return /^(Selecione|Historico|Mensagem|Conversa|Fila cheia|Modelo nao|Recursos insuficientes|Pausa do pregao|RAM abaixo|O modelo nao|O chat ainda|Estado de execucao|Outra sessao local|Controle de recursos)/.test(message)?message:'Falha na conversa local. Consulte o registro da execucao.';
 }
 
-function readJson(req){
+function readJson(req,limit=32768){
   return new Promise((resolve,reject)=>{
     let bytes=0,parts=[],finished=false;
     const fail=status=>{if(finished)return;finished=true;parts=[];const error=Error('Invalid body');error.status=status;reject(error);};
-    req.on('data',chunk=>{if(finished)return;bytes+=chunk.length;if(bytes>32768)fail(413);else parts.push(chunk);});
+    req.on('data',chunk=>{if(finished)return;bytes+=chunk.length;if(bytes>limit)fail(413);else parts.push(chunk);});
     req.on('end',()=>{req.setTimeout(0);if(finished)return;finished=true;try{resolve(JSON.parse(Buffer.concat(parts).toString('utf8')));}catch{const error=Error('Invalid JSON');error.status=400;reject(error);}});
     req.on('aborted',()=>fail(400));req.on('error',()=>fail(400));req.setTimeout(10000,()=>fail(408));
   });

@@ -2,12 +2,13 @@
 
 ## Modernização 2.0 — em andamento
 
-O incremento atual é o [painel local 0.16](hx-platform/README.md):
+O incremento atual é o [painel local 0.17](hx-platform/README.md):
 abra `hx-platform/ABRIR-PAINEL.bat` e acesse `http://127.0.0.1:8077`.
 A tela Comece aqui organiza as ferramentas por objetivo; cada área mostra passos,
 pré-requisitos, resultado esperado e limites. Consulte a [revisão da interface](docs/HX2-INTERFACE-REVISAO.md).
 Ele mostra recursos e modelos, compara avaliações e carrega a IA local quando você
-envia uma mensagem. Descarrega o modelo ao terminar e preserva os ajustes existentes.
+envia uma mensagem. Reutiliza o modelo na conversa e libera após 60 segundos sem acompanhamento,
+ou pelo botão Encerrar modelo. Preserva os ajustes existentes.
 Veja o [diagnóstico inicial](docs/HX2-DIAGNOSTICO.md), o
 [plano por fases](docs/HX2-PLANO.md) e o [registro de validação](docs/HX2-PROGRESSO.md).
 Além do chat, oferece HX Developer no WSL com aprovação por projeto, triagem
