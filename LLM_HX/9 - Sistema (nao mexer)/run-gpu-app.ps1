@@ -3,7 +3,6 @@ param([Parameter(Mandatory=$true)][ValidateSet('image','voice')][string]$Applica
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'gpu-lease.ps1')
 $root='C:\LLM'
-if(-not $HxLeaseScript){throw 'Instale o painel antes de usar o lancador supervisionado.'}
 $reservation=Open-HxGpuLease $root ('legacy-'+$Application)
 try {
     $os=Get-CimInstance Win32_OperatingSystem
