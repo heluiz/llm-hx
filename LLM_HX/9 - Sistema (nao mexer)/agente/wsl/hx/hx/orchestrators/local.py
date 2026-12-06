@@ -58,6 +58,22 @@ def plan_extra(max_tasks: int) -> dict[str, Any]:
             "response_format": {"type": "json_schema", "json_schema": {"name": "plano", "schema": plan_schema(max_tasks)}}}
 
 
+_ONLY_CHECK = re.compile(r"^\s*(executar|rodar|run|roda|execute|verificar|verifique|conferir|validar)\b"
+                         r"(?!.*\b(cri|implement|corrig|adicion|escrev|alter)\w*)", re.I)
+
+
+def prune_plan(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tira tarefas que só rodam testes/verificam (o motor já testa depois de CADA tarefa) — modelos
+    pequenos costumam encher o plano delas. Ajusta as dependências que apontavam para elas."""
+    keep = [t for t in tasks if not _ONLY_CHECK.search(str(t.get("title", "")))]
+    if not keep:
+        return tasks
+    removed = {t.get("key") for t in tasks} - {t.get("key") for t in keep}
+    for t in keep:
+        t["depends_on"] = [d for d in (t.get("depends_on") or []) if d not in removed]
+    return keep
+
+
 def parse_plan(text: str) -> list[dict[str, Any]]:
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     m = re.search(r"\{.*\}", text, re.S)
@@ -126,7 +142,7 @@ class LocalOrchestrator(Orchestrator):
                 return OrchResult(status="indisponivel", error=str(exc))
             r.input_tokens += out.prompt_tokens
             r.output_tokens += out.completion_tokens
-            tasks = parse_plan(out.content)
+            tasks = prune_plan(parse_plan(out.content))
             if tasks:
                 break
             emit("plano inválido; pedindo de novo")

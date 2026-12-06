@@ -22,3 +22,17 @@ def test_especialidade(texto, esperado):
 def test_tarefas_do_benchmark_vao_para_programacao():
     for t in suite.TASKS:
         assert guess_specialty(t["pedido"], t["pedido"][:120]) == "programacao", t["id"]
+
+
+def test_plano_sem_tarefas_que_so_rodam_testes():
+    from hx.orchestrators.local import prune_plan
+    plano = [{"key": "t1", "title": "Criar módulo texto.py com slugify"},
+             {"key": "t2", "title": "Executar testes para slugify", "depends_on": ["t1"]},
+             {"key": "t3", "title": "Criar test_texto.py para contar_palavras", "depends_on": ["t2"]},
+             {"key": "t4", "title": "Verificar se o projeto está pronto"},
+             {"key": "t5", "title": "Executar pytest total no projeto"}]
+    out = prune_plan(plano)
+    assert [t["key"] for t in out] == ["t1", "t3"]
+    assert out[1]["depends_on"] == []
+    so_teste = [{"key": "t1", "title": "Rodar os testes"}]
+    assert prune_plan(so_teste) == so_teste  # nunca deixa o plano vazio
