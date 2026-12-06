@@ -75,10 +75,10 @@ class FakeModel:
                                  Route("/props", props), Route("/v1/chat/completions", chat, methods=["POST"])])
 
     # ------------------------------------------------------------------ servidor
-    def start(self) -> str:
+    def start(self, port: int = 0) -> str:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("127.0.0.1", 0))
+        sock.bind(("127.0.0.1", port))
         self.port = sock.getsockname()[1]
         self.server = uvicorn.Server(uvicorn.Config(self.app(), log_level="warning", lifespan="off"))
         threading.Thread(target=self.server.run, kwargs={"sockets": [sock]}, daemon=True).start()

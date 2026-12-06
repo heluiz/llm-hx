@@ -66,8 +66,33 @@ class ModelRegistry:
         self.models: dict[str, ModelInfo] = {}
         self.health: dict[str, dict[str, Any]] = {}
         self.host_action: HostAction | None = None  # ligado pela ponte com o Windows
+        self._ready = (False, 0.0)
         for ep in cfg.endpoints:
             self._add_endpoint(ep)
+
+    async def ready(self, max_age: float = 10.0) -> bool:
+        """Algum servidor de modelo responde agora? (cache curto; usado pelo agendador para não
+        gastar tentativas quando o servidor está desligado — ex.: pausa do pregão ou PAUSADO)"""
+        ok, ts = self._ready
+        if time.monotonic() - ts < max_age:
+            return ok
+        ok = False
+        for ep in self.cfg.endpoints:
+            if not ep.enabled or ep.name not in self.clients:
+                continue
+            try:
+                if await self.clients[ep.name].health():
+                    ok = True
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+        self._ready = (ok, time.monotonic())
+        if ok and not self.models:
+            try:  # o servidor voltou (ou subiu depois da plataforma): carrega a lista de modelos
+                await self.refresh()
+            except Exception:  # noqa: BLE001
+                pass
+        return ok
 
     def _add_endpoint(self, ep: Endpoint) -> None:
         self.clients[ep.name] = ChatClient(ep.base_url, ep.api_key)

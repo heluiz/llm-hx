@@ -279,3 +279,33 @@ async def test_git_da_plataforma_nao_roda_hooks_do_projeto(tmp_path):
     assert head
     assert not marca.exists() and not Path(f"{marca}-fsmonitor").exists()
     assert os.path.exists(root / "novo.txt")
+
+
+async def test_sem_servidor_de_modelo_a_tarefa_espera_sem_gastar_tentativas(cfg):
+    """Pausa do pregão / PAUSADO: o servidor some; a tarefa espera na fila e roda quando ele volta."""
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    cfg.endpoints = [Endpoint(name="fake", kind="llamacpp", base_url=f"http://127.0.0.1:{port}/v1")]
+    store = Store(cfg.db_path)
+    bus = EventBus(store)
+    reg = ModelRegistry(cfg, store, bus)
+    eng = Engine(cfg, store, bus, reg, AuditLog(store, cfg.audit_jsonl))
+    await eng.start()
+    fake = FakeModel(SCENARIOS)
+    try:
+        p = await eng.create_project("pregao", "")
+        t = eng.submit(p["id"], "Somar [cenario:sucesso]", "", specialty="programacao")
+        await asyncio.sleep(4)
+        t1 = store.get_task(t["id"])
+        assert t1["status"] == READY and int(t1["attempts"] or 0) == 0
+        assert any("fora do ar" in e["message"] for e in store.list_events(limit=50))
+        fake.start(port)  # o servidor volta (fim da pausa)
+        done = await eng.wait(t["id"], timeout=60)
+        assert done["status"] == DONE and done["attempts"] == 1, (done.get("error"), store.list_runs(t["id"]))
+    finally:
+        await eng.stop()
+        await reg.aclose()
+        fake.stop()

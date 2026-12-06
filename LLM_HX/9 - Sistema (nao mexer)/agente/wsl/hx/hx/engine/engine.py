@@ -49,6 +49,7 @@ class Engine:
         self.audit = audit
         self.sandbox = Sandbox(cfg.sandbox_mode, cfg.run_as, cfg.exec_wrapper, cfg.limits.max_output_chars)
         gitops.configure(self.sandbox)
+        self._model_ok = True
         self.external = {"opencode": ExternalExecutor("opencode", self.sandbox),
                          "claude-local": ExternalExecutor("claude-local", self.sandbox)}
         self.router = Router(store, registry, {k: v.available() for k, v in self.external.items()})
@@ -329,10 +330,24 @@ class Engine:
             self._wake.clear()
             try:
                 self._promote()
-                if self.state == ENGINE_RUNNING:
+                if self.state == ENGINE_RUNNING and await self._model_ready():
                     self._dispatch()
             except Exception as exc:  # noqa: BLE001 — o agendador não pode morrer
                 self.bus.publish("sistema", f"erro no agendador: {exc}", "error")
+
+    async def _model_ready(self) -> bool:
+        """Sem servidor de modelo as tarefas esperam na fila (não queimam tentativas)."""
+        if not self.store.list_tasks(status=READY):
+            return True
+        ok = await self.registry.ready()
+        if ok != self._model_ok:
+            self._model_ok = ok
+            if ok:
+                self.bus.publish("modelo", "servidor do modelo local de volta: retomando a fila")
+            else:
+                self.bus.publish("modelo", "servidor do modelo local fora do ar (desligado, pausado ou na pausa do "
+                                 "pregão): as tarefas esperam na fila sem gastar tentativas", "warn")
+        return ok
 
     def _promote(self) -> None:
         for t in self.store.list_tasks(status=PENDING):
@@ -401,6 +416,15 @@ class Engine:
                     base = await gitops.checkpoint(root, f"hx: ponto de restauração antes de {task_id} (tentativa {attempt})")
                     run_id = self.store.create_run(task_id, route.agent_id, route.model, route.executor, attempt, base)
                     res = await self._execute(route.executor, task, project, agent or {}, root, feedback, run_id, cancel)
+                    if res.status == "erro_modelo" and not await self.registry.ready(max_age=0):
+                        # o servidor caiu (pausa do pregão, PAUSADO, janela fechada): devolve à fila sem contar tentativa
+                        await gitops.save_and_rollback(root, base, self._patch_path(project["id"], f"{run_id}-sem-modelo"))
+                        self.store.finish_run(run_id, status=FAILED, error="servidor do modelo indisponível")
+                        run_id = ""
+                        self.store.update_task(task_id, status=READY, attempts=attempt - 1)
+                        self.bus.publish("modelo", f"servidor do modelo caiu durante '{task['title']}': volta para a fila",
+                                         "warn", project["id"], task_id)
+                        return
                     if res.status == "cancelado" or cancel.is_set():
                         await gitops.save_and_rollback(root, base, self._patch_path(project["id"], f"{run_id}-cancelada"))
                         self.store.finish_run(run_id, status=CANCELLED, error="cancelada")
