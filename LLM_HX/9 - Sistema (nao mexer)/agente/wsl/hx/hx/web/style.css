@@ -18,6 +18,9 @@ h3 { margin: 18px 0 8px; font-size: 14px; color: var(--muted); text-transform: u
 h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 .hidden { display: none !important; }
 .small { font-size: 12px; color: var(--muted); }
+.muted { color: var(--muted); }
+.ok { color: var(--neon); }
+.bad { color: var(--red); }
 .grow { flex: 1; }
 
 /* topo */

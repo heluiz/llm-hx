@@ -95,6 +95,10 @@ def cmd_doctor(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["bench"]:  # as opções do bench são dele (o argparse principal não as conhece)
+        from .bench.cli import main as bench_main
+        return bench_main(argv[1:])
     p = argparse.ArgumentParser(prog="hx", description="LLM-HX — orquestração híbrida (nuvem planeja, local executa)")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd")
@@ -129,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
         print(cfg.api_token())
         return 0
     if args.cmd == "bench":
-        from .bench.runner import main as bench_main
+        from .bench.cli import main as bench_main
         return bench_main(args.rest)
     p.print_help()
     return 1

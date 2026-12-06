@@ -66,6 +66,11 @@ CREATE TABLE IF NOT EXISTS orchestrator_runs(
 CREATE TABLE IF NOT EXISTS approvals(
   id TEXT PRIMARY KEY, ts REAL, project_id TEXT, task_id TEXT, kind TEXT, request TEXT,
   status TEXT, decided_at REAL, decided_by TEXT);
+CREATE TABLE IF NOT EXISTS bench_results(
+  id TEXT PRIMARY KEY, ts REAL, job TEXT, scenario TEXT, task TEXT, orchestrator TEXT, executor_model TEXT,
+  project_id TEXT, status TEXT, seconds REAL, cloud_input INTEGER, cloud_output INTEGER, cloud_cached INTEGER,
+  cost_usd REAL, cost_kind TEXT, local_input INTEGER, local_output INTEGER, passed INTEGER, visible_passed INTEGER,
+  tasks INTEGER, attempts INTEGER, failures INTEGER, interventions INTEGER, errors TEXT, hardware TEXT, notes TEXT);
 CREATE TABLE IF NOT EXISTS nodes(
   id TEXT PRIMARY KEY, name TEXT, url TEXT, token_hash TEXT, status TEXT, capabilities TEXT,
   last_seen REAL, created_at REAL);
@@ -487,6 +492,35 @@ class Store:
     def get_orch_run(self, oid: str) -> dict | None:
         row = self.one("SELECT * FROM orchestrator_runs WHERE id=?", (oid,))
         return dict(row) if row else None
+
+    # ------------------------------------------------------------------ benchmarks
+    BENCH_COLS = ("id", "ts", "job", "scenario", "task", "orchestrator", "executor_model", "project_id", "status",
+                  "seconds", "cloud_input", "cloud_output", "cloud_cached", "cost_usd", "cost_kind", "local_input",
+                  "local_output", "passed", "visible_passed", "tasks", "attempts", "failures", "interventions",
+                  "errors", "hardware", "notes")
+
+    def add_bench_result(self, row: dict[str, Any]) -> None:
+        vals = []
+        for c in self.BENCH_COLS:
+            v = row.get(c)
+            if c in ("hardware", "notes"):
+                v = _j(v or {})
+            elif c in ("passed", "visible_passed"):
+                v = None if v is None else (1 if v else 0)
+            vals.append(v)
+        marks = ",".join("?" * len(self.BENCH_COLS))
+        self.x(f"INSERT INTO bench_results({','.join(self.BENCH_COLS)}) VALUES({marks})", vals)  # nosec B608 - colunas fixas
+
+    def list_bench_results(self, limit: int = 200) -> list[dict]:
+        out = []
+        for r in self.q("SELECT * FROM bench_results ORDER BY ts DESC LIMIT ?", (limit,)):
+            d = dict(r)
+            d["hardware"] = _uj(d["hardware"], {})
+            d["notes"] = _uj(d["notes"], {})
+            d["passed"] = None if d["passed"] is None else bool(d["passed"])
+            d["visible_passed"] = None if d["visible_passed"] is None else bool(d["visible_passed"])
+            out.append(d)
+        return out
 
     # ------------------------------------------------------------------ approvals
     def create_approval(self, kind: str, request: dict, project_id: str | None = None,

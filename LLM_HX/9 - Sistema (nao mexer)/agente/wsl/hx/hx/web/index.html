@@ -148,6 +148,20 @@
       <h3>Por modelo</h3><table class="table" id="rep-models"></table>
       <h3>Por agente</h3><table class="table" id="rep-agents"></table>
       <h3>Orquestradores</h3><div id="rep-orch" class="grid"></div>
+      <h3>Benchmarks (cenários A–D)</h3>
+      <div class="card">
+        <p class="small muted">A (Codex sozinho) e B (Claude Code sozinho) rodam no Windows pelo atalho <b>5-BENCHMARK</b>.
+          C e D rodam aqui. Todos são avaliados pelos mesmos testes ocultos; tokens e tempos são medidos.</p>
+        <div class="row">
+          <button class="btn" id="bench-c">Rodar C (só local)</button>
+          <button class="btn" id="bench-d-claude">Rodar D (Claude Code → local)</button>
+          <button class="btn" id="bench-d-codex">Rodar D (Codex → local)</button>
+          <button class="btn danger" id="bench-cancel">Cancelar</button>
+          <span id="bench-state" class="small muted"></span>
+        </div>
+      </div>
+      <table class="table" id="rep-bench"></table>
+      <h3>Execuções do benchmark</h3><table class="table" id="rep-bench-runs"></table>
     </section>
 
     <!-- PROJETOS -->

@@ -34,6 +34,8 @@ from ..engine.engine import Engine, LimitError
 from ..events import EventBus
 from ..hostbridge import HostBridge
 from ..mcp_server import build_mcp
+from ..bench import suite as bench_suite_mod
+from ..bench.runner import BenchRunner
 from ..metrics import current_metrics
 from ..llm.registry import ModelRegistry
 from ..orchestrators.manager import OrchestratorManager
@@ -552,6 +554,46 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
     async def index(request: Request):
         return FileResponse(WEB_DIR / "index.html")
 
+    # ------------------------------------------------------------------ benchmarks (cenários A–D)
+    bench = BenchRunner(plat)
+    plat.bench = bench
+
+    async def bench_suite(request: Request):
+        return ok({"tarefas": [bench_suite_mod.public(t) for t in bench_suite_mod.TASKS],
+                   "orquestradores": list(plat.orch.orchestrators)})
+
+    async def bench_run(request: Request):
+        b = await body(request)
+        scen = [str(x).upper() for x in (b.get("cenarios") or ["C", "D"])]
+        try:
+            job = bench.start(scen, b.get("tarefas") or None, str(b.get("orquestrador") or "claude"),
+                              float(b.get("timeout_s") or 2400))
+        except RuntimeError as exc:
+            return err(str(exc), 409)
+        except (ValueError, KeyError) as exc:
+            return err(str(exc), 400)
+        plat.audit.record("usuario", "bench.iniciar", ",".join(scen), "permitido", {"job": job["id"]})
+        return ok(job)
+
+    async def bench_status(request: Request):
+        return ok(bench.status())
+
+    async def bench_report(request: Request):
+        return ok(bench.report())
+
+    async def bench_cancel(request: Request):
+        bench.cancel()
+        return ok({"ok": True})
+
+    async def bench_solo(request: Request):
+        b = await body(request)
+        try:
+            row = await bench.ingest_solo(b)
+        except (ValueError, KeyError, PermissionError, OSError) as exc:
+            return err(str(exc), 400)
+        plat.audit.record("usuario", "bench.solo", f"{row['scenario']}/{row['task']}", "permitido", {"id": row["id"]})
+        return ok(row)
+
     routes = [
         Route("/", index), Route("/index.html", index),
         Route("/api/health", health), Route("/api/status", status),
@@ -571,6 +613,9 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         Route("/api/reports", reports), Route("/api/graph", graph), Route("/api/audit", audit),
         Route("/api/audit/{action}", audit), Route("/api/terminal", terminal, methods=["POST"]),
         Route("/api/doctor", doctor),
+        Route("/api/bench/suite", bench_suite), Route("/api/bench/run", bench_run, methods=["POST"]),
+        Route("/api/bench/status", bench_status), Route("/api/bench/report", bench_report),
+        Route("/api/bench/cancel", bench_cancel, methods=["POST"]), Route("/api/bench/solo", bench_solo, methods=["POST"]),
         Route("/api/host/next", host_next), Route("/api/host/jobs/{jid}/lines", host_lines, methods=["POST"]),
         Route("/api/host/jobs/{jid}/done", host_done, methods=["POST"]),
         Route("/api/host/metrics", host_metrics, methods=["POST"]), Route("/api/host/hello", host_hello, methods=["POST"]),

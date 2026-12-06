@@ -449,8 +449,30 @@ RENDER.reports = async () => {
   $('#rep-orch').innerHTML = `<div class="card gauge"><div class="val">${o.total}</div><div class="lbl">execuções de orquestrador (${o.ok} ok)</div></div>
     <div class="card gauge"><div class="val">${fmt(o.cloud_in)}</div><div class="lbl">tokens de entrada na nuvem</div></div>
     <div class="card gauge"><div class="val">${fmt(o.cloud_out)}</div><div class="lbl">tokens de saída na nuvem</div></div>`;
+  await renderBench();
 };
 $('#reports-refresh').addEventListener('click', () => renderView());
+
+async function renderBench() {
+  const [rep, st] = await Promise.all([GET('/api/bench/report'), GET('/api/bench/status')]);
+  const j = st.job || {};
+  $('#bench-state').textContent = j.estado === 'executando' ? `executando ${j.atual || ''}…` : (j.estado ? `último: ${j.estado} ${j.erro || ''}` : '');
+  $('#rep-bench').innerHTML = '<tr><th>cenário</th><th>execuções</th><th>testes ocultos</th><th>tempo médio</th><th>tokens nuvem (entrada/saída)</th><th>tokens locais</th><th>custo nuvem</th><th>intervenções</th></tr>' +
+    rep.resumo.map((r) => r.execucoes
+      ? `<tr><td><b>${esc(r.cenario)}</b> ${esc(r.nome)}</td><td>${r.execucoes}</td><td>${r.aprovadas_nos_testes_ocultos}/${r.execucoes}</td><td>${r.segundos_medio}s</td><td>${fmt(r.tokens_nuvem_entrada)} / ${fmt(r.tokens_nuvem_saida)}</td><td>${fmt(r.tokens_locais_total)}</td><td>US$ ${Number(r.custo_usd_total).toFixed(4)} <span class="small muted">${esc(r.tipos_de_custo.join('; '))}</span></td><td>${r.intervencoes}</td></tr>`
+      : `<tr><td><b>${esc(r.cenario)}</b> ${esc(r.nome)}</td><td>0</td><td colspan="6" class="muted">não executado</td></tr>`).join('');
+  $('#rep-bench-runs').innerHTML = '<tr><th>quando</th><th>cenário</th><th>tarefa</th><th>orquestrador</th><th>modelo local</th><th>ocultos</th><th>s</th><th>nuvem</th><th>local</th><th>estado</th></tr>' +
+    rep.resultados.slice(0, 40).map((r) => `<tr><td>${ago(r.ts)}</td><td>${esc(r.scenario)}</td><td class="mono small">${esc(r.task)}</td><td>${esc(r.orchestrator)}</td><td class="mono small">${esc(r.executor_model || '–')}</td>
+      <td>${r.passed ? '<span class="ok">passou</span>' : '<span class="bad">falhou</span>'}</td><td>${r.seconds}</td><td>${fmt(r.cloud_input + r.cloud_output)}</td><td>${fmt(r.local_input + r.local_output)}</td><td>${esc(r.status)}</td></tr>`).join('');
+}
+const benchStart = (body) => POST('/api/bench/run', body).then((d) => {
+  if (d && d.__status === 409) { toast(d.erro, true); return; }
+  toast('benchmark iniciado (veja os logs)'); renderBench();
+}).catch((e) => toast(e.message, true));
+$('#bench-c').addEventListener('click', () => benchStart({ cenarios: ['C'] }));
+$('#bench-d-claude').addEventListener('click', () => benchStart({ cenarios: ['D'], orquestrador: 'claude' }));
+$('#bench-d-codex').addEventListener('click', () => benchStart({ cenarios: ['D'], orquestrador: 'codex' }));
+$('#bench-cancel').addEventListener('click', () => POST('/api/bench/cancel').then(() => { toast('benchmark cancelado'); renderBench(); }));
 
 // ------------------------------------------------------------------ PROJETOS
 RENDER.projects = async () => {
