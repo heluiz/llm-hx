@@ -112,6 +112,13 @@ class Engine:
                     await gitops.save_and_rollback(root, r["commit_before"],
                                                    self._patch_path(proj["id"], f"{r['id']}-interrompida"))
                 self.store.finish_run(r["id"], status=FAILED, error="interrompida (reinício da plataforma)")
+            pedido = self.store.get_setting(f"cancelar:{t['id']}", "")
+            if pedido:
+                self.store.update_task(t["id"], status=CANCELLED, error=pedido, finished_at=time.time())
+                self.store.set_setting(f"cancelar:{t['id']}", "")
+                self.bus.publish("tarefa", f"cancelada (pedido anterior ao reinício): {t['title']}", "warn",
+                                 t["project_id"], t["id"])
+                continue
             self.store.update_task(t["id"], status=READY, attempts=max(0, int(t["attempts"] or 1) - 1))
             self.bus.publish("tarefa", f"retomada após reinício: {t['title']}", "warn", t["project_id"], t["id"])
 
@@ -192,6 +199,9 @@ class Engine:
             return t
         ev = self._cancel.get(task_id)
         if ev:
+            # gravado no banco: se a plataforma cair antes de o trabalhador terminar de cancelar,
+            # a retomada após o reinício respeita o pedido (não executa a tarefa de novo)
+            self.store.set_setting(f"cancelar:{task_id}", reason)
             ev.set()
         else:
             self.store.update_task(task_id, status=CANCELLED, error=reason, finished_at=time.time())
@@ -426,6 +436,7 @@ class Engine:
                                          "warn", project["id"], task_id)
                         return
                     if res.status == "cancelado" or cancel.is_set():
+                        self.store.set_setting(f"cancelar:{task_id}", "")
                         await gitops.save_and_rollback(root, base, self._patch_path(project["id"], f"{run_id}-cancelada"))
                         self.store.finish_run(run_id, status=CANCELLED, error="cancelada")
                         run_id = ""

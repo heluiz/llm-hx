@@ -126,8 +126,17 @@ class NativeExecutor:
             compact(messages, int(self.context_tokens * 0.7))
             try:
                 async with slot():
-                    out = await client.chat(model, messages, tools=schemas, temperature=self.temperature,
-                                            max_tokens=self.max_tokens)
+                    call = asyncio.ensure_future(client.chat(model, messages, tools=schemas,
+                                                             temperature=self.temperature, max_tokens=self.max_tokens))
+                    if ctx.cancel is not None:
+                        # uma resposta do modelo pode levar minutos: o cancelamento não espera por ela
+                        stop = asyncio.ensure_future(ctx.cancel.wait())
+                        await asyncio.wait({call, stop}, return_when=asyncio.FIRST_COMPLETED)
+                        stop.cancel()
+                        if not call.done():
+                            call.cancel()
+                            return done("cancelado", "cancelado pelo usuário/sistema")
+                    out = await call
             except ModelError as exc:
                 return done("erro_modelo", str(exc))
             except asyncio.CancelledError:

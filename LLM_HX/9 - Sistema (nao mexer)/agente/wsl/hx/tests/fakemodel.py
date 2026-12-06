@@ -9,6 +9,7 @@ Os tokens informados em "usage" são contados de forma determinística (tamanho/
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import socket
@@ -45,6 +46,9 @@ class FakeModel:
         name = m.group(1) if m else "padrao"
         step = sum(1 for x in msgs if x.get("role") == "assistant")
         action = self.scenarios[name](prompt, step, msgs)
+        delay = 0
+        if action[0] == "devagar":  # ("devagar", segundos, ação)
+            delay, action = action[1], action[2]
         if action[0] == "tool":
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
@@ -57,7 +61,7 @@ class FakeModel:
         return {"id": f"chatcmpl-{uuid.uuid4().hex[:8]}", "object": "chat.completion", "created": int(time.time()),
                 "model": MODEL_ID, "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                 "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 25,
-                          "total_tokens": prompt_tokens + 25}}
+                          "total_tokens": prompt_tokens + 25}, "_delay": delay}
 
     def app(self) -> Starlette:
         async def health(_: Request) -> JSONResponse:
@@ -74,7 +78,11 @@ class FakeModel:
             if self.reject_response_format and "response_format" in body:
                 self.requests.append(body)
                 return JSONResponse({"error": {"message": "response_format não suportado", "code": 400}}, status_code=400)
-            return JSONResponse(self._answer(body))
+            answer = self._answer(body)
+            delay = answer.pop("_delay", 0)
+            if delay:
+                await asyncio.sleep(delay)  # modelo "pensando" por muito tempo
+            return JSONResponse(answer)
 
         return Starlette(routes=[Route("/health", health), Route("/v1/models", models), Route("/models", models),
                                  Route("/props", props), Route("/v1/chat/completions", chat, methods=["POST"])])

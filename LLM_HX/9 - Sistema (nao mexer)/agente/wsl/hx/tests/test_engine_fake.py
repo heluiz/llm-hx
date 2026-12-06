@@ -53,6 +53,7 @@ SCENARIOS = {
         ("tool", "write_file", {"path": "verificar.sh", "content": "exit 0\n"}),
         ("tool", "finish", {"summary": "tentei sair da pasta", "status": "falhou"})),
     "falante": script(("text", "vou pensar mais um pouco " * 50)),
+    "pensativo": script(("devagar", 30, ("tool", "finish", {"summary": "fim", "status": "ok"}))),
 }
 
 
@@ -307,5 +308,42 @@ async def test_sem_servidor_de_modelo_a_tarefa_espera_sem_gastar_tentativas(cfg)
         assert done["status"] == DONE and done["attempts"] == 1, (done.get("error"), store.list_runs(t["id"]))
     finally:
         await eng.stop()
+        await reg.aclose()
+        fake.stop()
+
+
+async def test_cancelar_nao_espera_a_resposta_do_modelo(env):
+    eng, store, _ = env
+    p = await eng.create_project("pensativo", "")
+    t = eng.submit(p["id"], "Pensar [cenario:pensativo]", "", specialty="programacao")
+    await _until(lambda: store.get_task(t["id"])["status"] == RUNNING)
+    await asyncio.sleep(1.0)  # já esperando a resposta de 30 s do modelo
+    t0 = asyncio.get_running_loop().time()
+    eng.cancel(t["id"], "teste")
+    done = await eng.wait(t["id"], timeout=20)
+    assert done["status"] == CANCELLED
+    assert asyncio.get_running_loop().time() - t0 < 10
+
+
+async def test_cancelamento_pedido_antes_de_uma_queda_e_respeitado(cfg):
+    fake = FakeModel(SCENARIOS)
+    cfg.endpoints = [Endpoint(name="fake", kind="llamacpp", base_url=fake.start())]
+    store = Store(cfg.db_path)
+    bus = EventBus(store)
+    reg = ModelRegistry(cfg, store, bus)
+    eng = Engine(cfg, store, bus, reg, AuditLog(store, cfg.audit_jsonl))
+    p = await eng.create_project("queda", "")
+    base = await gitops.head(Path(p["path"]))
+    t = eng.submit(p["id"], "Algo [cenario:sucesso]", "")
+    store.create_run(t["id"], "programador", "fake-coder", "nativo", 1, base)
+    store.update_task(t["id"], status=RUNNING, attempts=1)
+    store.set_setting(f"cancelar:{t['id']}", "cancelada pelo usuário")  # o que cancel() grava
+    eng2 = Engine(cfg, store, bus, reg, AuditLog(store, cfg.audit_jsonl))
+    await eng2.start()
+    try:
+        await asyncio.sleep(2.5)
+        assert store.get_task(t["id"])["status"] == CANCELLED  # não voltou para a fila
+    finally:
+        await eng2.stop()
         await reg.aclose()
         fake.stop()
