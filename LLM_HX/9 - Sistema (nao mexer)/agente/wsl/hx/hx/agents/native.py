@@ -80,11 +80,12 @@ def compact(messages: list[dict[str, Any]], limit_tokens: int, keep_last: int = 
 
 class NativeExecutor:
     def __init__(self, max_steps: int = 40, context_tokens: int = 16384, temperature: float = 0.2,
-                 max_tokens: int = 4096, token_budget: int = 600_000):
+                 max_tokens: int = 4096, token_budget: int = 600_000, chat_extra: dict | None = None):
         self.max_steps = max_steps
         self.context_tokens = context_tokens
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.chat_extra = chat_extra
         self.token_budget = token_budget
 
     async def run(self, *, client: ChatClient, model: str, agent: dict[str, Any], task: dict[str, Any],
@@ -127,7 +128,8 @@ class NativeExecutor:
             try:
                 async with slot():
                     call = asyncio.ensure_future(client.chat(model, messages, tools=schemas,
-                                                             temperature=self.temperature, max_tokens=self.max_tokens))
+                                                             temperature=self.temperature, max_tokens=self.max_tokens,
+                                                             extra=self.chat_extra))
                     if ctx.cancel is not None:
                         # uma resposta do modelo pode levar minutos: o cancelamento não espera por ela
                         stop = asyncio.ensure_future(ctx.cancel.wait())

@@ -25,7 +25,7 @@ from ..security.policy import CommandPolicy
 from ..store import (BLOCKED, CANCELLED, DONE, FAILED, FINAL_STATES, PENDING, READY, REVIEW, RUNNING,
                      WAITING_APPROVAL, Store)
 from . import gitops
-from .router import Router
+from .router import Router, needs_reasoning
 from .verify import run_verification
 
 ENGINE_RUNNING, ENGINE_PAUSED, ENGINE_STOPPED = "executando", "pausado", "parado"
@@ -81,6 +81,19 @@ class Engine:
     @property
     def max_parallel(self) -> int:
         return int(self.setting("max_parallel_tasks", self.cfg.limits.max_parallel_tasks))
+
+    @property
+    def reasoning(self) -> str:
+        """auto | sempre | nunca — quando o modelo local deve "pensar" antes de agir."""
+        return self.setting("raciocinio", self.cfg.extra.get("raciocinio", "auto"))
+
+    def _wants_thinking(self, task: dict) -> bool:
+        mode = self.reasoning
+        if mode in ("sempre", "nunca"):
+            return mode == "sempre"
+        # auto: tarefa simples vai direto; pensa quando é complexa, pede raciocínio ou já falhou antes
+        return (int(task.get("complexity") or 2) >= 3 or needs_reasoning(task)
+                or int(task.get("attempts") or 1) > 1)
 
     # ------------------------------------------------------------------ ciclo de vida
     async def start(self) -> None:
@@ -563,11 +576,17 @@ class Engine:
                 on_usage(res.prompt_tokens, res.completion_tokens, 0)
             return res
 
+        thinking = self._wants_thinking(self.store.get_task(task["id"]) or task)  # tentativa/complexidade atuais
         native = NativeExecutor(max_steps=self.cfg.limits.native_max_steps,
                                 context_tokens=(self.registry.models[model].context
                                                 if model in self.registry.models and self.registry.models[model].context
                                                 else 16384),
-                                token_budget=self.cfg.limits.local_token_budget_per_task)
+                                token_budget=self.cfg.limits.local_token_budget_per_task,
+                                # Qwen 3.x: enable_thinking; GPT-OSS: reasoning_effort (variáveis do molde)
+                                chat_extra={"chat_template_kwargs": {"enable_thinking": thinking,
+                                                                     "reasoning_effort": "medium" if thinking else "low"}})
+        self.bus.publish("roteamento", f"raciocínio do modelo: {'ligado' if thinking else 'desligado'} ({self.reasoning})",
+                         project_id=project["id"], task_id=task["id"], agent_id=agent.get("id"))
         ctx = self._ctx(root, agent, project, task, cancel)
         try:
             return await asyncio.wait_for(

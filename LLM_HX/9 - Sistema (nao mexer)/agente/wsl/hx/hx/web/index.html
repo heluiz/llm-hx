@@ -203,6 +203,10 @@
               <option value="padrao">padrão — bloqueia destrutivo; rede pede aprovação</option>
               <option value="livre">livre — bloqueia só o crítico</option></select></label>
           <label>Tarefas em paralelo <input id="set-parallel" type="number" min="1" max="8"></label>
+          <label>Raciocínio do modelo local
+            <select id="set-reasoning"><option value="auto">automático — pensa só em tarefa complexa ou depois de uma falha</option>
+              <option value="sempre">sempre — mais qualidade, mais lento</option>
+              <option value="nunca">nunca — mais rápido</option></select></label>
           <button id="save-settings" class="btn primary">Salvar</button>
           <div id="limits" class="small mono"></div>
         </div>

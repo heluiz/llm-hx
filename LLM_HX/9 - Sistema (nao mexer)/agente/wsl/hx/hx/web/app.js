@@ -501,6 +501,7 @@ RENDER.settings = async () => {
     .forEach(([id, k]) => { $('#' + id).innerHTML = orchOptions(o.roles[k], k !== 'primary'); });
   $('#orch-avail').innerHTML = Object.values(o.available).map((x) => `<div><span class="dot ${x.available ? 'ativo' : 'falha'}"></span><b>${esc(x.name)}</b> — ${esc(x.detail)}</div>`).join('');
   $('#set-autonomy').value = s.autonomy; $('#set-policy').value = s.command_policy; $('#set-parallel').value = s.max_parallel_tasks;
+  $('#set-reasoning').value = s.raciocinio || 'auto';
   $('#limits').textContent = `sandbox: ${s.sandbox_mode} · projetos: ${s.projects_dir}\n` + Object.entries(s.limits).map(([k, v]) => `${k} = ${v}`).join('\n');
   await renderApprovals();
 };
@@ -509,7 +510,7 @@ $('#save-orch').addEventListener('click', safe(async () => {
   toast('orquestradores salvos'); await refreshCore();
 }));
 $('#save-settings').addEventListener('click', safe(async () => {
-  await PUT('/api/settings', { autonomy: $('#set-autonomy').value, command_policy: $('#set-policy').value, max_parallel_tasks: Number($('#set-parallel').value) });
+  await PUT('/api/settings', { autonomy: $('#set-autonomy').value, command_policy: $('#set-policy').value, max_parallel_tasks: Number($('#set-parallel').value), raciocinio: $('#set-reasoning').value });
   toast('ajustes salvos'); await refreshCore();
 }));
 function approvalHtml(a) {

@@ -118,6 +118,11 @@ async def test_falha_vira_retorno_e_segunda_tentativa_passa(env, cfg):
     # a 2ª tentativa recebeu o erro dos testes no prompt
     retry_prompts = [r["messages"][1]["content"] for r in fake.requests if "A verificação" in r["messages"][1]["content"]]
     assert retry_prompts and "assert" in retry_prompts[0]
+    # raciocínio automático: tarefa simples vai direto; depois de uma falha o modelo passa a "pensar"
+    first = [r for r in fake.requests if "A verificação" not in r["messages"][1]["content"]]
+    retry = [r for r in fake.requests if "A verificação" in r["messages"][1]["content"]]
+    assert all(r["chat_template_kwargs"]["enable_thinking"] is False for r in first)
+    assert all(r["chat_template_kwargs"]["enable_thinking"] is True for r in retry)
     # a tentativa ruim virou patch na pasta da plataforma (não no projeto)
     patches = list((cfg.home / "tentativas").rglob("*.patch"))
     assert patches and "a - b" in patches[0].read_text()

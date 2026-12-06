@@ -345,7 +345,8 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         return ok({"ok": True})
 
     # ------------------------------------------------------------------ ajustes, controle, aprovações
-    SETTABLE = {"autonomy": ("manual", "supervisionado", "autonomo"), "command_policy": ("restrito", "padrao", "livre")}
+    SETTABLE = {"autonomy": ("manual", "supervisionado", "autonomo"), "command_policy": ("restrito", "padrao", "livre"),
+                "raciocinio": ("auto", "sempre", "nunca")}
 
     async def settings(request: Request):
         if request.method == "PUT":
@@ -363,6 +364,7 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             return ok({"changed": changed})
         lim = cfg.limits.__dict__
         return ok({"autonomy": E.autonomy, "command_policy": E.command_policy, "max_parallel_tasks": E.max_parallel,
+                   "raciocinio": E.reasoning,
                    "limits": lim, "sandbox_mode": cfg.sandbox_mode, "projects_dir": str(cfg.projects_dir),
                    "pricing": cfg.pricing})
 
