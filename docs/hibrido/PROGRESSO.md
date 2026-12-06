@@ -34,11 +34,13 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 72 testes (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, benchmark e
+- `pytest`: 73 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, benchmark e
   os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
 - Simulação do instalador e do modo isolado no contêiner (usuários `hx`/`agente`, sudo real).
+- Clone limpo da branch, dependências instaladas com `--require-hashes` em Python 3.12.3 (o do Ubuntu
+  24.04 da distro) e 3.13: testes passando nos dois.
 
 ## Correções feitas durante a validação
 
@@ -52,6 +54,9 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 - Cancelamento esperava a resposta do modelo e não sobrevivia a um reinício → chamada interrompível e
   pedido gravado no banco.
 - Roteador mandava pedidos de código para o “testador” → regra de intenção de código.
+- Modelo pequeno “pensando” 4 096 tokens por passo → raciocínio adaptativo (`auto`/`sempre`/`nunca`).
+- Planejador local inflava o plano com tarefas não pedidas e tarefas que só rodam testes → prompt com o
+  mínimo de tarefas e descarte automático das tarefas de “só testar”.
 
 ## Próximos passos (na sua máquina)
 

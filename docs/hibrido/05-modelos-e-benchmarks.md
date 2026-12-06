@@ -18,6 +18,17 @@ Os 17 agentes usam o **mesmo** modelo carregado (trocar de modelo custa minutos 
 O registro mede tempo, sucesso e tokens/s por modelo e especialidade (aba **Relatórios**) e o roteador
 usa esse histórico.
 
+**Raciocínio adaptativo** (Configurações → Raciocínio do modelo local): no modo `automático` (padrão) a
+tarefa simples vai direto, sem “pensar em voz alta”; o modelo pensa quando a tarefa é complexa, pede
+raciocínio (depurar, investigar, projetar) ou já falhou uma vez. No contêiner de desenvolvimento, com o
+raciocínio sempre ligado, um único passo do Qwen3.5-2B em CPU chegou a 4 096 tokens (~10 min) e cortou a
+chamada de ferramenta no meio; desligado, os passos passaram a levar de 10 s a 1 min.
+
+**Comparar motores** (llama.cpp × Ollama × LM Studio): só o llama.cpp está instalado hoje. Para comparar,
+cadastre o outro servidor em `[[endpoints]]` no `config.toml`, carregue o mesmo modelo nele e rode
+`hx bench --cenarios C`; o relatório e a aba Relatórios separam por modelo/servidor. OmniRoute ficou de
+fora (ver ADR-004).
+
 ## 5.2 Benchmarks — metodologia
 
 **Cenários**

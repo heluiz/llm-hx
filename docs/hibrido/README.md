@@ -18,7 +18,7 @@ plataforma, então dá para trocar de orquestrador sem perder contexto.
 | [adr/](adr/) | Decisões de arquitetura (ADR-001 a ADR-007) |
 | [PROGRESSO.md](PROGRESSO.md) | Registro persistente do andamento: o que está pronto, testado e pendente |
 
-**Código:** `LLM_HX/9 - Sistema (nao mexer)/agente/wsl/hx` (Python 3.12, ~6 mil linhas, testes em `tests/`).
+**Código:** `LLM_HX/9 - Sistema (nao mexer)/agente/wsl/hx` (Python 3.12, ~7 mil linhas, testes em `tests/`).
 Scripts do Windows em `LLM_HX/9 - Sistema (nao mexer)/agente/hx-*.ps1`.
 
 **Rodar os testes (Linux/WSL, modo de desenvolvimento):**

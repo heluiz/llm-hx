@@ -28,8 +28,17 @@ def planner(prompt: str, step: int, msgs: list):
     return ("text", "ok")
 
 
+def planner_lento(prompt: str, step: int, msgs: list):
+    if prompt.startswith("Você planeja trabalho"):
+        return ("text", json.dumps({"tarefas": [{"key": "t1", "title": "Demorar [cenario:bench-lento]",
+                                                  "spec": "x", "specialty": "programacao"}]}))
+    return ("text", "ok")
+
+
 SCENARIOS = {
     "padrao": planner,
+    "bench-lento": script(("tool", "run", {"command": "sleep 40", "timeout_s": 60}),
+                          ("tool", "finish", {"summary": "fim", "status": "ok"})),
     "bench-t1": script(
         ("tool", "write_file", {"path": "texto.py", "content": TEXTO}),
         ("tool", "write_file", {"path": "test_texto.py",
@@ -100,3 +109,12 @@ async def test_planejador_local_sem_saida_estruturada_ainda_planeja(plat):
     assert row["passed"] is True, row
     pedidos = [r for r in plat.bench_fake.requests if r["messages"][0]["content"].startswith("Você planeja trabalho")]
     assert "response_format" in pedidos[0] and "response_format" not in pedidos[-1]
+
+
+async def test_tempo_esgotado_cancela_o_que_sobrou(plat):
+    plat.bench_fake.scenarios["padrao"] = planner_lento
+    row = await plat.bench.run_orchestrated("C", suite.get("t1-texto"), "local", timeout_s=4)
+    assert row["status"] == "tempo" and row["passed"] is False
+    abertas = [t for t in plat.store.list_tasks(row["project_id"])
+               if t["status"] not in ("concluida", "falhou", "bloqueada", "cancelada")]
+    assert abertas == []  # a fila fica livre para a próxima tarefa do benchmark

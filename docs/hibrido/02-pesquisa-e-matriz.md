@@ -44,7 +44,7 @@ por documentação oficial, repositórios e notícias de segurança (links no fi
 | A. Usar uma solução pronta (multiagents, local-agent-orchestrator, orchestrator-mcp) | Rápido | Permissões irrestritas por padrão ou instalador Windows; nenhuma mantém estado de tarefas entre orquestradores com executores locais isolados | Rejeitada |
 | B. Fazer fork do local-coding-agent | Maduro, testado, MIT | 56 mil linhas, modelo de execução e app desktop próprios; adaptar ao WSL isolado e à separação de usuários custaria mais que escrever o núcleo | Rejeitada (ideias aproveitadas) |
 | C. Construir sobre um framework (LangGraph/CrewAI/MAF) | Recursos prontos de grafo | Árvore grande de dependências num processo que guarda tokens; estado “escondido” no framework, difícil de inspecionar e de retomar com outro orquestrador | Rejeitada |
-| **D. Integrar + núcleo próprio enxuto** | CLIs oficiais como orquestradores (assinaturas já logadas, mecanismo suportado), MCP padrão, estado em SQLite legível, poucas dependências fixadas por hash, encaixa no AgenteHX existente | Mais código próprio para manter (~6 mil linhas Python) | **Escolhida** |
+| **D. Integrar + núcleo próprio enxuto** | CLIs oficiais como orquestradores (assinaturas já logadas, mecanismo suportado), MCP padrão, estado em SQLite legível, poucas dependências fixadas por hash, encaixa no AgenteHX existente | Mais código próprio para manter (~7 mil linhas Python) | **Escolhida** |
 
 ## 2.4 Fontes
 

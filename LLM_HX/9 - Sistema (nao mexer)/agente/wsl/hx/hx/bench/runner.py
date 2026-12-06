@@ -116,6 +116,17 @@ class BenchRunner:
                 break
             await asyncio.sleep(2)
         seconds = time.monotonic() - t0
+        # o que sobrou (tempo esgotado) é cancelado: só conta o que foi entregue e commitado, e a fila
+        # fica livre para a próxima tarefa do benchmark
+        for t in self.store.list_tasks(project["id"]):
+            if t["status"] not in FINAL_STATES:
+                try:
+                    self.engine.cancel(t["id"], "benchmark: tempo esgotado", by="benchmark")
+                except ValueError:
+                    pass
+        end = time.monotonic() + 90
+        while time.monotonic() < end and any(t["status"] == RUNNING for t in self.store.list_tasks(project["id"])):
+            await asyncio.sleep(1)
         run = self.store.get_orch_run(run_id) or {}
         usage = self.store.usage_summary(project["id"])
         chk = await self.check(project, task)
