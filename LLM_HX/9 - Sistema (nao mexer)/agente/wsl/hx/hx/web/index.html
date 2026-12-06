@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM-HX · Orquestração híbrida</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="login" class="overlay hidden">
+  <div class="card login-card">
+    <div class="brand big"><span class="logo">◆</span> LLM-HX</div>
+    <p>Cole o token de acesso (aparece ao abrir pelo atalho, ou com <code>hx token</code>).</p>
+    <input id="login-token" type="password" autocomplete="off" placeholder="token">
+    <button id="login-go" class="btn primary">Entrar</button>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> LLM-HX <span class="ver" id="ver"></span></div>
+  <select id="project-select" title="Projeto atual"></select>
+  <span id="engine-pill" class="pill">…</span>
+  <span id="bridge-pill" class="pill dim" title="Ponte com o Windows">ponte</span>
+  <div class="grow"></div>
+  <label class="mini">Orquestrador
+    <select id="top-orch"></select>
+  </label>
+  <label class="mini">Autonomia
+    <select id="top-autonomy">
+      <option value="manual">manual</option>
+      <option value="supervisionado">supervisionado</option>
+      <option value="autonomo">autônomo</option>
+    </select>
+  </label>
+  <button id="btn-pause" class="btn">Pausar</button>
+  <button id="btn-resume" class="btn">Retomar</button>
+  <button id="btn-emergency" class="btn danger" title="Derruba agentes e orquestradores na hora">■ PARADA DE EMERGÊNCIA</button>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" id="nav">
+    <a data-view="chat" class="active">Chat</a>
+    <a data-view="kanban">Kanban</a>
+    <a data-view="agents">Agentes</a>
+    <a data-view="models">Modelos</a>
+    <a data-view="map">Mapa de comunicação</a>
+    <a data-view="terminal">Terminal</a>
+    <a data-view="logs">Logs</a>
+    <a data-view="resources">Recursos</a>
+    <a data-view="usage">Tokens e custos</a>
+    <a data-view="reports">Relatórios</a>
+    <a data-view="projects">Projetos</a>
+    <a data-view="settings">Ajustes e permissões</a>
+    <a data-view="audit">Auditoria</a>
+  </nav>
+
+  <main id="main">
+    <!-- CHAT -->
+    <section id="view-chat" class="view active">
+      <div class="view-head"><h2>Chat com o orquestrador</h2>
+        <span class="hint" id="chat-hint">Peça um projeto: o orquestrador planeja, os agentes locais executam.</span></div>
+      <div id="chat-log" class="chat-log"></div>
+      <form id="chat-form" class="chat-form">
+        <div class="row">
+          <input id="chat-project-name" placeholder="Nome do projeto novo (opcional)">
+          <select id="chat-class" title="Classificação dos dados">
+            <option value="interno">interno</option><option value="publico">público</option>
+            <option value="pessoal">pessoal</option><option value="sensivel">sensível (só local)</option>
+            <option value="secreto">secreto (só local)</option>
+          </select>
+          <select id="chat-orch" title="Orquestrador desta mensagem"></select>
+        </div>
+        <textarea id="chat-input" rows="3" placeholder="Ex.: Crie uma API em Python que converte moedas, com testes."></textarea>
+        <div class="row end"><button class="btn primary" type="submit">Enviar ▸</button></div>
+      </form>
+    </section>
+
+    <!-- KANBAN -->
+    <section id="view-kanban" class="view">
+      <div class="view-head"><h2>Quadro de tarefas</h2>
+        <button id="kanban-new" class="btn">+ Tarefa manual</button></div>
+      <form id="task-form" class="card hidden">
+        <div class="row"><input id="tf-title" placeholder="Título" required>
+          <select id="tf-spec"></select>
+          <select id="tf-agent"><option value="">agente automático</option></select></div>
+        <textarea id="tf-desc" rows="3" placeholder="O que fazer (arquivos, comportamento esperado)"></textarea>
+        <textarea id="tf-accept" rows="2" placeholder="Critérios de aceite (opcional)"></textarea>
+        <div class="row end"><button class="btn primary" type="submit">Criar</button></div>
+      </form>
+      <div id="kanban" class="kanban"></div>
+    </section>
+
+    <!-- AGENTES -->
+    <section id="view-agents" class="view">
+      <div class="view-head"><h2>Agentes</h2><div class="legend" id="agent-legend"></div></div>
+      <div id="agents" class="grid cards"></div>
+    </section>
+
+    <!-- MODELOS -->
+    <section id="view-models" class="view">
+      <div class="view-head"><h2>Modelos locais</h2><button id="models-refresh" class="btn">Atualizar</button></div>
+      <div id="servers" class="grid"></div>
+      <h3>Servidos agora</h3>
+      <table class="table" id="models-table"></table>
+      <h3>Catálogo do Windows (C:\LLM\models)</h3>
+      <table class="table" id="catalog-table"></table>
+    </section>
+
+    <!-- MAPA -->
+    <section id="view-map" class="view">
+      <div class="view-head"><h2>Mapa de comunicação</h2><span class="hint">quem delegou para quem, e com qual modelo</span></div>
+      <svg id="map" class="map" viewBox="0 0 1000 560" preserveAspectRatio="xMidYMid meet"></svg>
+    </section>
+
+    <!-- TERMINAL -->
+    <section id="view-terminal" class="view">
+      <div class="view-head"><h2>Terminal integrado</h2><span class="hint">roda na pasta do projeto, na área isolada, sob a política de comandos</span></div>
+      <pre id="term-out" class="terminal"></pre>
+      <form id="term-form" class="row"><span class="prompt">$</span><input id="term-input" autocomplete="off" placeholder="python3 -m pytest -q"><button class="btn">Executar</button></form>
+    </section>
+
+    <!-- LOGS -->
+    <section id="view-logs" class="view">
+      <div class="view-head"><h2>Logs em tempo real</h2>
+        <label class="mini"><input type="checkbox" id="logs-project-only"> só o projeto atual</label>
+        <input id="logs-filter" placeholder="filtrar…"></div>
+      <div id="logs" class="logs"></div>
+    </section>
+
+    <!-- RECURSOS -->
+    <section id="view-resources" class="view">
+      <div class="view-head"><h2>Recursos</h2><span class="hint" id="res-source"></span></div>
+      <div class="grid gauges" id="gauges"></div>
+      <canvas id="res-chart" width="1000" height="220" class="chart"></canvas>
+    </section>
+
+    <!-- TOKENS -->
+    <section id="view-usage" class="view">
+      <div class="view-head"><h2>Tokens e custos</h2><span class="hint">custos são estimativas (equivalente em API); assinaturas não cobram por token</span></div>
+      <div class="grid" id="usage-cards"></div>
+      <table class="table" id="usage-table"></table>
+    </section>
+
+    <!-- RELATÓRIOS -->
+    <section id="view-reports" class="view">
+      <div class="view-head"><h2>Relatórios de desempenho</h2><button id="reports-refresh" class="btn">Atualizar</button></div>
+      <h3>Por modelo</h3><table class="table" id="rep-models"></table>
+      <h3>Por agente</h3><table class="table" id="rep-agents"></table>
+      <h3>Orquestradores</h3><div id="rep-orch" class="grid"></div>
+    </section>
+
+    <!-- PROJETOS -->
+    <section id="view-projects" class="view">
+      <div class="view-head"><h2>Projetos</h2></div>
+      <form id="project-form" class="row card">
+        <input id="pf-name" placeholder="Nome do projeto" required>
+        <input id="pf-desc" placeholder="Descrição">
+        <select id="pf-class"><option value="interno">interno</option><option value="publico">público</option>
+          <option value="pessoal">pessoal</option><option value="sensivel">sensível</option><option value="secreto">secreto</option></select>
+        <button class="btn primary">Criar</button>
+      </form>
+      <table class="table" id="projects-table"></table>
+      <h3>Execuções de orquestradores</h3>
+      <table class="table" id="orch-runs-table"></table>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="view-settings" class="view">
+      <div class="view-head"><h2>Ajustes e permissões</h2></div>
+      <div class="grid two">
+        <div class="card">
+          <h3>Orquestradores</h3>
+          <label>Principal <select id="set-primary" class="orch-select"></select></label>
+          <label>Secundário <select id="set-secondary" class="orch-select"></select></label>
+          <label>Contingência <select id="set-fallback" class="orch-select"></select></label>
+          <label>Revisor <select id="set-reviewer" class="orch-select"></select></label>
+          <button id="save-orch" class="btn primary">Salvar orquestradores</button>
+          <div id="orch-avail" class="small"></div>
+        </div>
+        <div class="card">
+          <h3>Autonomia e segurança</h3>
+          <label>Nível de autonomia
+            <select id="set-autonomy"><option value="manual">manual — pede aprovação para tudo que é arriscado</option>
+              <option value="supervisionado">supervisionado — pede aprovação para rede/instalação</option>
+              <option value="autonomo">autônomo — só bloqueia o crítico (sempre bloqueado)</option></select></label>
+          <label>Política de comandos dos agentes
+            <select id="set-policy"><option value="restrito">restrito — lista fechada, sem rede</option>
+              <option value="padrao">padrão — bloqueia destrutivo; rede pede aprovação</option>
+              <option value="livre">livre — bloqueia só o crítico</option></select></label>
+          <label>Tarefas em paralelo <input id="set-parallel" type="number" min="1" max="8"></label>
+          <button id="save-settings" class="btn primary">Salvar</button>
+          <div id="limits" class="small mono"></div>
+        </div>
+      </div>
+      <div class="card"><h3>Aprovações pendentes</h3><div id="approvals"></div></div>
+      <div class="card"><h3>Diagnóstico do ambiente</h3><button id="doctor-run" class="btn">Rodar diagnóstico</button><pre id="doctor" class="mono small scroll"></pre></div>
+    </section>
+
+    <!-- AUDITORIA -->
+    <section id="view-audit" class="view">
+      <div class="view-head"><h2>Auditoria</h2><button id="audit-verify" class="btn">Verificar integridade</button><span id="audit-status" class="pill dim"></span></div>
+      <table class="table" id="audit-table"></table>
+    </section>
+  </main>
+
+  <aside class="rightbar">
+    <div class="card compact"><h4>Recursos</h4><div id="mini-res"></div></div>
+    <div class="card compact"><h4>Aprovações</h4><div id="mini-approvals" class="small">nenhuma</div></div>
+    <div class="card compact grow"><h4>Atividade</h4><div id="mini-log" class="mini-log"></div></div>
+  </aside>
+</div>
+
+<div id="modal" class="overlay hidden"><div class="card modal-card"><button id="modal-close" class="btn close">✕</button><div id="modal-body"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
