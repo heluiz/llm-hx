@@ -16,7 +16,7 @@ Configuração da IA que roda no notebook Predator (RTX 4070 Laptop, 8 GB): mode
 
 ## Agente local
 
-Fica em `LLM_HX/4 - Agente (tarefas longas)`. Roda numa distro WSL separada (AgenteHX, Ubuntu 24.04), sem acesso ao disco C:, sem abrir programas do Windows e sem sudo. Tem dois modos:
+Fica em `LLM_HX/4 - Agente (tarefas longas)`. Roda numa distro WSL separada (AgenteHX, Ubuntu 24.04), sem acesso ao disco C:, sem abrir programas do Windows e sem sudo. Três agentes à escolha, todos falando só com o modelo local: OpenCode (padrão), Claude Code e Qwen Code. Tem dois modos:
 
 - **Chat** (`4-CONVERSAR-COM-O-AGENTE`): você digita os pedidos e acompanha cada passo.
 - **Sozinho** (`3-RODAR-AGENTE`): um loop de rodadas, sempre com contexto limpo, pega a próxima tarefa do `PLAN.md`, confere com o `verificar.sh` e faz commit. Aguenta horas ou dias.
@@ -24,6 +24,12 @@ Fica em `LLM_HX/4 - Agente (tarefas longas)`. Roda numa distro WSL separada (Age
 Os scripts do Windows e o `config.json` (pausa do pregão, modelo e agente padrão) ficam em `LLM_HX/9 - Sistema (nao mexer)/agente/`. A subpasta `wsl/` vai para `/opt/agente-hx` dentro da distro; os atalhos levam a versão nova sozinhos quando o kit muda. O guia completo é o `COMO-USAR.txt` da pasta do agente.
 
 O modelo indicado para o agente é o Qwen3.6-35B-A3B oficial, que o `INSTALAR-ATUALIZAR` baixa; as versões abliterated erram mais nas chamadas de ferramenta. O `INSTALAR-ATUALIZAR` também baixa, como opção, o Qwen3-Coder-30B-A3B (especialista em código) e o GPT-OSS-20B (MoE menor e rápido), cada um nas versões oficial e destravada; os atalhos ficam em `1 - Texto (LLMs)` (5 a 8) e todos aparecem no menu do `1-LIGAR-SERVIDOR` (os ainda não baixados saem como aviso). O molde de conversa original dos Qwen 3.5 em diante recusa uma segunda mensagem de sistema, e o OpenCode e o Claude Code mandam essa mensagem: cada pedido voltava com erro 500 e os agentes repetiam até desistir. Por isso o `1-LIGAR-SERVIDOR` liga o llama-server com um molde corrigido (`agente/templates/`), que põe essa mensagem no lugar em que ela chegou. Para um modelo novo, ele confere o molde no primeiro uso e, se precisar, corrige e religa uma vez.
+
+O Qwen4-35B-A3B oficial (dez/2026, atalho 9 em `1 - Texto (LLMs)`) é o mais forte nas tarefas de agente e lê texto, imagens e vídeo (vídeo precisa do ffmpeg).
+
+Melhorias de dez/2026 no agente: o plugin DCP no OpenCode tira do contexto o que já não serve e resume trechos longos, então a conversa dura mais antes de encher os 64 mil tokens; o Serena (MCP) acha e edita código por símbolo; a busca na web usa um SearXNG que roda só no PC (127.0.0.1), liga quando o agente precisa e desliga sozinho. Serena e busca ficam ligados só no chat, a menos que o `config.json` diga `sempre`.
+
+NinjaScript: o `nt8-compilar` (com o .NET 10 SDK) compila os .cs do projeto junto com uma cópia somente leitura do `Documentos\NinjaTrader 8\bin\Custom`, do mesmo jeito que o NinjaTrader (C# 12, .NET Framework 4.8), sem abrir o NinjaTrader. O `2-NOVO-PROJETO` tem um modelo de projeto NinjaScript em que o `verificar.sh` já compila.
 
 Plugins e MCPs (`wsl/extras/`, instalados sozinhos na distro): REA para engenharia reversa (comando `rea` e skill), com o Ghidra e o JADX copiados do `C:\tools` e o Java 21; as skills do Ponytail (licença MIT); skills de segurança defensiva (`analise-binario`, `revisao-seguranca`, `triagem-ameaca`, `estudo-ctf`); o Pyright, com o plugin `pyright-lsp` no Claude Code; e bibliotecas Python para Word, Excel e PDF. O Node.js e os pacotes npm são baixados na instalação e não ficam neste repositório.
 

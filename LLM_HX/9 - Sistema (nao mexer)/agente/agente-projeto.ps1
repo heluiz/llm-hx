@@ -6,6 +6,7 @@ param(
     [string] $Acao = 'andamento'
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
+. (Join-Path $PSScriptRoot 'root-transfer.ps1')
 $cfg = Get-AgConfig
 $distro = "$($cfg.distro)"
 $port = [int]$cfg.porta
@@ -49,16 +50,19 @@ function Select-Projeto {
 
 function Select-Agente {
     $defaultAgent = "$($cfg.agentePadrao)"
-    if ($defaultAgent -ne 'claude') { $defaultAgent = 'opencode' }
+    if (@('claude', 'qwen') -notcontains $defaultAgent) { $defaultAgent = 'opencode' }
     Write-Host ''
     Write-Host '  1) OpenCode     (open source; prompt menor, sobra mais contexto - recomendado)'
     Write-Host '  2) Claude Code  (o programa da Anthropic, falando so com o seu modelo local)'
+    Write-Host '  3) Qwen Code    (feito pela Qwen para os modelos Qwen; prompt maior que o do OpenCode)'
     $defaultNum = 1
     if ($defaultAgent -eq 'claude') { $defaultNum = 2 }
+    if ($defaultAgent -eq 'qwen') { $defaultNum = 3 }
     $agentAnswer = Read-Host ('Qual agente [Enter = {0}]' -f $defaultNum)
     $agentName = $defaultAgent
     if ($agentAnswer -match '^\s*1\s*$') { $agentName = 'opencode' }
     if ($agentAnswer -match '^\s*2\s*$') { $agentName = 'claude' }
+    if ($agentAnswer -match '^\s*3\s*$') { $agentName = 'qwen' }
     return $agentName
 }
 
@@ -86,7 +90,12 @@ switch ($Acao) {
         if (-not $projName) { throw 'Nome vazio.' }
         $useExample = Read-Host 'Criar com o EXEMPLO pronto (calculadora de risco/retorno em Python, bom para o 1o teste)? [s/N]'
         $novoArgs = @('-d', $distro, '--cd', '~', '-e', "$AgWslKit/bin/agente-novo.sh", $projName)
-        if ($useExample -match '^\s*[sSyY]') { $novoArgs += '--exemplo' }
+        if ($useExample -match '^\s*[sSyY]') {
+            $novoArgs += '--exemplo'
+        } else {
+            $useNt8 = Read-Host 'E um projeto de NinjaScript (indicador/estrategia do NinjaTrader 8)? [s/N]'
+            if ($useNt8 -match '^\s*[sSyY]') { $novoArgs += '--ninjatrader' }
+        }
         $ErrorActionPreference = 'Continue'
         & wsl.exe @novoArgs
         $novoExit = $LASTEXITCODE
@@ -106,6 +115,7 @@ switch ($Acao) {
         Write-Host '=== Rodar o agente (sozinho, ate terminar) ===' -ForegroundColor Cyan
         $projName = Select-Projeto 'Numero do projeto'
         $agentName = Select-Agente
+        Sync-AgNt8 $cfg $distro
         Show-AvisoServidor 'O agente fica esperando e comeca sozinho quando o servidor responder.'
         $host.UI.RawUI.WindowTitle = "Agente HX - $projName ($agentName)"
         Write-Host ''
@@ -117,7 +127,7 @@ switch ($Acao) {
                       '--tentativas', "$($cfg.tentativasPorTarefa)",
                       '--minutos', "$($cfg.minutosPorRodada)",
                       '--rodadas', "$($cfg.rodadasMaximas)",
-                      '--porta', "$port")
+                      '--porta', "$port") + (Get-AgFerramentasArgs $cfg 'loop')
         $ErrorActionPreference = 'Continue'
         & wsl.exe @loopArgs
         $loopExit = $LASTEXITCODE
@@ -138,10 +148,11 @@ switch ($Acao) {
         Write-Host 'e roda comandos dentro da distro isolada, sempre com o seu modelo local.'
         $projName = Select-Projeto 'Conversar em qual projeto' -ComRascunho
         $agentName = Select-Agente
+        Sync-AgNt8 $cfg $distro
         Show-AvisoServidor 'A conversa abre sozinha assim que o servidor responder.'
         $host.UI.RawUI.WindowTitle = "Agente HX - conversa - $projName ($agentName)"
         $chatArgs = @('-d', $distro, '--cd', '~', '-e', "$AgWslKit/bin/agente-conversar.sh", $projName,
-                      '--agente', $agentName, '--porta', "$port")
+                      '--agente', $agentName, '--porta', "$port") + (Get-AgFerramentasArgs $cfg 'conversa')
         $ErrorActionPreference = 'Continue'
         & wsl.exe @chatArgs
         $chatExit = $LASTEXITCODE

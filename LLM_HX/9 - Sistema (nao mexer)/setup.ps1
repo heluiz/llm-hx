@@ -24,7 +24,7 @@ function Say([string]$Msg, [string]$Color = 'Cyan') {
 # Baixa com curl.exe (nativo no Windows 10/11) para "<arquivo>.part", com retomada.
 # So renomeia para o nome final quando o tamanho bate - arquivo incompleto nunca e usado.
 # Retorna $true se o arquivo final esta completo.
-function Save-Download([string]$Url, [string]$OutFile, [long]$Size, [string]$Label) {
+function Save-Download([string]$Url, [string]$OutFile, [long]$Size, [string]$Label, [string]$Sha256 = '') {
     if ((Test-Path $OutFile) -and ((Get-Item $OutFile).Length -eq $Size)) {
         Write-Host "   ja baixado: $Label" -ForegroundColor Green
         return $true
@@ -32,9 +32,37 @@ function Save-Download([string]$Url, [string]$OutFile, [long]$Size, [string]$Lab
     $part = "$OutFile.part"
     if ((Test-Path $part) -and ((Get-Item $part).Length -gt $Size)) { Remove-Item $part -Force }
     Write-Host ("   baixando {0} ({1:N2} GB)..." -f $Label, ($Size / 1GB))
-    & curl.exe -L --fail --retry 10 --retry-delay 5 -C - -o $part $Url
-    $curlExit = $LASTEXITCODE
+    # A conexao com o Hugging Face as vezes cai ou trava no meio de um arquivo grande: retoma sozinho de onde
+    # parou (ate 30 vezes, enquanto estiver avancando) e larga uma conexao parada ha 2 minutos.
+    $curlExit = 0
+    $tryCount = 0
+    $stuckCount = 0
+    while (($tryCount -lt 30) -and ($stuckCount -lt 3)) {
+        $tryCount++
+        $sizeBefore = 0
+        if (Test-Path $part) { $sizeBefore = (Get-Item $part).Length }
+        & curl.exe -L --fail --retry 10 --retry-delay 5 --speed-limit 1024 --speed-time 120 -C - -o $part $Url
+        $curlExit = $LASTEXITCODE
+        $sizeAfter = 0
+        if (Test-Path $part) { $sizeAfter = (Get-Item $part).Length }
+        if (($curlExit -eq 0) -or ($sizeAfter -ge $Size)) { break }
+        if ($sizeAfter -gt $sizeBefore) { $stuckCount = 0 } else { $stuckCount++ }
+        if (($tryCount -lt 30) -and ($stuckCount -lt 3)) {
+            Write-Host ("   a conexao caiu em {0:N2} de {1:N2} GB (curl {2}); retomando em 10 s..." -f ($sizeAfter / 1GB), ($Size / 1GB), $curlExit) -ForegroundColor Yellow
+            Start-Sleep -Seconds 10
+        }
+    }
     if ((Test-Path $part) -and ((Get-Item $part).Length -eq $Size)) {
+        if ($Sha256) {
+            # Confere a impressao digital (SHA256) publicada no Hugging Face: pega arquivo corrompido no download.
+            Write-Host "   conferindo SHA256 de $Label (pode levar 1-2 min)..."
+            $gotSha = (Get-FileHash -Path $part -Algorithm SHA256).Hash.ToLower()
+            if ($gotSha -ne $Sha256.ToLower()) {
+                Remove-Item $part -Force
+                Write-Warning "SHA256 nao confere em $Label (arquivo corrompido no download). Apaguei; rode o instalador de novo."
+                return $false
+            }
+        }
         if (Test-Path $OutFile) { Remove-Item $OutFile -Force }
         Move-Item -Path $part -Destination $OutFile
         Write-Host "   ok: $Label" -ForegroundColor Green
@@ -121,7 +149,12 @@ $plan = @(
        Want = @('gpt-oss-20b-F16\.gguf$') },
     # GPT-OSS-20B DESTRAVADO (merge experimental "NEO" do DavidAU): menos previsivel; para teste/chat manual (~11.8 GB).
     @{ Repo = 'DavidAU/OpenAi-GPT-oss-20b-HERETIC-uncensored-NEO-Imatrix-gguf'; Dir = 'gpt-oss-20b-heretic';
-       Want = @('NEOPlus-Uncensored-IQ4_NL\.gguf$') }
+       Want = @('NEOPlus-Uncensored-IQ4_NL\.gguf$') },
+    # Qwen4-35B-A3B OFICIAL (Qwen, dez/2026, Apache 2.0): 35B com 3B ativos; le texto, imagens e (com ffmpeg) video.
+    # Vem em 2 arquivos: o modelo (~23.7 GB) e a tabela de n-gramas (~11.5 GB), que fica no SSD e e lida aos pedacos.
+    # Leitor de imagens: ~0.9 GB. Precisa do llama.cpp b12973 ou mais novo (este instalador ja baixa o mais recente).
+    @{ Repo = 'unsloth/Qwen4-35B-A3B-GGUF'; Dir = 'qwen4-35b-a3b';
+       Want = @('UD-Q4_K_M-00001-of-00002\.gguf$', 'UD-Q4_K_M-00002-of-00002\.gguf$', '^mmproj-F16\.gguf$') }
 )
 
 $problems = 0
@@ -141,7 +174,7 @@ foreach ($item in $plan) {
         $remote   = $hits[0]
         $fileName = Split-Path $remote.path -Leaf
         $fileUrl  = "https://huggingface.co/$($item.Repo)/resolve/main/$($remote.path)?download=true"
-        $ok = Save-Download -Url $fileUrl -OutFile (Join-Path $destDir $fileName) -Size $remote.size -Label $fileName
+        $ok = Save-Download -Url $fileUrl -OutFile (Join-Path $destDir $fileName) -Size $remote.size -Label $fileName -Sha256 "$($remote.lfs.oid)"
         if (-not $ok) { $problems++ }
     }
 }

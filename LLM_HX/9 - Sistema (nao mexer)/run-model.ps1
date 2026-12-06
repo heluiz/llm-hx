@@ -4,7 +4,7 @@
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
 param(
     [Parameter(Mandatory = $true)] [string] $Dir,   # pasta do modelo dentro de C:\LLM\models
-    [ValidateSet('qwen', 'gemma', 'coder', 'gptoss')] [string] $Preset = 'qwen',
+    [ValidateSet('qwen', 'qwen4', 'gemma', 'coder', 'gptoss')] [string] $Preset = 'qwen',
     [int] $Ctx = 32768,
     [switch] $Vision,
     [int] $Port = 8080
@@ -35,6 +35,8 @@ if ($portBusy) { throw "A porta $Port ja esta em uso (outro modelo aberto?). Fec
 # Ajuste medido no seu PC pelo 4-OTIMIZAR.bat (se existir): margem de VRAM, lote e threads.
 $threadCount = '8'                                  # padrao: so os 8 P-cores (E-cores atrasam)
 $tunedArgs   = @()
+$tunedMtp    = -1                                   # Qwen4: tokens extras do MTP medidos pelo OTIMIZAR (-1 = padrao)
+$tunedKvQ8   = $false                               # Qwen4: cache de contexto em q8_0 so se o OTIMIZAR achar melhor
 $tunedNote   = 'padrao (rode 4-OTIMIZAR.bat para ajustar ao seu PC)'
 $tunedFile   = Join-Path (Join-Path $Root 'tuned') "$Dir.json"
 if (Test-Path $tunedFile) {
@@ -43,7 +45,11 @@ if (Test-Path $tunedFile) {
         if ($tunedCfg.fitTarget) { $tunedArgs += @('--fit-target', "$($tunedCfg.fitTarget)") }
         if ($tunedCfg.ubatch)    { $tunedArgs += @('-ub', "$($tunedCfg.ubatch)") }
         if ($tunedCfg.threads)   { $threadCount = "$($tunedCfg.threads)" }
-        if ($tunedCfg.loadMode) {
+        if ($null -ne $tunedCfg.mtp)  { $tunedMtp = [int]$tunedCfg.mtp }
+        if ($null -ne $tunedCfg.kvq8) { $tunedKvQ8 = [bool]$tunedCfg.kvq8 }
+        # Cache dos especialistas mais usados na placa (medido pelo OTIMIZAR; o fitTarget salvo ja reserva o espaco dele).
+        if ($tunedCfg.moeCacheMiB -and ([int]$tunedCfg.moeCacheMiB -gt 0)) { $tunedArgs += @('--moe-cache-mib', "$([int]$tunedCfg.moeCacheMiB)") }
+        if ($tunedCfg.loadMode -and ($Preset -ne 'qwen4')) {
             # Modo "RAM" so se houver memoria livre agora (ex.: NinjaTrader aberto pode consumir); senao usa mmap.
             $needMiB = [int]$tunedCfg.ramMiB + 2048
             $freeMiB = $null
@@ -68,13 +74,24 @@ $llamaArgs = @(
     '--host', '127.0.0.1', '--port', "$Port",
     '-c', "$Ctx",
     '--fit', 'on',                                  # calcula sozinho quanto do modelo cabe nos 8 GB (resto vai p/ RAM)
-    '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
     '--parallel', '1',                              # 1 usuario: contexto inteiro para voce
     '--threads', $threadCount,
     '--jinja',
     '--log-file', (Join-Path $logDir "$Dir.log")    # copia do log em LLM_HX\logs (para diagnostico)
 )
 $llamaArgs += $tunedArgs
+if ($Preset -eq 'qwen4') {
+    # Qwen4: a tabela de n-gramas (11,5 GB) fica no SSD e e lida aos pedacos - nada dela vai para a RAM fixa nem para a placa.
+    $llamaArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')   # sem -ot: com ele o --fit desiste (veja tune.ps1)
+    # Cache de contexto: o do Qwen4 ja e pequeno; q8_0 so se o OTIMIZAR achar mais rapido.
+    if ($tunedKvQ8) { $llamaArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
+    # MTP (o modelo adianta tokens e confere): padrao 1 token extra; o OTIMIZAR mede sem, 1 e 2.
+    $mtpN = 1
+    if ($tunedMtp -ge 0) { $mtpN = $tunedMtp }
+    if ($mtpN -gt 0) { $llamaArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
+} else {
+    $llamaArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+}
 if ($Preset -eq 'gemma') {
     $llamaArgs += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '64', '--min-p', '0')
 } elseif ($Preset -eq 'coder') {
@@ -83,6 +100,9 @@ if ($Preset -eq 'gemma') {
 } elseif ($Preset -eq 'gptoss') {
     # GPT-OSS (OpenAI): amostragem neutra recomendada
     $llamaArgs += @('--temp', '1.0', '--top-p', '1.0', '--top-k', '0')
+} elseif ($Preset -eq 'qwen4') {
+    # Qwen4 com raciocinio (recomendado pela Qwen): temperatura 1.0, top-p 0.95, top-k 20
+    $llamaArgs += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
 } else {
     $llamaArgs += @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
 }
@@ -92,6 +112,14 @@ if ($Vision) {
         $llamaArgs += @('--mmproj', $mmprojFile.FullName, '--no-mmproj-offload')
     } else {
         Write-Host 'Aviso: projetor de visao (mmproj) nao encontrado; iniciando so com texto.' -ForegroundColor Yellow
+    }
+}
+if ($Vision -and ($Preset -eq 'qwen4') -and $mmprojFile) {
+    # Video: o llama.cpp usa o ffmpeg e o ffprobe do PATH para tirar os quadros do video.
+    if ((Get-Command 'ffmpeg' -ErrorAction SilentlyContinue) -and (Get-Command 'ffprobe' -ErrorAction SilentlyContinue)) {
+        Write-Host 'Le texto, imagens e video.' -ForegroundColor Cyan
+    } else {
+        Write-Host 'Le texto e imagens. Para ler video, instale o ffmpeg (ffmpeg e ffprobe no PATH).' -ForegroundColor Yellow
     }
 }
 

@@ -31,7 +31,7 @@ if (Get-Process -Name 'llama-server' -ErrorAction SilentlyContinue) {
 
 Write-Host ''
 Write-Host '=== LLM-HX: otimizacao de desempenho ===' -ForegroundColor Cyan
-Write-Host 'Leva uns 15-20 minutos. Deixe o notebook na tomada, em modo Desempenho/Turbo (PredatorSense),'
+Write-Host 'Leva uns 45-60 minutos. Deixe o notebook na tomada, em modo Desempenho/Turbo (PredatorSense),'
 Write-Host 'e evite usar programas pesados (jogos, NinjaTrader em pregao) enquanto mede.'
 try {
     $battery = Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop | Select-Object -First 1
@@ -49,13 +49,30 @@ $modelList = @(
     @{ Dir = 'qwen3-coder-30b-a3b';         Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'qwen3-coder-30b-a3b-heretic'; Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'gpt-oss-20b';                 Kind = 'moe'; Ctx = 32768 },
-    @{ Dir = 'gpt-oss-20b-heretic';         Kind = 'moe'; Ctx = 32768 }
+    @{ Dir = 'gpt-oss-20b-heretic';         Kind = 'moe'; Ctx = 32768 },
+    @{ Dir = 'qwen4-35b-a3b';               Kind = 'moe'; Ctx = 32768; Qwen4 = $true }
 )
+$allModelCount = $modelList.Count
 if ($Only) {
     $onlyDirs  = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     $modelList = @($modelList | Where-Object { $onlyDirs -contains $_.Dir })
     if ($modelList.Count -eq 0) { throw "Nenhum modelo conhecido em -Only: $($onlyDirs -join ', ')" }
+} elseif ([Environment]::UserInteractive) {
+    # Sem -Only: pergunta quais modelos medir (Enter = todos). Bom para medir so um modelo novo.
+    Write-Host ''
+    Write-Host 'Quais modelos otimizar?'
+    for ($menuIdx = 0; $menuIdx -lt $modelList.Count; $menuIdx++) {
+        Write-Host ('  {0}) {1}' -f ($menuIdx + 1), $modelList[$menuIdx].Dir)
+    }
+    $menuAnswer = Read-Host 'Numero(s) separados por virgula [Enter = todos]'
+    $pickedIdx = @("$menuAnswer" -split '[,; ]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ - 1 } |
+                   Where-Object { ($_ -ge 0) -and ($_ -lt $modelList.Count) } | Select-Object -Unique)
+    if ($pickedIdx.Count -gt 0) {
+        $modelList = @($pickedIdx | ForEach-Object { $modelList[$_] })
+        Write-Host ('Vou medir: {0}' -f (($modelList | ForEach-Object { $_.Dir }) -join ', ')) -ForegroundColor Cyan
+    }
 }
+$partialRun = ($modelList.Count -lt $allModelCount)
 
 $genPrompt = 'Escreva um relatorio detalhado sobre a historia do mercado financeiro brasileiro, com datas e exemplos.'
 $ppBuilder = New-Object System.Text.StringBuilder
@@ -83,26 +100,49 @@ function Wait-Ready($ServerProc) {
 }
 
 # $LoadMode: '' = padrao (mmap, le o arquivo sob demanda) | 'none' = carrega a parte da CPU direto na RAM
-function Measure-Config($Info, $ModelFile, [int]$FitMiB, [int]$Ubatch, [int]$Threads, [string]$LoadMode = '') {
+# $Mtp / $KvQ8: so para o Qwen4 (tokens extras do MTP; cache de contexto em q8_0 em vez de f16).
+# $MoeCache: MiB do cache de especialistas na placa (--moe-cache-mib); 0 = desligado.
+function Measure-Config($Info, $ModelFile, [int]$FitMiB, [int]$Ubatch, [int]$Threads, [string]$LoadMode = '', [int]$Mtp = 0, [bool]$KvQ8 = $false, [int]$MoeCache = 0) {
     $carga = 'mmap'
     if ($LoadMode -eq 'none') { $carga = 'ram' }
     $tag     = '{0}_margem{1}_ub{2}_t{3}_{4}' -f $Info.Dir, $FitMiB, $Ubatch, $Threads, $carga
+    $extraTxt = ''
+    if ($Info.Qwen4) {
+        $kvTxt = 'f16'
+        if ($KvQ8) { $kvTxt = 'q8_0' }
+        $tag += ('_mtp{0}_kv{1}' -f $Mtp, $kvTxt)
+        $extraTxt = (', MTP {0}, cache {1}' -f $Mtp, $kvTxt)
+    }
+    if ($MoeCache -gt 0) {
+        $tag += ('_moe{0}' -f $MoeCache)
+        $extraTxt += (', cache MoE {0} MiB' -f $MoeCache)
+    }
     $logFile = Join-Path $logDir "$tag.log"
     $res = [ordered]@{ Fit = $FitMiB; Ub = $Ubatch; Threads = $Threads; Carga = $carga; Gen = 0.0; PP = 0.0; Score = 99999.0; ScoreRaw = 99999.0;
-                       Ok = $false; Layers = '?'; GpuMiB = 0; CpuMiB = 0; Note = '' }
-    Write-Host ("   testando margem {0} MiB, lote {1}, threads {2}, carga {3} ..." -f $FitMiB, $Ubatch, $Threads, $carga) -NoNewline
+                       Ok = $false; Layers = '?'; GpuMiB = 0; CpuMiB = 0; Note = ''; Mtp = $Mtp; KvQ8 = $KvQ8; MoeCache = $MoeCache }
+    Write-Host ("   testando margem {0} MiB, lote {1}, threads {2}, carga {3}{4} ..." -f $FitMiB, $Ubatch, $Threads, $carga, $extraTxt) -NoNewline
     if (Test-Path $logFile) { Remove-Item $logFile -Force }
     $srvArgs = @(
         '-m', ('"{0}"' -f $ModelFile.FullName),
         '--host', '127.0.0.1', '--port', "$benchPort",
         '-c', "$($Info.Ctx)",
-        '--fit', 'on', '--fit-target', "$FitMiB",
+        '--fit', 'on', '--fit-target', "$($FitMiB + $MoeCache)",   # o --fit nao conta com o cache MoE: a margem cresce junto
         '-ub', "$Ubatch",
-        '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
         '--parallel', '1', '--threads', "$Threads",
         '--log-file', ('"{0}"' -f $logFile), '-lv', '4'
     )
     if ($LoadMode) { $srvArgs += @('--load-mode', $LoadMode) }
+    if ($Info.Qwen4) {
+        # Qwen4: tabela de n-gramas no SSD (lida aos pedacos), nunca carregada inteira na RAM nem na placa.
+        # Ela ja fica na CPU sozinha (e camada de entrada). Nada de -ot aqui: com -ot o --fit desiste e o
+        # modelo inteiro vai para a placa, transbordando para a RAM compartilhada (5 tok/s).
+        $srvArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')
+        if ($KvQ8) { $srvArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
+        if ($Mtp -gt 0) { $srvArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$Mtp") }
+    } else {
+        $srvArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+    }
+    if ($MoeCache -gt 0) { $srvArgs += @('--moe-cache-mib', "$MoeCache") }
     $srvProc = Start-Process -FilePath $serverExe -ArgumentList ($srvArgs -join ' ') -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $logDir 'console-out.txt') -RedirectStandardError (Join-Path $logDir 'console-err.txt')
     try {
@@ -112,7 +152,12 @@ function Measure-Config($Info, $ModelFile, [int]$FitMiB, [int]$Ubatch, [int]$Thr
             [void](Invoke-Llama '/completion' @{ prompt = 'Ola, tudo bem?'; n_predict = 48; cache_prompt = $false })   # aquecimento
             $bestGen = 0.0
             for ($rep = 0; $rep -lt 2; $rep++) {
-                $out = Invoke-Llama '/completion' @{ prompt = $genPrompt; n_predict = 192; ignore_eos = $true; cache_prompt = $false; temperature = 0 }
+                $genBody = @{ prompt = $genPrompt; n_predict = 192; ignore_eos = $true; cache_prompt = $false; temperature = 0 }
+                if ($Info.Qwen4) {
+                    # amostragem de uso real (o MTP acerta mais com temperatura 0 e o resultado sairia otimista)
+                    $genBody = @{ prompt = $genPrompt; n_predict = 192; ignore_eos = $true; cache_prompt = $false; temperature = 1.0; top_p = 0.95; top_k = 20; seed = 42 }
+                }
+                $out = Invoke-Llama '/completion' $genBody
                 if ($out.timings.predicted_per_second -gt $bestGen) { $bestGen = [double]$out.timings.predicted_per_second }
             }
             # Leitura: texto longo cortado em ate 3000 tokens (e no maximo metade do contexto do modelo).
@@ -156,6 +201,7 @@ function Measure-Config($Info, $ModelFile, [int]$FitMiB, [int]$Ubatch, [int]$Thr
             }
         }
     }
+    if ($res.Ok -and $extraTxt) { $res.Note = $extraTxt.TrimStart(',', ' ') }
     if ($res.Ok) {
         Write-Host (" {0} tok/s gerando, {1} tok/s lendo" -f $res.Gen, $res.PP) -ForegroundColor Green
     } else {
@@ -193,12 +239,37 @@ foreach ($info in $modelList) {
         $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub 16
         [void]$results.Add($cand)
         if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.98))) { $winner = $cand }
-        # 3a etapa: parte da CPU direto na RAM (sugestao do proprio llama.cpp) so se for >= 3% melhor - usa mais RAM.
-        $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads 'none'
+        if ($info.Qwen4) {
+            # Qwen4: sem o teste de "RAM" (puxaria tambem a tabela de n-gramas: 35 GB nao cabem em 32 GB).
+            # 3a etapa: cache de contexto em q8_0; 4a: MTP com 1 e 2 tokens extras. Cada um so fica se for >= 3% melhor.
+            $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads '' 0 $true
+            [void]$results.Add($cand)
+            if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
+            foreach ($mtpTry in @(1, 2)) {
+                $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads '' $mtpTry $winner.KvQ8
+                [void]$results.Add($cand)
+                if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
+            }
+        } else {
+            # 3a etapa: parte da CPU direto na RAM (sugestao do proprio llama.cpp) so se for >= 3% melhor - usa mais RAM.
+            $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads 'none'
+            [void]$results.Add($cand)
+            if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
+        }
+        # Ultima etapa: cache dos especialistas mais usados na placa (--moe-cache-mib). O --fit nao conta com ele,
+        # entao a margem de VRAM cresce do mesmo tamanho. Testa 1536 MiB; se ajudar (>= 3%), tenta 3072 MiB.
+        $winnerLoadArg = ''
+        if ($winner.Carga -eq 'ram') { $winnerLoadArg = 'none' }
+        $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads $winnerLoadArg $winner.Mtp $winner.KvQ8 1536
         [void]$results.Add($cand)
-        if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
+        if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) {
+            $winner = $cand
+            $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads $winnerLoadArg $winner.Mtp $winner.KvQ8 3072
+            [void]$results.Add($cand)
+            if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
+        }
     }
-    $baseline = @($results | Where-Object { $_.Ok -and $_.Fit -eq 1024 -and $_.Ub -eq 512 -and $_.Threads -eq 8 -and $_.Carga -eq 'mmap' }) | Select-Object -First 1
+    $baseline = @($results | Where-Object { $_.Ok -and $_.Fit -eq 1024 -and $_.Ub -eq 512 -and $_.Threads -eq 8 -and $_.Carga -eq 'mmap' -and ($_.Mtp -eq 0) -and (-not $_.KvQ8) -and ($_.MoeCache -eq 0) }) | Select-Object -First 1
     if ($winner -and $baseline -and ($winner.ScoreRaw -gt ($baseline.ScoreRaw * 0.97))) {
         $winner = $baseline   # ganho < 3% e ruido de medicao: fica com o padrao (mais folga de VRAM)
     }
@@ -215,12 +286,15 @@ foreach ($info in $modelList) {
     if ($winner) {
         $winnerLoad = ''
         if ($winner.Carga -eq 'ram') { $winnerLoad = 'none' }
-        $tunedCfg = [ordered]@{ fitTarget = $winner.Fit; ubatch = $winner.Ub; threads = $winner.Threads;
+        $tunedCfg = [ordered]@{ fitTarget = ($winner.Fit + $winner.MoeCache); ubatch = $winner.Ub; threads = $winner.Threads;
                                 loadMode = $winnerLoad; ramMiB = $winner.CpuMiB;
                                 gen_tok_s = $winner.Gen; pp_tok_s = $winner.PP; data = (Get-Date -Format 'yyyy-MM-dd HH:mm') }
+        if ($info.Qwen4) { $tunedCfg['mtp'] = $winner.Mtp; $tunedCfg['kvq8'] = $winner.KvQ8 }
+        if ($info.Kind -eq 'moe') { $tunedCfg['moeCacheMiB'] = $winner.MoeCache }   # fitTarget acima ja inclui o cache
         $tunedCfg | ConvertTo-Json | Set-Content -Path (Join-Path $tunedDir "$($info.Dir).json") -Encoding ASCII
         $tunedCount++
         $line = '  * escolhido: margem {0} MiB, lote {1}, {2} threads, carga {3} -> {4} tok/s gerando, {5} tok/s lendo' -f $winner.Fit, $winner.Ub, $winner.Threads, $winner.Carga, $winner.Gen, $winner.PP
+        if ($winner.Note) { $line += ('  [{0}]' -f $winner.Note) }
         if ($baseline) { $line += ('  (antes: {0} / {1})' -f $baseline.Gen, $baseline.PP) }
         [void]$report.Add($line)
         Write-Host $line -ForegroundColor Green
@@ -231,6 +305,27 @@ foreach ($info in $modelList) {
 }
 
 $reportFile = Join-Path $outDir 'resultado.txt'
+if ($partialRun -and (Test-Path $reportFile)) {
+    # Rodada parcial: o relatorio continua mostrando os modelos que nao foram medidos agora.
+    $testedDirs = @($modelList | ForEach-Object { $_.Dir })
+    $keptLines = New-Object System.Collections.ArrayList
+    $keepBlock = $false
+    foreach ($oldLine in @(Get-Content -Path $reportFile)) {
+        if ($oldLine -match '^Modelo: (\S+)') {
+            $keepBlock = ($testedDirs -notcontains $Matches[1])
+            if ($keepBlock) { [void]$keptLines.Add('') }
+        } elseif (($oldLine -eq '') -or ($oldLine -match '^(LLM-HX|Msg tipica|---)')) {
+            if ($oldLine -ne '') { $keepBlock = $false }   # cabecalho do relatorio antigo
+            continue
+        }
+        if ($keepBlock) { [void]$keptLines.Add($oldLine) }
+    }
+    if ($keptLines.Count -gt 0) {
+        [void]$report.Add('')
+        [void]$report.Add('--- Medidos antes (nao foram testados nesta rodada) ---')
+        foreach ($keptLine in $keptLines) { [void]$report.Add($keptLine) }
+    }
+}
 $report | Set-Content -Path $reportFile -Encoding ASCII
 Write-Host ''
 Write-Host "Relatorio salvo em: $reportFile" -ForegroundColor Cyan

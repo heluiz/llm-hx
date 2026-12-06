@@ -1,7 +1,8 @@
 # LLM-HX Agente - instalacao (uma vez). Pode rodar de novo: so refaz o que falta e atualiza os scripts.
 # Cria uma distro WSL separada ("AgenteHX", Ubuntu 24.04) onde o agente trabalha isolado do Windows:
 # sem acesso ao disco C:, sem abrir programas do Windows e sem sudo. Instala OpenCode e Claude Code
-# (versoes fixas), que conversam so com o seu llama-server local.
+# (versoes fixas), que conversam so com o seu llama-server local; os extras trazem o Qwen Code (3o agente),
+# DCP, Serena, busca na web local e o .NET; o NinjaTrader 8 (se instalado) vai para o nt8-compilar.
 # Compativel com Windows PowerShell 5.1. Mantenha este arquivo so com ASCII.
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
 param(
@@ -130,7 +131,8 @@ try {
     [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'rm', '-rf', '/opt/agente-hx-novo'))
     if ($instExit -ne 0) { throw "A instalacao dentro da distro falhou (codigo $instExit). Veja as mensagens acima e rode de novo." }
 
-    # ---------- 5b. plugins, MCPs e ferramentas extras: REA (+ Ghidra e JADX do C:\tools), Ponytail, Pyright
+    # ---------- 5b. plugins, MCPs e ferramentas extras: REA (+ Ghidra e JADX do C:\tools), Ponytail, Pyright,
+    #              Qwen Code, DCP, Serena, busca na web (SearXNG local) e .NET (nt8-compilar)
     # Falha aqui nao derruba nada: o agente funciona sem os extras, e o ATUALIZAR-SCRIPTS tenta de novo.
     if ("$($cfg.extras)" -eq 'False') {
         Write-Host ''
@@ -140,8 +142,8 @@ try {
         $stampNow = Invoke-Wsl @('-d', $distro, '--cd', '~', '-e', 'cat', '/opt/agente-hx-extras/.versao')
         $extrasCurrent = ($stampNow.Code -eq 0) -and ("$($stampNow.Text)".Trim() -eq $extrasStamp)
         if (-not ($Auto -and $extrasCurrent)) {
-            Say 'Plugins e MCPs do agente: REA (+ Ghidra e JADX do seu C:\tools), Ponytail e Pyright...'
-            if (-not $extrasCurrent) { Write-Host '   Na primeira vez leva alguns minutos (baixa o Node.js, o REA e o Java).' -ForegroundColor Yellow }
+            Say 'Plugins e MCPs do agente: REA, Ponytail, Pyright, Qwen Code, DCP, Serena, busca na web e .NET...'
+            if (-not $extrasCurrent) { Write-Host '   Quando tem coisa nova leva alguns minutos (baixa ate ~1 GB: .NET, Serena, SearXNG, Qwen Code...).' -ForegroundColor Yellow }
             $prepX = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'umask 077; rm -rf /opt/agente-hx-staging && mkdir -m 700 /opt/agente-hx-staging')
             if($prepX.Code -ne 0){throw 'Nao consegui preparar a passagem privada dos extras'}
             $toolsDir = 'C:\tools'
@@ -195,6 +197,9 @@ try {
             }
         }
     }
+
+    # ---------- 5c. NinjaTrader 8: copia do seu Custom para o nt8-compilar (so quando mudou algo)
+    Sync-AgNt8 $cfg $distro
 
     if ($Auto) {
         Write-Host 'Scripts atualizados.' -ForegroundColor Green

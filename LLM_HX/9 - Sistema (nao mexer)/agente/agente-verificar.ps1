@@ -32,6 +32,10 @@ $cfg = $null
 try { $cfg = Get-AgConfig; Mark-Ok 'config.json lido' } catch { Mark-Bad $_.Exception.Message }
 if ($cfg) {
     Mark-Info ("distro {0} | porta {1} | contexto {2} | agente padrao {3} | modelo padrao {4}" -f $cfg.distro, $cfg.porta, $cfg.contexto, $cfg.agentePadrao, $cfg.modeloPadrao)
+    Mark-Info ("ferramentas: dcp {0} | serena {1} | busca na web {2} | copia do NinjaTrader {3}" -f (Get-AgCfgValue $cfg 'dcp' 'True'), (Get-AgCfgValue $cfg 'serena' 'conversa'), (Get-AgCfgValue $cfg 'buscaWeb' 'conversa'), (Get-AgCfgValue $cfg 'copiaNinjaTrader' 'True'))
+    $nt8Found = Get-AgNt8Pastas
+    if ($nt8Found) { Mark-Ok "NinjaTrader 8 encontrado (Custom em $($nt8Found.Custom))" }
+    else { Mark-Info 'NinjaTrader 8 nao encontrado: o nt8-compilar fica sem a copia do Custom' }
     try {
         $inWindow = Test-AgPregao $cfg (Get-Date)
         Mark-Ok ("pausa do pregao: {0} {1}-{2} (agora: {3})" -f $cfg.pausaPregao.dias, $cfg.pausaPregao.inicio, $cfg.pausaPregao.fim, $(if ($inWindow) { 'DENTRO da pausa' } else { 'fora da pausa' }))

@@ -48,10 +48,12 @@ mkdir -p /opt/agente-hx
 cp -r "$ORIGEM"/. /opt/agente-hx/
 chown -R root:root /opt/agente-hx
 chmod -R u=rwX,go=rX /opt/agente-hx
-chmod 755 /opt/agente-hx/bin/*.sh /opt/agente-hx/instalar.sh
+chmod 755 /opt/agente-hx/bin/* /opt/agente-hx/instalar.sh
 for s in /opt/agente-hx/bin/agente-*.sh; do
   ln -sf "$s" "/usr/local/bin/$(basename "$s" .sh)"
 done
+# nt8-compilar: confere se o NinjaScript compila como no NinjaTrader 8 (usa o .NET e a copia do Custom dos extras)
+ln -sf /opt/agente-hx/bin/nt8-compilar.py /usr/local/bin/nt8-compilar
 
 cat > /etc/profile.d/agente-hx.sh <<'EOF'
 # Agente HX: ferramentas no PATH e sem atualizacao automatica
@@ -60,13 +62,13 @@ export OPENCODE_DISABLE_AUTOUPDATE=1
 export DISABLE_AUTOUPDATER=1
 EOF
 
-# Regras que valem em todo projeto, nos dois agentes: economizar contexto do modelo local e usar o REA
-# pelo comando. Um arquivo seu (sem a marca do kit na 1a linha) nao e trocado.
-passo "Regras globais do agente (OpenCode e Claude Code)"
+# Regras que valem em todo projeto, nos tres agentes: economizar contexto do modelo local, usar o REA
+# pelo comando, nt8-compilar e busca na web. Um arquivo seu (sem a marca do kit na 1a linha) nao e trocado.
+passo "Regras globais do agente (OpenCode, Claude Code e Qwen Code)"
 REGRAS=/opt/agente-hx/prompts/regras-globais.md
 MARCA='<!-- agente-hx: regras globais'
-install -d -o "$USUARIO" -g "$USUARIO" "/home/$USUARIO/.config" "/home/$USUARIO/.config/opencode" "/home/$USUARIO/.claude"
-for alvo in "/home/$USUARIO/.config/opencode/AGENTS.md" "/home/$USUARIO/.claude/CLAUDE.md"; do
+install -d -o "$USUARIO" -g "$USUARIO" "/home/$USUARIO/.config" "/home/$USUARIO/.config/opencode" "/home/$USUARIO/.claude" "/home/$USUARIO/.qwen"
+for alvo in "/home/$USUARIO/.config/opencode/AGENTS.md" "/home/$USUARIO/.claude/CLAUDE.md" "/home/$USUARIO/.qwen/AGENTS.md"; do
   if [ -e "$alvo" ] && ! head -n 1 "$alvo" | grep -qF "$MARCA"; then
     echo "  $alvo: ja tem um arquivo seu, deixei como esta"
     continue

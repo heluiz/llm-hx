@@ -18,8 +18,8 @@ Dois jeitos de usar:
 As peças:
   SERVIDOR  -> o seu llama.cpp com um dos seus modelos (1-LIGAR-SERVIDOR)
   AGENTE    -> o programa que lê arquivos, edita e roda comandos:
-               OpenCode (padrão) ou Claude Code, os dois falando só com
-               o seu modelo local
+               OpenCode (padrão), Claude Code ou Qwen Code, os três
+               falando só com o seu modelo local
   LOOP      -> só no modo sozinho: chama o agente de novo, com a memória
                limpa, a cada rodada: pega a próxima tarefa do PLAN.md,
                confere com o verificar.sh e salva no git. É isso que
@@ -28,7 +28,9 @@ As peças:
 O agente trabalha numa distro WSL separada (AgenteHX): não enxerga o
 disco C:, não abre programas do Windows e não tem sudo. Ele ainda tem
 rede (internet e serviços locais); no modo sozinho as ferramentas de
-navegação ficam desligadas e no chat ele pede antes de abrir um site.
+navegação e de busca ficam desligadas (padrão). No chat ele pesquisa
+na web pela busca local e, no OpenCode e no Claude Code, pergunta antes
+de abrir uma página.
 
 
 ---------------------------------------------------------------------
@@ -126,13 +128,17 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
     Não gostou? Abra de novo e peça: "desfaça as mudanças da última
     conversa".
 
- OpenCode ou Claude Code no chat:
+ OpenCode, Claude Code ou Qwen Code no chat:
    OpenCode      roda os comandos sem perguntar (está na distro
                  isolada); pergunta antes de apagar pasta (rm -r), de
                  git push/reset e de abrir site.
    Claude Code   a mesma tela que você já conhece. Altera arquivos sem
                  perguntar, mas pede confirmação antes de cada comando
                  (1 = sim, 2 = sim e não perguntar mais esse comando).
+   Qwen Code     feito pela Qwen para os modelos Qwen. Altera arquivos
+                 sem perguntar e pede confirmação antes de cada
+                 comando. O prompt dele é maior que o do OpenCode:
+                 sobra um pouco menos de contexto.
 
  Bom saber:
    - Não dá para conversar num projeto em que o 3-RODAR-AGENTE está
@@ -141,8 +147,8 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
    - O modelo atende um pedido por vez: com o 3 rodando em outro
      projeto, os dois ficam mais lentos.
    - A conversa vai enchendo o contexto (64K). Para assunto novo,
-     comece outra: no OpenCode Ctrl+X e depois N; no Claude Code
-     /clear. Ou saia e abra o 4 de novo.
+     comece outra: no OpenCode Ctrl+X e depois N; no Claude Code e
+     no Qwen Code /clear. Ou saia e abra o 4 de novo.
    - Projeto grande, que leva dias: use o chat para escrever o SPEC.md
      e o PLAN.md junto com ele, saia e rode o 3 (modo sozinho).
 
@@ -167,9 +173,26 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
    Pyright         o agente vê os erros de Python logo depois de
                    editar (no Claude Code, pelo plugin pyright-lsp)
    Python          bibliotecas para criar Word, Excel e PDF
+   Qwen Code       o 3º agente (opção 3 no 3-RODAR e no 4-CONVERSAR)
+   DCP             plugin do OpenCode que tira do contexto o que já
+                   não serve (leitura repetida, erro antigo) e resume
+                   trechos longos: a conversa dura mais antes de
+                   encher os 64K
+   Serena          MCP que acha e edita código por símbolo (função,
+                   classe): o agente lê menos arquivo inteiro. No
+                   Claude Code e no Qwen Code ele pede confirmação,
+                   como os comandos.
+   Busca na web    SearXNG rodando só no seu PC (127.0.0.1) + MCP com
+                   as ferramentas searxng_web_search (pesquisa) e
+                   web_url_read (lê uma página). Liga sozinho quando
+                   o agente precisa e desliga uns 30 s depois.
+   .NET 10         SDK oficial da Microsoft, para o nt8-compilar
+                   (veja NINJASCRIPT mais abaixo)
 
  Onde funciona: nos dois modos (chat e sozinho), com as skills, o
- Pyright e o comando rea no terminal.
+ Pyright e o comando rea no terminal. O DCP vale no OpenCode, nos dois
+ modos. Serena e busca na web: só no chat (padrão); para ligar também
+ no modo sozinho, troque para "sempre" no config.json (veja AJUSTES).
  O MCP do REA fica DESLIGADO: ele descreve 207 ferramentas em todo
  pedido, uns 60 mil tokens, quase todo o contexto de 64 mil do modelo.
  Com ele ligado, o agente passava a maior parte do tempo resumindo a
@@ -180,6 +203,8 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
    ponytail review nas mudanças de hoje
    use a skill revisao-seguranca neste código
    faça a triagem desse relatório de ameaça e tire os IOCs
+   pesquise na web como o AddDataSeries funciona no NinjaTrader 8
+   use o Serena para achar quem chama a função calcular_total
  As skills de segurança são para alvos que você tem direito de
  analisar (laboratório, amostra sua, CTF). Copie o alvo para a
  pasta do projeto antes (o agente não enxerga o seu C:).
@@ -205,9 +230,11 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
                  dentro da distro (peça que eu configuro).
    Cada plugin ou MCP gasta contexto do modelo local: poucos e bons.
 
- Regras gerais dos dois agentes (economizar contexto, REA pelo
- comando): ~/.config/opencode/AGENTS.md e ~/.claude/CLAUDE.md, dentro
- da distro. Para mudar, edite e apague a 1ª linha (a marca do kit).
+ Regras gerais dos três agentes (economizar contexto, REA pelo
+ comando, nt8-compilar, busca na web): ~/.config/opencode/AGENTS.md,
+ ~/.claude/CLAUDE.md e ~/.qwen/AGENTS.md, dentro da distro. Para
+ mudar, edite e apague a 1ª linha (a marca do kit). O mesmo vale para
+ ~/.config/opencode/dcp.jsonc (ajustes do DCP).
 
 
 ---------------------------------------------------------------------
@@ -217,6 +244,9 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
     Na primeira vez, responda "s" para criar o EXEMPLO (uma
     calculadora de risco/retorno em Python). Serve para testar a
     montagem inteira antes de um projeto de verdade.
+    Projeto de NinjaScript? Responda "n" no exemplo e "s" na pergunta
+    seguinte: o verificar.sh passa a compilar com o nt8-compilar (veja
+    NINJASCRIPT mais abaixo).
  2. A pasta do projeto abre no Explorer. Num projeto seu, edite (à mão
     ou pedindo no 4-CONVERSAR):
     SPEC.md       o que construir. No modo sozinho o agente não pode
@@ -241,6 +271,7 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
       1) OpenCode    (recomendado: prompt menor, sobra mais contexto)
       2) Claude Code (o programa da Anthropic, falando só com o seu
                       modelo local)
+      3) Qwen Code   (o da Qwen, feito para os modelos Qwen)
  2. Deixe a janela aberta (pode minimizar). A cada rodada aparece:
       rodada 7 | tarefa: T03 ... | tentativa 2/4
         OK em 0h 12min: tarefa concluida e verificada (commit feito)
@@ -284,6 +315,33 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
 
 
 ---------------------------------------------------------------------
+ NINJASCRIPT (NinjaTrader 8) - nt8-compilar
+---------------------------------------------------------------------
+ O agente confere se o NinjaScript compila do mesmo jeito que o
+ NinjaTrader (C# 12, .NET Framework 4.8), sem abrir o NinjaTrader:
+   nt8-compilar   compila os .cs da pasta do projeto JUNTO com uma
+                  cópia do seu Documentos\NinjaTrader 8\bin\Custom
+                  (os seus indicadores e os do próprio NinjaTrader)
+                  e mostra primeiro os erros dos arquivos do projeto.
+ A cópia do Custom vai sozinha para dentro da distro quando você abre
+ o 3 ou o 4 (e no ATUALIZAR-SCRIPTS), só se algo mudou (segundos).
+ O agente só lê essa cópia: ele nunca mexe no seu NinjaTrader.
+ Para não copiar: "copiaNinjaTrader": false no config.json.
+
+ Como usar:
+   1. 2-NOVO-PROJETO -> "n" no exemplo -> "s" em NinjaScript.
+   2. No projeto, use as MESMAS pastas do Custom (Indicators\...,
+      Strategies\...). Um arquivo com o mesmo caminho (ou o mesmo
+      nome) de um que já existe no NinjaTrader SUBSTITUI aquele na
+      compilação: para mudar um indicador seu, copie o .cs dele para
+      o projeto e peça a mudança.
+   3. Pronto? Copie os .cs do projeto (8-ABRIR-PROJETOS) para
+      Documentos\NinjaTrader 8\bin\Custom, nas mesmas pastas, e
+      compile no NinjaTrader (F5 no editor de NinjaScript).
+ No chat também funciona: "rode o nt8-compilar e corrija os erros".
+
+
+---------------------------------------------------------------------
  AJUSTES  (9 - Sistema (nao mexer)\agente\config.json)
 ---------------------------------------------------------------------
  Abra no Bloco de Notas. Mantenha as aspas e as vírgulas. Vale na
@@ -294,7 +352,14 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
    pausarSeNinjaTraderAberto   true = desliga o modelo sempre que o
                          NinjaTrader estiver aberto.
    modeloPadrao          o modelo que vem marcado no 1-LIGAR-SERVIDOR.
-   agentePadrao          "opencode" ou "claude" (vem marcado no 3 e no 4).
+   agentePadrao          "opencode", "claude" ou "qwen" (vem marcado no
+                         3 e no 4).
+   dcp                   true = plugin DCP no OpenCode (poda o
+                         contexto); false desliga.
+   serena, buscaWeb      "conversa" (só no chat, padrão), "sempre"
+                         (chat e modo sozinho) ou "nunca".
+   copiaNinjaTrader      true = leva a cópia do Custom do NinjaTrader
+                         para o nt8-compilar; false = não leva.
    contexto              65536 (64K). Abaixo de 32768 não funciona.
                          131072 (128K): o agente lembra mais e resume
                          a conversa menos vezes, mas usa mais placa de
@@ -353,6 +418,13 @@ navegação ficam desligadas e no chat ele pede antes de abrir um site.
                                          contexto e cada passo levava ~1
                                          min; agora fica desligado. Se
                                          continuar, rode o 9-DIAGNOSTICO.
+ "nt8-compilar: falta a copia do         Abra o 3 ou o 4 com o
+  NinjaTrader"                           NinjaTrader 8 instalado (ou
+                                         rode o ATUALIZAR-SCRIPTS).
+ Busca na web sem resultado              Sem internet na hora ou os
+                                         buscadores recusaram. O log
+                                         fica em ~/.agente-hx/searxng,
+                                         dentro da distro.
  Notebook dormiu                         A janela do 1 impede suspender,
                                          mas fechar a tampa pode dormir.
                                          Na tomada, deixe a tampa aberta

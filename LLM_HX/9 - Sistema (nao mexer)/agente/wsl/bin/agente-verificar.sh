@@ -50,6 +50,22 @@ if [ -n "${GHIDRA_INSTALL_DIR:-}" ] && [ -d "$GHIDRA_INSTALL_DIR" ]; then ok "Gh
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then ok "Java: $("$JAVA_HOME/bin/java" -version 2>&1 | grep -v '^Picked up' | head -n1)"; else obs "Java: nao"; fi
 if [ -n "${REA_JADX_MCP_JAR:-}" ] && [ -f "$REA_JADX_MCP_JAR" ]; then ok "JADX: $(basename "$REA_JADX_MCP_JAR")"; else obs "JADX: nao (so faz falta para apps Android)"; fi
 if command -v pyright-langserver >/dev/null 2>&1; then ok "pyright (erros de Python depois de editar)"; else obs "pyright: nao"; fi
+npm_v() { jq -r '.version // empty' "$EX/npm/lib/node_modules/$1/package.json" 2>/dev/null; }
+if command -v qwen >/dev/null 2>&1; then ok "Qwen Code $(npm_v @qwen-code/qwen-code) (3o agente: comando qwen)"; else obs "Qwen Code: nao instalado"; fi
+if [ -n "$(npm_v @tarquinen/opencode-dcp)" ]; then ok "DCP $(npm_v @tarquinen/opencode-dcp) (plugin do OpenCode que poda o contexto)"; else obs "DCP: nao instalado"; fi
+serena_v="$(find "$EX/serena/lib" -maxdepth 3 -type d -name 'serena_agent-*.dist-info' 2>/dev/null | head -n1 | sed -E 's/.*serena_agent-(.*)\.dist-info/\1/')"
+if [ -x "$EX/serena/bin/serena" ] && [ -n "$serena_v" ]; then ok "Serena $serena_v (MCP: codigo por simbolo)"; else obs "Serena: nao instalado"; fi
+if [ -x "$EX/searxng/venv/bin/python" ] && [ -d "$EX/searxng/fonte/searx" ] && [ -n "$(npm_v mcp-searxng)" ]; then
+  ok "busca na web: SearXNG local $(cat "$EX/searxng/VERSAO" 2>/dev/null) + mcp-searxng $(npm_v mcp-searxng)"
+else
+  obs "busca na web (SearXNG): nao instalada"
+fi
+if [ -x "$EX/dotnet/dotnet" ]; then ok "SDK do .NET $("$EX/dotnet/dotnet" --version 2>/dev/null | head -n1) (para o nt8-compilar)"; else obs "SDK do .NET: nao instalado (nt8-compilar nao funciona sem ele)"; fi
+if [ -d "$EX/nt8/custom" ]; then
+  ok "copia do NinjaTrader: $(find "$EX/nt8/custom/" -name '*.cs' | wc -l) arquivos .cs, $(find "$EX/nt8/ref/" -name '*.dll' | wc -l) DLLs ($(sed -n 's/^copiado em: //p' "$EX/nt8/INFO.txt" 2>/dev/null))"
+else
+  obs "copia do NinjaTrader: ainda nao (vem do Windows quando o NinjaTrader 8 esta instalado)"
+fi
 skills_ok=""
 for s in reverse-engineer-anything ponytail ponytail-review ponytail-audit ponytail-debt \
          analise-binario revisao-seguranca triagem-ameaca estudo-ctf; do

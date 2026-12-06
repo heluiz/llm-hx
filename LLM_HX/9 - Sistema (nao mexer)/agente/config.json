@@ -7,6 +7,10 @@
     "modeloPadrao": "qwen36-35b-a3b",
     "agentePadrao": "opencode",
     "raciocinio": "padrao",
+    "dcp": true,
+    "serena": "conversa",
+    "buscaWeb": "conversa",
+    "copiaNinjaTrader": true,
     "pausaPregao": {
         "ativa": true,
         "dias": "seg,ter,qua,qui,sex",
@@ -17,6 +21,6 @@
     "tentativasPorTarefa": 4,
     "minutosPorRodada": 60,
     "rodadasMaximas": 400,
-    "versaoOpenCode": "1.19.5",
-    "versaoClaudeCode": "2.1.319"
+    "versaoOpenCode":  "1.19.6",
+    "versaoClaudeCode":  "2.1.334"
 }

@@ -109,6 +109,11 @@ function Get-AgModelInfo([string]$DirName) {
         if ($modificado) { $nota = 'GPT-OSS destravado (merge experimental): menos previsivel e erra mais nas ferramentas' }
         else { $nota = 'GPT-OSS oficial (OpenAI): MoE rapido, bom para alternar' }
     }
+    elseif ($DirName -match '^qwen4') {
+        $preset = 'qwen4'
+        if ($modificado) { $nota = 'Qwen 4 modificado (abliterated): erra mais nas ferramentas que o oficial' }
+        else { $nota = 'Qwen 4 oficial (dez/2026): o mais forte nos testes de agente; em avaliacao neste PC' }
+    }
     elseif ($DirName -match 'coder') {
         $preset = 'coder'
         if ($modificado) { $nota = 'especialista em codigo, versao destravada (abliterated): erra mais nas ferramentas que a oficial' }
@@ -222,6 +227,7 @@ function Get-AgSamplingArgs([string]$PresetName) {
     if ($PresetName -eq 'gemma') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '64', '--min-p', '0') }
     if ($PresetName -eq 'coder') { return @('--temp', '0.7', '--top-p', '0.8', '--top-k', '20', '--repeat-penalty', '1.05') }
     if ($PresetName -eq 'gptoss') { return @('--temp', '1.0', '--top-p', '1.0', '--top-k', '0') }
+    if ($PresetName -eq 'qwen4') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0') }
     return @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
 }
 
@@ -279,4 +285,103 @@ function Get-AgLlamaProcs([int]$PortNumber) {
         }
     } catch { }
     return [pscustomobject]@{ Agent = $agentProcs; Other = $otherProcs }
+}
+
+# Ferramentas do agente no config.json (chaves novas podem faltar no config.json de quem ja instalou):
+#   "dcp": true/false            plugin DCP no OpenCode (poda o contexto)
+#   "serena" e "buscaWeb":       "conversa" (so no chat), "sempre" (chat e agente sozinho) ou "nunca"
+# Devolve os argumentos para o agente-loop.sh (Modo 'loop') ou agente-conversar.sh (Modo 'conversa').
+function ConvertTo-AgLiga([string]$ModeValue, [string]$Modo) {
+    $modeText = "$ModeValue".Trim().ToLower()
+    if (@('sempre', 'true', 'sim', '1') -contains $modeText) { return '1' }
+    if (($modeText -eq 'conversa') -and ($Modo -eq 'conversa')) { return '1' }
+    return '0'
+}
+function Get-AgFerramentasArgs($CfgObj, [string]$Modo) {
+    $dcpValue = '1'
+    if (@('false', 'nao', 'nunca', '0') -contains (Get-AgCfgValue $CfgObj 'dcp' 'True').Trim().ToLower()) { $dcpValue = '0' }
+    return @('--dcp', $dcpValue,
+             '--serena', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'serena' 'conversa') $Modo),
+             '--web', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'buscaWeb' 'conversa') $Modo))
+}
+
+# ---------- NinjaTrader 8 para o agente (nt8-compilar)
+# DLLs do NinjaTrader que o Custom usa ao compilar: as do NinjaTrader.Custom.csproj que o proprio NinjaTrader
+# gera, mais as dependencias do System.Text.Json. Vao para ref/, junto com as DLLs de terceiros da pasta Custom.
+$AgNt8BinDlls = @('NinjaTrader.Core.dll', 'NinjaTrader.Gui.dll', 'SharpDX.dll', 'SharpDX.Direct2D1.dll',
+    'Infralution.Localization.Wpf.dll', 'InfragisticsWPF.DataPresenter.dll', 'System.Data.SQLite.dll',
+    'System.Text.Json.dll', 'System.Text.Encodings.Web.dll', 'System.Memory.dll', 'System.Buffers.dll',
+    'System.Runtime.CompilerServices.Unsafe.dll', 'System.Numerics.Vectors.dll',
+    'System.Threading.Tasks.Extensions.dll', 'Microsoft.Bcl.AsyncInterfaces.dll')
+
+function Get-AgNt8Pastas {
+    $customDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'NinjaTrader 8\bin\Custom'
+    $binCandidates = @()
+    if ($env:ProgramFiles) { $binCandidates += (Join-Path $env:ProgramFiles 'NinjaTrader 8\bin') }
+    if (${env:ProgramFiles(x86)}) { $binCandidates += (Join-Path ${env:ProgramFiles(x86)} 'NinjaTrader 8\bin') }
+    $binDir = $null
+    foreach ($candidate in $binCandidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate 'NinjaTrader.Core.dll')) { $binDir = $candidate; break }
+    }
+    if ((-not $binDir) -or (-not (Test-Path -LiteralPath $customDir))) { return $null }
+    return [pscustomobject]@{ Custom = (Get-Item -LiteralPath $customDir).FullName.TrimEnd('\'); Bin = $binDir }
+}
+
+# Copia o seu Custom do NinjaTrader 8 (.cs e DLLs de terceiros) e as DLLs do NinjaTrader que ele usa para dentro
+# da distro, onde o nt8-compilar compila NinjaScript. So copia quando algo mudou (carimbo: nome, tamanho e data).
+# Nao faz nada sem o NinjaTrader 8 instalado ou com "copiaNinjaTrader": false no config.json.
+# Usa a passagem privada /opt/agente-hx-staging: chame depois dos extras (eles apagam a passagem no fim).
+function Sync-AgNt8($CfgObj, [string]$DistroName) {
+    if ("$(Get-AgCfgValue $CfgObj 'copiaNinjaTrader' 'True')".Trim().ToLower() -eq 'false') { return }
+    $ntDirs = Get-AgNt8Pastas
+    if (-not $ntDirs) { return }
+    $customRoot = $ntDirs.Custom
+    $skipDirs = @('bin', 'obj', '.vs', '.git')
+    $csFiles = @(Get-ChildItem -LiteralPath $customRoot -Recurse -File -Filter '*.cs' -ErrorAction SilentlyContinue | Where-Object {
+        $relDir = $_.DirectoryName.Substring($customRoot.Length).Trim('\')
+        $keepFile = $true
+        if ($relDir) { foreach ($segment in $relDir.Split('\')) { if ($skipDirs -contains $segment.ToLower()) { $keepFile = $false } } }
+        $keepFile
+    })
+    $vendorDlls = @(Get-ChildItem -LiteralPath $customRoot -File -Filter '*.dll' -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'NinjaTrader.Custom.dll' })
+    $binFiles = @($AgNt8BinDlls | ForEach-Object { Join-Path $ntDirs.Bin $_ } | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-Item -LiteralPath $_ })
+    if (($csFiles.Count -eq 0) -or ($binFiles.Count -eq 0)) { return }
+
+    $sbNt8 = New-Object System.Text.StringBuilder
+    foreach ($fileItem in @($csFiles + $vendorDlls + $binFiles)) {
+        [void]$sbNt8.Append(('{0}|{1}|{2}' -f $fileItem.FullName.ToLower(), $fileItem.Length, $fileItem.LastWriteTimeUtc.Ticks) + "`n")
+    }
+    $hasherNt8 = [System.Security.Cryptography.SHA256]::Create()
+    $stampNt8 = (($hasherNt8.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($sbNt8.ToString())) | ForEach-Object { $_.ToString('x2') }) -join '')
+    $stampDistro = Invoke-Wsl @('-d', $DistroName, '--cd', '~', '-e', 'cat', '/opt/agente-hx-extras/nt8/.carimbo')
+    if (($stampDistro.Code -eq 0) -and ("$($stampDistro.Text)".Trim() -eq $stampNt8)) { return }
+
+    Say ('NinjaTrader 8: copiando o seu Custom ({0} arquivos .cs) para o agente compilar NinjaScript...' -f $csFiles.Count)
+    $copyRoot = Join-Path ([IO.Path]::GetTempPath()) ('agente-hx-nt8-' + [guid]::NewGuid().ToString('N'))
+    $nt8Dir = Join-Path $copyRoot 'nt8'
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $nt8Dir 'custom') | Out-Null
+        New-Item -ItemType Directory -Force -Path (Join-Path $nt8Dir 'ref') | Out-Null
+        foreach ($csItem in $csFiles) {
+            $destPath = Join-Path (Join-Path $nt8Dir 'custom') ($csItem.FullName.Substring($customRoot.Length).TrimStart('\'))
+            $destParent = Split-Path -Parent $destPath
+            if (-not (Test-Path -LiteralPath $destParent)) { New-Item -ItemType Directory -Force -Path $destParent | Out-Null }
+            Copy-Item -LiteralPath $csItem.FullName -Destination $destPath -Force
+        }
+        foreach ($dllItem in @($vendorDlls + $binFiles)) {
+            Copy-Item -LiteralPath $dllItem.FullName -Destination (Join-Path (Join-Path $nt8Dir 'ref') $dllItem.Name) -Force
+        }
+        $prepNt8 = Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'umask 077; rm -rf /opt/agente-hx-staging && mkdir -m 700 /opt/agente-hx-staging')
+        if ($prepNt8.Code -ne 0) { throw 'nao consegui preparar a passagem privada' }
+        Copy-AgWslRoot -DistroName $DistroName -Source $nt8Dir -Destination '/opt/agente-hx-staging'
+        $instNt8 = Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--cd', '~', '-e', 'bash', "$AgWslKit/extras/nt8-copia.sh", '--carimbo', $stampNt8)
+        $lastNt8 = "$(@($instNt8.Text -split "`n") | Select-Object -Last 1)".Trim()
+        if ($instNt8.Code -eq 0) { Write-Host "   $lastNt8" -ForegroundColor Green }
+        else { Write-Host "   nao consegui instalar a copia do NinjaTrader: $lastNt8" -ForegroundColor Yellow }
+    } catch {
+        Write-Host "   a copia do NinjaTrader nao foi feita agora ($($_.Exception.Message)); o resto segue normal." -ForegroundColor Yellow
+    } finally {
+        [void](Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--cd', '~', '-e', 'rm', '-rf', '/opt/agente-hx-staging'))
+        Remove-Item -LiteralPath $copyRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

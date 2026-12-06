@@ -66,7 +66,9 @@ if ($model.Tuned) {
     if ($model.Tuned.fitTarget) { $tunedArgs += @('--fit-target', "$($model.Tuned.fitTarget)") }
     if ($model.Tuned.ubatch)    { $tunedArgs += @('-ub', "$($model.Tuned.ubatch)") }
     if ($model.Tuned.threads)   { $threadCount = "$($model.Tuned.threads)" }
-    if ($model.Tuned.loadMode)  { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
+    # Cache dos especialistas na placa (medido pelo OTIMIZAR; o fitTarget salvo ja reserva o espaco dele).
+    if ($model.Tuned.moeCacheMiB -and ([int]$model.Tuned.moeCacheMiB -gt 0)) { $tunedArgs += @('--moe-cache-mib', "$([int]$model.Tuned.moeCacheMiB)") }
+    if ($model.Tuned.loadMode -and ($model.Preset -ne 'qwen4')) { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
 }
 # RAM para guardar conversas ja lidas (o llama.cpp usaria 8 GB). Com 32 GB e o modelo de 21 GB, 2 GB bastam
 # e o resto fica para o modelo, a distro e o NinjaTrader.
@@ -82,7 +84,6 @@ $baseArgs = @(
     '--host', '127.0.0.1', '--port', "$port",
     '-c', "$ctx",                                   # contexto grande: agente le arquivos e saidas de comandos
     '--fit', 'on',
-    '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
     '--parallel', '1',
     '--cache-ram', "$cacheRamMiB",
     '--threads', $threadCount,
@@ -90,6 +91,16 @@ $baseArgs = @(
     '--log-file', $srvLog
 )
 $baseArgs += $tunedArgs
+if ($model.Preset -eq 'qwen4') {
+    # Qwen4: tabela de n-gramas no SSD (lida aos pedacos); cache de contexto e MTP conforme o OTIMIZAR.
+    $baseArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')   # sem -ot: com ele o --fit desiste (veja tune.ps1)
+    if ($model.Tuned -and $model.Tuned.kvq8) { $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
+    $mtpN = 1
+    if ($model.Tuned -and ($null -ne $model.Tuned.mtp)) { $mtpN = [int]$model.Tuned.mtp }
+    if ($mtpN -gt 0) { $baseArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
+} else {
+    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+}
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
 
