@@ -1,0 +1,76 @@
+# 5. Modelos locais e benchmarks
+
+## 5.1 Modelos para o Predator (RTX 4070 Laptop 8 GB + 32 GB de RAM)
+
+Com 8 GB de VRAM, o caminho são modelos **MoE** (poucos parâmetros ativos por token), com o que não
+cabe na VRAM indo para a RAM — o `--fit on` do llama.cpp, que o `1-LIGAR-SERVIDOR` já usa com a margem
+afinada pelo `tune.ps1`. Recomendação inicial — **a confirmar com `hx bench` na sua máquina** (nada aqui foi medido
+no Predator):
+
+| Papel | Modelo | Por quê | Observação |
+|---|---|---|---|
+| Executor padrão | **Qwen3.6-35B-A3B** (oficial) | Já é o padrão do agente, com o molde corrigido (`agente/templates/`) e chamadas de ferramenta confiáveis | Continua o padrão |
+| Executor “código pesado” | Qwen3-Coder-30B-A3B | Especialista em código, já baixado pelo `INSTALAR-ATUALIZAR` | Bom para refatorações grandes |
+| Executor rápido | GPT-OSS-20B | MoE menor, responde rápido em tarefas simples | Para tarefas de baixa complexidade |
+| Candidato novo | **Qwen4-35B-A3B** (lançado em 03/12/2026, Apache-2.0, contexto nativo de 1M) | Feito para código agêntico | Os GGUF começam em ~21 GB (quantização mais baixa) mais as tabelas “engram”; a Unsloth recomenda 24 GB de GPU para 4 bits. Em 8 GB de VRAM + 32 GB de RAM só com as quantizações menores e offload — teste com `hx bench --cenarios C` antes de trocar |
+
+Os 17 agentes usam o **mesmo** modelo carregado (trocar de modelo custa minutos e a GPU só comporta um).
+O registro mede tempo, sucesso e tokens/s por modelo e especialidade (aba **Relatórios**) e o roteador
+usa esse histórico.
+
+## 5.2 Benchmarks — metodologia
+
+**Cenários**
+
+| | Quem planeja | Quem executa | Onde roda |
+|---|---|---|---|
+| A | Codex | Codex | Windows (`5-BENCHMARK-A-B-C-D.bat` → `hx-bench.ps1`), pasta temporária em `%LOCALAPPDATA%\LLM-HX\bench` |
+| B | Claude Code | Claude Code | idem |
+| C | modelo local (planejador JSON) | agentes locais | plataforma (WSL) |
+| D | Claude Code ou Codex via MCP | agentes locais | plataforma (WSL) + CLI no Windows pela ponte |
+
+**Tarefas** (iguais para todos, em `hx/bench/suite.py`):
+
+1. `t1-texto` — função nova com testes (slugify + contagem de palavras).
+2. `t2-carrinho` — corrigir bugs sem alterar os testes (regras de negócio descritas no pedido).
+3. `t3-tarefas` — recurso novo numa CLI com persistência em JSON + README + testes.
+
+**Nota de qualidade:** testes **ocultos**, colocados na pasta `_hx_bench/` só depois que o cenário termina,
+rodados na mesma distro e com o mesmo Python para todos. As soluções de referência passam em 100% dos
+ocultos e o estado inicial falha (conferido).
+
+**Métricas registradas por execução:** tempo de parede; tokens da nuvem (entrada/saída/cache) **medidos**
+— Claude pelo `usage` do resultado do CLI, Codex pela soma dos `turn.completed`; tokens locais **medidos**
+pelo `usage` do llama-server; custo (o informado pelo Claude Code, ou estimado pela tabela de preços da
+configuração — sempre rotulado); testes ocultos e testes do próprio projeto; tarefas, tentativas, falhas;
+intervenções humanas (aprovações pedidas); hardware (CPU, RAM, GPU, modelos carregados).
+
+**Como rodar**
+
+- Tudo: `5 - Plataforma Hibrida\5-BENCHMARK-A-B-C-D.bat` (com o LLM-HX aberto e o modelo ligado).
+- Só alguns: `5-BENCHMARK-A-B-C-D.bat -Cenarios B,D -Tarefas t1-texto`.
+- Só C/D pela distro: `hx bench --cenarios C,D --orquestrador claude` (ou os botões da aba **Relatórios**).
+- Relatório: aba Relatórios, `hx bench --relatorio`, e um `.md` salvo em `%LOCALAPPDATA%\LLM-HX\bench`.
+
+**Cuidados para comparar de forma justa**
+
+- A e B rodam no Windows; se o Windows não tiver Python, os CLIs não conseguem rodar os testes durante o
+  trabalho (o relatório registra isso). C e D rodam os testes na distro.
+- Um cenário que não roda (CLI ausente, limite da assinatura, modelo desligado) aparece como
+  **não executado** — nunca com número inventado.
+- A primeira execução de cada modelo inclui o carregamento; rode duas vezes se quiser separar isso.
+
+## 5.3 Resultados
+
+### No Predator
+
+**Ainda não executados** — dependem da sua máquina (assinaturas logadas e GPU). Rode o
+`5-BENCHMARK-A-B-C-D.bat`; o relatório sai pronto.
+
+### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
+
+Cenário C, modo isolado (usuários `hx`/`agente`), modelo **Qwen3.5-2B Q4_K_M em CPU com 2 núcleos**
+(~7 tokens/s), sem GPU. Serve para provar que o ciclo inteiro funciona e que as métricas são medidas —
+não para comparar com a nuvem.
+
+RESULTADOS_POC_AQUI
