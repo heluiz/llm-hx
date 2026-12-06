@@ -48,6 +48,7 @@ async def plat(cfg):
     p.orch.recover()
     from hx.bench.runner import BenchRunner
     p.bench = BenchRunner(p)
+    p.bench_fake = fake
     try:
         yield p
     finally:
@@ -63,6 +64,9 @@ async def test_cenario_c_local_de_ponta_a_ponta(plat):
     assert row["cloud_input"] == 0 and row["local_input"] > 0
     assert row["cost_kind"] == "sem uso da nuvem"
     assert row["tasks"] == 1
+    plano = [r for r in plat.bench_fake.requests if r["messages"][0]["content"].startswith("Você planeja trabalho")]
+    assert plano and plano[0]["response_format"]["type"] == "json_schema"  # saída presa ao esquema
+    assert plano[0]["chat_template_kwargs"] == {"enable_thinking": False}
 
 
 async def test_resultado_vindo_do_windows_e_relatorio(plat):
@@ -88,3 +92,11 @@ async def test_resultado_vindo_do_windows_e_relatorio(plat):
     assert linhas["D"]["execucoes"] == 0
     assert "| D — Nuvem orquestra, local executa | 0 | não executado" in rep["markdown"]
     assert "12.000 / 800" in rep["markdown"]
+
+
+async def test_planejador_local_sem_saida_estruturada_ainda_planeja(plat):
+    plat.bench_fake.reject_response_format = True
+    row = await plat.bench.run_orchestrated("C", suite.get("t1-texto"), "local", timeout_s=120)
+    assert row["passed"] is True, row
+    pedidos = [r for r in plat.bench_fake.requests if r["messages"][0]["content"].startswith("Você planeja trabalho")]
+    assert "response_format" in pedidos[0] and "response_format" not in pedidos[-1]

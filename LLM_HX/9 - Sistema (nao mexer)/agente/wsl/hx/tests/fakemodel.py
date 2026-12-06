@@ -34,6 +34,7 @@ class FakeModel:
         self.requests: list[dict[str, Any]] = []
         self.server: uvicorn.Server | None = None
         self.port = 0
+        self.reject_response_format = False  # simula servidor sem saída estruturada
 
     # ------------------------------------------------------------------ respostas
     def _answer(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -69,7 +70,11 @@ class FakeModel:
             return JSONResponse({"default_generation_settings": {"n_ctx": 32768}, "build_info": "fake"})
 
         async def chat(request: Request) -> JSONResponse:
-            return JSONResponse(self._answer(await request.json()))
+            body = await request.json()
+            if self.reject_response_format and "response_format" in body:
+                self.requests.append(body)
+                return JSONResponse({"error": {"message": "response_format não suportado", "code": 400}}, status_code=400)
+            return JSONResponse(self._answer(body))
 
         return Starlette(routes=[Route("/health", health), Route("/v1/models", models), Route("/models", models),
                                  Route("/props", props), Route("/v1/chat/completions", chat, methods=["POST"])])

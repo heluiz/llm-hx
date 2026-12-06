@@ -36,6 +36,26 @@ Estado atual do projeto (JSON):
 """
 
 
+SPECIALTIES = ["programacao", "testes", "frontend", "backend", "banco_de_dados", "documentacao", "devops",
+               "ciberseguranca"]
+
+
+def plan_schema(max_tasks: int) -> dict[str, Any]:
+    """Esquema do plano: o llama.cpp transforma em gramática e o modelo só consegue gerar JSON válido."""
+    item = {"type": "object", "properties": {
+        "key": {"type": "string"}, "title": {"type": "string"}, "spec": {"type": "string"},
+        "acceptance": {"type": "string"}, "depends_on": {"type": "array", "items": {"type": "string"}},
+        "specialty": {"type": "string", "enum": SPECIALTIES}}, "required": ["key", "title", "spec", "specialty"]}
+    return {"type": "object", "properties": {"tarefas": {"type": "array", "minItems": 1, "maxItems": max_tasks,
+                                                        "items": item}}, "required": ["tarefas"]}
+
+
+def plan_extra(max_tasks: int) -> dict[str, Any]:
+    # sem "pensar em voz alta" (o plano é só JSON) e com a saída presa ao esquema
+    return {"chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_schema", "json_schema": {"name": "plano", "schema": plan_schema(max_tasks)}}}
+
+
 def parse_plan(text: str) -> list[dict[str, Any]]:
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     m = re.search(r"\{.*\}", text, re.S)
@@ -89,12 +109,18 @@ class LocalOrchestrator(Orchestrator):
         r = OrchResult(status="ok")
         emit(f"planejando com {model}…")
         tasks: list[dict[str, Any]] = []
-        for attempt in range(2):
+        constrained = True
+        for attempt in range(3):
+            msgs = [{"role": "user", "content": PLAN.format(max_tasks=self.max_tasks, request=prompt, snapshot=snap)}]
             try:
                 async with reg.slot(ep):
-                    out = await client.chat(model, [{"role": "user", "content": PLAN.format(
-                        max_tasks=self.max_tasks, request=prompt, snapshot=snap)}], temperature=0.2, max_tokens=2500)
+                    out = await client.chat(model, msgs, temperature=0.2, max_tokens=2000,
+                                            extra=plan_extra(self.max_tasks) if constrained else None)
             except ModelError as exc:
+                if constrained and attempt == 0:
+                    constrained = False  # servidor sem suporte a esquema/gramática: tenta do jeito simples
+                    emit("servidor sem saída estruturada; planejando sem esquema")
+                    continue
                 return OrchResult(status="indisponivel", error=str(exc))
             r.input_tokens += out.prompt_tokens
             r.output_tokens += out.completion_tokens

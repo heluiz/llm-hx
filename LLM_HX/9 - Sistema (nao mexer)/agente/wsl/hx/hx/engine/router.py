@@ -18,7 +18,8 @@ _SPECIALTY_KW: list[tuple[str, tuple[str, ...]]] = [
     ("testes", ("teste", "pytest", "unittest", "cobertura", "test ", "tdd")),
     ("frontend", ("html", "css", "interface", "tela", "react", "vue", "frontend", "botão", "layout", "ui ")),
     ("banco_de_dados", ("sql", "banco de dados", "tabela", "migração", "sqlite", "postgres", "query", "esquema")),
-    ("devops", ("docker", "ci", "pipeline", "deploy", "build", "github actions", "instalador", "script de instalação")),
+    ("devops", ("docker", "ci/cd", "integração contínua", "pipeline", "deploy", "github actions", "instalador",
+                "script de instalação", "kubernetes", "systemd")),
     ("documentacao", ("documenta", "readme", "manual", "tutorial", "guia", "docstring")),
     ("ciberseguranca", ("segurança", "vulnerab", "owasp", "injeção", "xss", "senha", "criptograf", "hardening")),
     ("auditoria", ("auditar", "auditoria", "conferir entrega", "conformidade")),
@@ -56,6 +57,14 @@ class RouteDecision:
 _NOISE = re.compile(r"(bash\s+verificar\.sh|verificar\.sh|rode os testes|rodar os testes|chame finish|"
                     r"chame a ferramenta finish|use (o|a) terminal para testar)", re.I)
 _CODE_FILE = re.compile(r"\b[\w/.-]+\.(py|js|ts|tsx|jsx|go|rs|java|cs|cpp|c|rb|php|kt|swift)\b", re.I)
+# pedido de escrever/alterar código (mesmo que mencione testes ou README de passagem)
+_PROG_INTENT = re.compile(r"\b(crie|criar|implemente|implementar|adicione|adicionar|corrija|corrigir|desenvolva|"
+                          r"construa|refatore|escreva)\b[^.\n]{0,80}?\b(m[oó]dulo|fun[cç][aãõ]o|fun[cç][oõ]es|classe|"
+                          r"m[eé]todo|script|programa|cli|api|op[cç][aã]o|[\w/-]+\.(py|js|ts|tsx|go|rs|java|cs|rb|php))",
+                          re.I)
+# a tarefa é sobre testes em si ("escreva testes para...", "aumente a cobertura")
+_TEST_FOCUS = re.compile(r"^\s*(escreva|crie|adicione|aumente|melhore|gere)\s+(os\s+|mais\s+|novos\s+)?"
+                         r"(testes|a cobertura)\b|^\s*testes?\b", re.I)
 
 
 def guess_specialty(text: str, title: str = "") -> str:
@@ -68,6 +77,9 @@ def guess_specialty(text: str, title: str = "") -> str:
         if s > score:
             best, score = spec, s
     if best in ("terminal", "arquivos") and _CODE_FILE.search(title + " " + text):
+        return "programacao"
+    if best in ("testes", "documentacao") and _PROG_INTENT.search(f"{title}\n{text}") \
+            and not _TEST_FOCUS.search(title or text):
         return "programacao"
     return best
 
