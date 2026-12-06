@@ -28,7 +28,7 @@ if [ $SO_SCRIPTS -eq 0 ]; then
   apt-get -y -o Dpkg::Options::=--force-confold upgrade
   apt-get install -y --no-install-recommends \
     ca-certificates curl git jq python3 python3-pip python3-venv python3-pytest \
-    ripgrep unzip xz-utils procps less nano util-linux tzdata build-essential
+    ripgrep unzip xz-utils procps less nano util-linux tzdata build-essential sudo
   ln -sf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime
   echo "America/Sao_Paulo" > /etc/timezone
 fi
@@ -74,6 +74,72 @@ for alvo in "/home/$USUARIO/.config/opencode/AGENTS.md" "/home/$USUARIO/.claude/
   install -m 644 -o "$USUARIO" -g "$USUARIO" "$REGRAS" "$alvo"
   echo "  ok: $alvo"
 done
+
+# ---------- Plataforma hibrida LLM-HX (orquestracao nuvem + agentes locais)
+# Usuario "hx" (a plataforma) separado do usuario do agente: o agente nao le o banco, os tokens nem a
+# auditoria. A plataforma so age nos projetos como o agente, pelo hx-run (unica regra do sudo).
+if [ -d /opt/agente-hx/hx ]; then
+  passo "Plataforma LLM-HX: usuario hx, ambiente Python fixo e sudo restrito"
+  command -v sudo >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -y; apt-get install -y --no-install-recommends sudo python3-venv; }
+  id -u hx >/dev/null 2>&1 || useradd --system --create-home --home-dir /var/lib/hx --shell /bin/bash hx
+  chmod 700 /var/lib/hx
+  # os projetos continuam sendo do agente: a plataforma nao le nem escreve neles diretamente
+  # (tudo passa pelo hx-run, como o agente), entao nenhuma permissao dos projetos existentes muda
+  install -d -o "$USUARIO" -g "$USUARIO" "/home/$USUARIO/projetos"
+  chmod 755 /opt/agente-hx/hx/bin/*
+  ln -sf /opt/agente-hx/hx/bin/hx /usr/local/bin/hx
+
+  REQ=/opt/agente-hx/hx/requirements.lock
+  VENV=/opt/agente-hx-venv
+  NEWSUM="$(sha256sum "$REQ" | cut -d' ' -f1)"
+  if [ ! -x "$VENV/bin/python" ] || [ "$(cat "$VENV/.req.sha256" 2>/dev/null)" != "$NEWSUM" ]; then
+    echo "  instalando dependencias (versoes fixas, conferidas por hash)..."
+    rm -rf "$VENV"
+    python3 -m venv "$VENV"
+    "$VENV/bin/pip" install --no-cache-dir --disable-pip-version-check --require-hashes -r "$REQ"
+    echo "$NEWSUM" > "$VENV/.req.sha256"
+  fi
+  chown -R root:root "$VENV"
+  chmod -R go-w "$VENV"
+
+  SUDOERS=/etc/sudoers.d/llm-hx
+  echo "hx ALL=($USUARIO) NOPASSWD: /opt/agente-hx/hx/bin/hx-run" > "$SUDOERS.tmp"
+  chmod 440 "$SUDOERS.tmp"
+  if visudo -cf "$SUDOERS.tmp" >/dev/null; then mv "$SUDOERS.tmp" "$SUDOERS"; else rm -f "$SUDOERS.tmp"; echo "  ERRO: regra do sudo invalida" >&2; exit 3; fi
+
+  if [ ! -f /var/lib/hx/config.toml ]; then
+    {
+      echo '# LLM-HX - configuracao da plataforma (gerada pelo instalador; pode editar)'
+      echo '[server]'
+      echo 'port = 8077'
+      echo ''
+      echo '[paths]'
+      echo "projects_dir = \"/home/$USUARIO/projetos\""
+      echo ''
+      echo '[[endpoints]]'
+      echo 'name = "llamacpp"'
+      echo 'kind = "llamacpp"'
+      echo 'base_url = "http://127.0.0.1:8090/v1"'
+      echo 'max_concurrency = 1'
+      echo ''
+      echo '[sandbox]'
+      echo 'mode = "sudo-user"'
+      echo "run_as = \"$USUARIO\""
+      echo 'exec_wrapper = "/opt/agente-hx/hx/bin/hx-run"'
+      echo 'command_policy = "padrao"'
+      echo ''
+      echo '[orchestration]'
+      echo 'primary = "claude"'
+      echo 'secondary = "codex"'
+      echo 'fallback = "local"'
+      echo 'reviewer = "codex"'
+      echo 'autonomy = "supervisionado"'
+    } > /var/lib/hx/config.toml
+    chown hx:hx /var/lib/hx/config.toml
+    chmod 600 /var/lib/hx/config.toml
+  fi
+  echo "  ok: plataforma em /opt/agente-hx/hx, dados em /var/lib/hx"
+fi
 
 if [ $SO_SCRIPTS -eq 0 ]; then
   passo "git do agente"
