@@ -1,0 +1,211 @@
+"""Orquestradores sem CLI:
+  - LocalOrchestrator: o próprio modelo local planeja (JSON) e o ciclo é conduzido por
+    código (planejar -> delegar -> esperar -> revisar pelos testes -> corrigir -> consolidar).
+    Robusto mesmo com modelos pequenos; é a contingência quando a nuvem acaba.
+  - ToolLoopOrchestrator: qualquer API compatível com OpenAI (inclusive gateways) com
+    chamada de ferramentas sobre as mesmas ferramentas hx_* do MCP.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from typing import Any
+
+from ..llm.client import ChatClient, ModelError
+from ..store import DONE, FINAL_STATES, REVIEW
+from ..tools_api import ORCHESTRATOR_GUIDE, HxTools, call_tool, openai_tool_schemas
+from .base import OrchResult, Orchestrator
+
+PLAN = """Você planeja trabalho para agentes de programação que rodam num modelo local pequeno.
+Responda SOMENTE com JSON, sem texto fora dele, no formato:
+{{"tarefas": [{{"key": "t1", "title": "...", "spec": "...", "acceptance": "...", "depends_on": [], "specialty": "programacao"}}]}}
+Regras:
+- no máximo {max_tasks} tarefas, cada uma pequena, concreta e verificável;
+- "spec" diz exatamente quais arquivos criar/alterar e o comportamento esperado;
+- se o projeto ainda não tem testes, a primeira tarefa cria testes e um verificar.sh que os roda;
+- specialty ∈ programacao, testes, frontend, backend, banco_de_dados, documentacao, devops, ciberseguranca.
+
+Pedido do usuário:
+{request}
+
+Estado atual do projeto (JSON):
+{snapshot}
+"""
+
+
+def parse_plan(text: str) -> list[dict[str, Any]]:
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return []
+    raw = m.group(0)
+    for candidate in (raw, re.sub(r",\s*([}\]])", r"\1", raw)):
+        try:
+            data = json.loads(candidate)
+            tasks = data.get("tarefas") or data.get("tasks") or []
+            out = []
+            for i, t in enumerate(tasks):
+                if isinstance(t, dict) and t.get("title"):
+                    t.setdefault("key", f"t{i + 1}")
+                    t["depends_on"] = [d for d in (t.get("depends_on") or []) if isinstance(d, str)]
+                    out.append(t)
+            return out
+        except ValueError:
+            continue
+    return []
+
+
+class LocalOrchestrator(Orchestrator):
+    id = "local"
+    name = "Modelo local"
+    source = "local"
+
+    def __init__(self, tools: HxTools, max_tasks: int = 6):
+        self.tools = tools
+        self.max_tasks = max_tasks
+
+    async def available(self) -> tuple[bool, str]:
+        reg = self.tools.engine.registry
+        if not reg.models:
+            await reg.refresh()
+        try:
+            ep, model = reg.resolve(None)
+        except ModelError as exc:
+            return False, str(exc)
+        return True, f"{model} @ {ep}"
+
+    async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
+        emit = on_line or (lambda s: None)
+        if project is None:
+            return OrchResult(status="erro", error="o orquestrador local precisa de um projeto")
+        engine = self.tools.engine
+        reg = engine.registry
+        ep, model = reg.resolve(None)
+        client = reg.client(ep)
+        snap = json.dumps(engine.snapshot(project["id"], 6000), ensure_ascii=False)
+        r = OrchResult(status="ok")
+        emit(f"planejando com {model}…")
+        tasks: list[dict[str, Any]] = []
+        for attempt in range(2):
+            try:
+                async with reg.slot(ep):
+                    out = await client.chat(model, [{"role": "user", "content": PLAN.format(
+                        max_tasks=self.max_tasks, request=prompt, snapshot=snap)}], temperature=0.2, max_tokens=2500)
+            except ModelError as exc:
+                return OrchResult(status="indisponivel", error=str(exc))
+            r.input_tokens += out.prompt_tokens
+            r.output_tokens += out.completion_tokens
+            tasks = parse_plan(out.content)
+            if tasks:
+                break
+            emit("plano inválido; pedindo de novo")
+        if not tasks:
+            tasks = [{"key": "t1", "title": prompt[:120], "spec": prompt, "specialty": "auto"}]
+            emit("sem plano estruturado: uma tarefa única com o pedido inteiro")
+        created = await self.tools.create_tasks(project["id"], tasks[: self.max_tasks], by="orquestrador:local")
+        ids = [c["id"] for c in created["criadas"]]
+        emit(f"{len(ids)} tarefa(s) delegada(s) aos agentes locais")
+        deadline = time.monotonic() + timeout
+        retried: set[str] = set()
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                r.status = "cancelado"
+                return r
+            open_ids = [i for i in ids if (engine.store.get_task(i) or {}).get("status") not in FINAL_STATES
+                        and (engine.store.get_task(i) or {}).get("status") != REVIEW]
+            if open_ids:
+                await self.tools.wait(open_ids, 60, "any")
+            await asyncio.sleep(0.5)
+            pending = False
+            for tid in ids:
+                t = engine.store.get_task(tid)
+                if not t:
+                    continue
+                if t["status"] == REVIEW:
+                    res = await self.tools.task_result(tid)
+                    v = res.get("verificacao") or {}
+                    if v.get("passou") is False and tid not in retried:
+                        retried.add(tid)
+                        engine.review(tid, False, "Os testes falharam:\n" + str(v.get("fim_da_saida", ""))[-2000:],
+                                      by="orquestrador:local")
+                        emit(f"correção pedida: {t['title']}")
+                        pending = True
+                    else:
+                        engine.review(tid, True, "", by="orquestrador:local")
+                        emit(f"aprovada: {t['title']}")
+                elif t["status"] not in FINAL_STATES:
+                    pending = True
+            if not pending:
+                break
+        tests = await self.tools.run_tests(project["id"])
+        final = [engine.store.get_task(i) for i in ids]
+        lines = [f"- {t['title']}: {t['status']}" for t in final if t]
+        ok = all(t and t["status"] == DONE for t in final)
+        r.text = ("Concluído." if ok else "Terminado com pendências.") + "\n" + "\n".join(lines) + \
+            f"\nTestes do projeto: {'passaram' if tests['passou'] else 'falharam'} ({tests['comando']})"
+        if not ok:
+            r.status = "ok"  # o ciclo terminou; as pendências ficam visíveis no Kanban
+        return r
+
+
+class ToolLoopOrchestrator(Orchestrator):
+    id = "api"
+    name = "API compatível com OpenAI"
+
+    def __init__(self, tools: HxTools, base_url: str, api_key: str, model: str, source: str = "cloud",
+                 orch_id: str = "api", name: str = ""):
+        self.tools = tools
+        self.client = ChatClient(base_url, api_key, timeout=600)
+        self.model = model
+        self.source = source
+        self.id = orch_id
+        self.name = name or f"API ({model})"
+
+    async def available(self) -> tuple[bool, str]:
+        if not self.model:
+            return False, "modelo não configurado"
+        ok = await self.client.health()
+        return (True, self.client.base_url) if ok else (False, f"API não responde em {self.client.base_url}")
+
+    async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
+        emit = on_line or (lambda s: None)
+        msgs: list[dict[str, Any]] = [{"role": "system", "content": ORCHESTRATOR_GUIDE},
+                                      {"role": "user", "content": prompt}]
+        schemas = openai_tool_schemas()
+        r = OrchResult(status="ok")
+        t_end = time.monotonic() + timeout
+        for turn in range(max_turns):
+            if cancel is not None and cancel.is_set():
+                r.status = "cancelado"
+                return r
+            if time.monotonic() > t_end:
+                r.status, r.error = "erro", "tempo esgotado"
+                return r
+            try:
+                out = await self.client.chat(self.model, msgs, tools=schemas, temperature=0.2, max_tokens=4096)
+            except ModelError as exc:
+                r.status = "limite" if "429" in str(exc) else "indisponivel"
+                r.error = str(exc)
+                return r
+            r.turns += 1
+            r.input_tokens += out.prompt_tokens
+            r.output_tokens += out.completion_tokens
+            r.cached_tokens += out.cached_tokens
+            if not out.tool_calls:
+                r.text = out.content
+                return r
+            msgs.append({"role": "assistant", "content": out.content or "",
+                         "tool_calls": [{"id": tc.id, "type": "function",
+                                         "function": {"name": tc.name, "arguments": tc.raw_arguments or "{}"}}
+                                        for tc in out.tool_calls]})
+            for tc in out.tool_calls:
+                emit(f"→ {tc.name} {json.dumps(tc.arguments, ensure_ascii=False)[:120]}")
+                res = await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}")
+                msgs.append({"role": "tool", "tool_call_id": tc.id,
+                             "content": json.dumps(res, ensure_ascii=False, default=str)[:20000]})
+            await asyncio.sleep(0)
+        r.status, r.error = "erro", f"limite de {max_turns} turnos"
+        return r
