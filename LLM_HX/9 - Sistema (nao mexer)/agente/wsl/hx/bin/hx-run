@@ -2,13 +2,37 @@
 # hx-run - executa UM comando de agente como o usuario do agente, dentro de uma pasta de projeto,
 # com ambiente limpo e limites. E o unico programa que o usuario "hx" (a plataforma) pode rodar
 # via sudo (regra em /etc/sudoers.d/llm-hx). Pertence ao root e nao pode ser alterado pelo agente.
-#   hx-run --cwd /home/agente/projetos/X --timeout 900 [--env CHAVE=valor ...] -- comando args...
+#   hx-run --cwd /home/agente/projetos/X --timeout 900 [--tag ID] [--env CHAVE=valor ...] -- comando args...
+#   hx-run --mkproj NOME | --kill-tag ID | --kill-all
 set -euo pipefail
 PROJ_ROOT="/home/agente/projetos"
 AG_HOME="/home/agente"
 cwd=""
 tmo="900"
+tag=""
 envs=()
+
+kill_matching() {
+  # derruba os processos DESTE usuario cujo ambiente contem a marca ($1); inclui os que se
+  # separaram do grupo (setsid/nohup), que um kill no grupo do sudo nao alcancaria
+  local marca="$1" n=0 d pid
+  for d in /proc/[0-9]*; do
+    pid="${d#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    [ -O "$d" ] || continue
+    if { tr '\0' '\n' < "$d/environ"; } 2>/dev/null | grep -qxF -- "$marca"; then
+      kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
+    fi
+  done
+  echo "$n"
+}
+case "${1:-}" in
+  --kill-all)   # parada de emergencia: tudo o que a plataforma iniciou como o agente
+    kill_matching "HX_SANDBOX=1"; exit 0 ;;
+  --kill-tag)   # cancelamento/tempo esgotado de UMA execucao
+    [[ "${2:-}" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "hx-run: marca invalida" >&2; exit 97; }
+    kill_matching "HX_RUN_TAG=$2"; exit 0 ;;
+esac
 if [ "${1:-}" = "--mkproj" ]; then
   # cria a pasta de um projeto novo como o usuario do agente (a plataforma nao escreve aqui)
   name="${2:-}"
@@ -21,11 +45,15 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --cwd) cwd="${2:-}"; shift 2 ;;
     --timeout) tmo="${2:-}"; shift 2 ;;
+    --tag)
+      tag="${2:-}"
+      [[ "$tag" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "hx-run: marca invalida" >&2; exit 97; }
+      envs+=("HX_RUN_TAG=$tag"); shift 2 ;;
     --env)
       kv="${2:-}"; k="${kv%%=*}"
       [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "hx-run: nome de variavel invalido" >&2; exit 97; }
       case "$k" in
-        LD_*|BASH_ENV|ENV|PATH|HOME|SHELL|USER|LOGNAME|IFS|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|PERL5OPT|PERL5LIB|RUBYOPT|GIT_*|SUDO_*)
+        LD_*|BASH_ENV|ENV|PATH|HOME|SHELL|USER|LOGNAME|IFS|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|PERL5OPT|PERL5LIB|RUBYOPT|GIT_*|SUDO_*|HX_*)
           echo "hx-run: variavel proibida: $k" >&2; exit 97 ;;
       esac
       envs+=("$kv"); shift 2 ;;
