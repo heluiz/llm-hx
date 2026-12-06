@@ -83,9 +83,13 @@ class BenchRunner:
                 "interventions": len(approvals)}
 
     def _executor_model(self, project_id: str) -> str:
-        rows = self.store.q("SELECT model, SUM(output_tokens) o FROM usage WHERE project_id=? AND source!='cloud' "
-                            "GROUP BY model ORDER BY o DESC LIMIT 1", (project_id,))
-        return rows[0]["model"] if rows else ""
+        # uso dos agentes (tem tarefa); o do orquestrador local fica de fora
+        for extra in ("AND task_id IS NOT NULL AND task_id != ''", ""):
+            rows = self.store.q("SELECT model, SUM(output_tokens) o FROM usage WHERE project_id=? AND source!='cloud' "
+                                f"{extra} GROUP BY model ORDER BY o DESC LIMIT 1", (project_id,))  # nosec B608
+            if rows and rows[0]["model"]:
+                return rows[0]["model"]
+        return ""
 
     def _save(self, row: dict) -> dict:
         row = {"id": new_id("bch"), "ts": time.time(), "job": self.job.get("id", ""), **row}

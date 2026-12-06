@@ -12,7 +12,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | 4. Núcleo (orquestradores, agentes, memória, roteamento, MCP) | ✅ concluída | `wsl/hx/hx/` |
 | 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
 | 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
-| 7. Benchmarks | 🟡 parcial | Ferramenta pronta e testada (A–D); cenário C rodado no contêiner como prova de conceito; **A, B e D dependem do Predator** |
+| 7. Benchmarks | 🟡 parcial | Ferramenta pronta e testada (A–D); cenário C medido no contêiner como prova de conceito (CPU, modelo 2 B: 1/3 aprovada em 10 min por tarefa, 0 token da nuvem); **A, B e D dependem do Predator** |
 | 8. Entrega e verificação | 🟡 nesta entrega | Falta o primeiro uso real no Windows |
 
 ## Critérios de aceitação
@@ -34,7 +34,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 73 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, benchmark e
+- `pytest`: 74 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, benchmark e
   os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).

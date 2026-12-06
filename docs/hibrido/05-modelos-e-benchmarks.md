@@ -80,8 +80,30 @@ intervenções humanas (aprovações pedidas); hardware (CPU, RAM, GPU, modelos 
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
-Cenário C, modo isolado (usuários `hx`/`agente`), modelo **Qwen3.5-2B Q4_K_M em CPU com 2 núcleos**
-(~7 tokens/s), sem GPU. Serve para provar que o ciclo inteiro funciona e que as métricas são medidas —
-não para comparar com a nuvem.
+Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon
+2,1 GHz de 2 vCPUs, 7,8 GB de RAM e nenhuma GPU**, modelo **Qwen3.5-2B Q4_K_M em CPU** (~7 tokens/s),
+limite de **10 minutos por tarefa**, raciocínio automático. Serve para provar que o ciclo inteiro funciona
+(planejar → delegar → executar → testar → conferir com testes ocultos) e que as métricas são medidas —
+**não** para comparar com a nuvem nem para prever o Predator.
 
-RESULTADOS_POC_AQUI
+| Tarefa | Resultado | Testes ocultos | Testes do projeto | Tokens locais (entrada / saída) | Tarefas planejadas · tentativas |
+|---|---|---|---|---|---|
+| t1-texto | tempo esgotado (600 s) | falhou — nada entregue (o trabalho em andamento voltou ao ponto de restauração) | — | 74 543 / 3 428 | 2 · 2 |
+| t2-carrinho | tempo esgotado (600 s), mas a correção principal foi entregue antes | **passou (5/5)** | passou (3/3) | 86 909 / 2 895 | 5 · 4 |
+| t3-tarefas | tempo esgotado (600 s) | falhou (0/4) | passou (1/1, o teste original) | 16 898 / 1 370 | 5 · 1 |
+| **Total** | 1 de 3 aprovada | | | **178 350 / 7 693** — 0 token da nuvem | |
+
+Leitura honesta: um modelo de 2 B em 2 núcleos de CPU não termina essas tarefas em 10 minutos; o
+resultado no Predator (GPU, modelo de 35 B) será outro e precisa ser medido lá. O que esta rodada
+confirma: o benchmark mede tudo sozinho, só conta o que foi commitado, libera a fila quando o tempo acaba
+e registra zero token da nuvem no cenário C.
+
+Melhorias feitas a partir das rodadas de teste neste contêiner (todas com teste automatizado):
+
+- planejador local com saída presa a esquema JSON: de duas tentativas inválidas (~12 min) para um plano
+  válido em ~29 s;
+- raciocínio adaptativo: um passo com raciocínio ligado chegou a 4 096 tokens (~10 min) e cortou a chamada
+  de ferramenta; desligado em tarefa simples, os passos passaram a levar de 10 s a 1 min;
+- o planejador agora descarta tarefas que só rodam testes e pede o mínimo de tarefas;
+- cancelamento interrompe a resposta do modelo em andamento e sobrevive a reinício;
+- o benchmark cancela o que sobrou quando o tempo acaba (antes, a sobra atrasava a tarefa seguinte).
