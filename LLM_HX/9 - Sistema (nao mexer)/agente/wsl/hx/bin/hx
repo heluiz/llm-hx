@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Linha de comando do LLM-HX (status, parar, retomar, token, mcp-config, doctor, bench).
+#   wsl.exe -d AgenteHX -u hx -- /opt/agente-hx/hx/bin/hx status
+set -euo pipefail
+export HX_HOME="${HX_HOME:-/var/lib/hx}"
+export PYTHONPATH="/opt/agente-hx/hx"
+export PYTHONDONTWRITEBYTECODE=1
+exec /opt/agente-hx-venv/bin/python -m hx "$@"

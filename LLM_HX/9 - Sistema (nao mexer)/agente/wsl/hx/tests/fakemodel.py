@@ -1,0 +1,108 @@
+"""Servidor OpenAI-compatível ROTEIRIZADO para testar o motor sem depender de um modelo.
+
+Cada tarefa leva no título uma marca [cenario:nome]; o cenário recebe o prompt e quantas
+respostas do assistente já existem na conversa e devolve a próxima ação:
+    ("tool", nome, {args})   chamada de ferramenta
+    ("text", "conteúdo")     resposta em texto
+Os tokens informados em "usage" são contados de forma determinística (tamanho/4).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+import threading
+import time
+import uuid
+from typing import Any, Callable
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+Action = tuple
+Scenario = Callable[[str, int, list[dict[str, Any]]], Action]
+MODEL_ID = "fake-coder"
+
+
+class FakeModel:
+    def __init__(self, scenarios: dict[str, Scenario]):
+        self.scenarios = scenarios
+        self.requests: list[dict[str, Any]] = []
+        self.server: uvicorn.Server | None = None
+        self.port = 0
+
+    # ------------------------------------------------------------------ respostas
+    def _answer(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.requests.append(body)
+        msgs = body.get("messages") or []
+        prompt = next((m.get("content") or "" for m in msgs if m.get("role") == "user"), "")
+        m = re.search(r"\[cenario:([\w-]+)\]", prompt)
+        name = m.group(1) if m else "padrao"
+        step = sum(1 for x in msgs if x.get("role") == "assistant")
+        action = self.scenarios[name](prompt, step, msgs)
+        if action[0] == "tool":
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                "function": {"name": action[1], "arguments": json.dumps(action[2], ensure_ascii=False)}}]}
+            finish = "tool_calls"
+        else:
+            message = {"role": "assistant", "content": action[1]}
+            finish = "stop"
+        prompt_tokens = len(json.dumps(msgs, ensure_ascii=False)) // 4
+        return {"id": f"chatcmpl-{uuid.uuid4().hex[:8]}", "object": "chat.completion", "created": int(time.time()),
+                "model": MODEL_ID, "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+                "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 25,
+                          "total_tokens": prompt_tokens + 25}}
+
+    def app(self) -> Starlette:
+        async def health(_: Request) -> JSONResponse:
+            return JSONResponse({"status": "ok"})
+
+        async def models(_: Request) -> JSONResponse:
+            return JSONResponse({"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]})
+
+        async def props(_: Request) -> JSONResponse:
+            return JSONResponse({"default_generation_settings": {"n_ctx": 32768}, "build_info": "fake"})
+
+        async def chat(request: Request) -> JSONResponse:
+            return JSONResponse(self._answer(await request.json()))
+
+        return Starlette(routes=[Route("/health", health), Route("/v1/models", models), Route("/models", models),
+                                 Route("/props", props), Route("/v1/chat/completions", chat, methods=["POST"])])
+
+    # ------------------------------------------------------------------ servidor
+    def start(self) -> str:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        self.port = sock.getsockname()[1]
+        self.server = uvicorn.Server(uvicorn.Config(self.app(), log_level="warning", lifespan="off"))
+        threading.Thread(target=self.server.run, kwargs={"sockets": [sock]}, daemon=True).start()
+        for _ in range(200):
+            if self.server.started:
+                break
+            time.sleep(0.02)
+        return f"http://127.0.0.1:{self.port}/v1"
+
+    def stop(self) -> None:
+        if self.server:
+            self.server.should_exit = True
+
+
+# ------------------------------------------------------------------ cenários prontos
+def script(*steps: Action) -> Scenario:
+    """Cenário linear: devolve os passos em ordem (o último se repete)."""
+    def run(_prompt: str, step: int, _msgs: list) -> Action:
+        return steps[min(step, len(steps) - 1)]
+    return run
+
+
+def by_attempt(first: Scenario, retry: Scenario, marker: str = "A verificação") -> Scenario:
+    """Primeira tentativa usa `first`; quando o prompt traz o retorno da falha, usa `retry`."""
+    def run(prompt: str, step: int, msgs: list) -> Action:
+        return (retry if marker in prompt else first)(prompt, step, msgs)
+    return run

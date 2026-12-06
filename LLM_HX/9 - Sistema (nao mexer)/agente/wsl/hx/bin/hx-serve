@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Inicia a plataforma LLM-HX dentro da distro (como o usuario "hx").
+#   wsl.exe -d AgenteHX -u hx -- /opt/agente-hx/hx/bin/hx-serve
+set -euo pipefail
+if [ "$(id -un)" != "hx" ]; then
+  echo "rode como o usuario hx:  wsl -d AgenteHX -u hx -- /opt/agente-hx/hx/bin/hx-serve" >&2
+  exit 2
+fi
+umask 002
+export HX_HOME="${HX_HOME:-/var/lib/hx}"
+export PYTHONPATH="/opt/agente-hx/hx"
+export PYTHONDONTWRITEBYTECODE=1
+cd "$HX_HOME"
+exec /opt/agente-hx-venv/bin/python -m hx serve "$@"

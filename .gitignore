@@ -26,3 +26,9 @@ desktop.ini
 backup_atalhos_*/
 backup_antes_*/
 PAUSADO.flag
+
+# Python (plataforma LLM-HX)
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
