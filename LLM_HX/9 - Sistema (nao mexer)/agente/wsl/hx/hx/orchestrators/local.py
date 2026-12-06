@@ -23,9 +23,11 @@ PLAN = """Você planeja trabalho para agentes de programação que rodam num mod
 Responda SOMENTE com JSON, sem texto fora dele, no formato:
 {{"tarefas": [{{"key": "t1", "title": "...", "spec": "...", "acceptance": "...", "depends_on": [], "specialty": "programacao"}}]}}
 Regras:
-- no máximo {max_tasks} tarefas, cada uma pequena, concreta e verificável;
+- use o MENOR número de tarefas que resolve o pedido (no máximo {max_tasks}); um pedido simples é UMA tarefa;
+- nunca crie tarefas que o pedido não pediu (README, requirements, "verificar se está pronto"...);
+- cada tarefa já escreve e roda os testes do que ela faz: não crie tarefa só para rodar testes;
 - "spec" diz exatamente quais arquivos criar/alterar e o comportamento esperado;
-- se o projeto ainda não tem testes, a primeira tarefa cria testes e um verificar.sh que os roda;
+- só para pedidos grandes, num projeto ainda sem testes, a primeira tarefa cria os testes e um verificar.sh;
 - specialty ∈ programacao, testes, frontend, backend, banco_de_dados, documentacao, devops, ciberseguranca.
 
 Pedido do usuário:
