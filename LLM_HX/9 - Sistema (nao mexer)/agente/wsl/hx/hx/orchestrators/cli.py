@@ -111,8 +111,10 @@ class CodexOrchestrator(Orchestrator):
         cfg = ["-c", f"mcp_servers.hx.url={self.mcp_url}",
                "-c", "mcp_servers.hx.bearer_token_env_var=HX_MCP_TOKEN",
                "-c", "mcp_servers.hx.tool_timeout_sec=300",
-               # sem aprovação humana: no modo não interativo o Codex recusaria cada chamada (caixa de areia read-only)
-               "-c", "approval_policy=never"]
+               # sem aprovação humana: no modo não interativo o Codex recusaria cada pedido (caixa de areia read-only)
+               "-c", "approval_policy=never",
+               # as ferramentas do LLM-HX (e só elas) vêm pré-aprovadas: a plataforma aplica as próprias regras
+               "-c", "mcp_servers.hx.default_tools_approval_mode=approve"]
         base = ["codex", "exec"] + (["resume", session_id] if session_id else [])
         argv = base + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", *cfg]
         if self.model:
@@ -123,7 +125,7 @@ class CodexOrchestrator(Orchestrator):
     async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
         argv, env = self.build(session_id)
         st: dict[str, Any] = {"thread": session_id, "text": "", "in": 0, "out": 0, "cached": 0, "turns": 0,
-                              "failed": "", "completed": False}
+                              "failed": "", "completed": False, "mcp_calls": 0, "mcp_failed": 0, "mcp_error": ""}
         emit = on_line or (lambda s: None)
 
         def handle(line: str) -> None:
@@ -152,7 +154,15 @@ class CodexOrchestrator(Orchestrator):
                     st["text"] = item.get("text", "")
                     emit("💬 " + _short(st["text"]))
                 elif it == "mcp_tool_call" and t == "item.started":
+                    st["mcp_calls"] += 1
                     emit(f"→ {item.get('tool', item.get('name', 'ferramenta'))} {_short(json.dumps(item.get('arguments', {}), ensure_ascii=False), 120)}")
+                elif it == "mcp_tool_call" and t == "item.completed":
+                    err = item.get("error")
+                    if item.get("status") == "failed" or err:
+                        msg = str((err.get("message") if isinstance(err, dict) else err) or "chamada recusada")
+                        st["mcp_failed"] += 1
+                        st["mcp_error"] = msg
+                        emit(f"✕ {item.get('tool', 'ferramenta')}: {_short(msg, 160)}")
 
         code, out = await self.runner.run(argv, prompt, env, {}, handle, timeout, cancel)
         r = OrchResult(status="ok", text=st["text"], session_id=st["thread"], input_tokens=st["in"],
@@ -163,6 +173,11 @@ class CodexOrchestrator(Orchestrator):
         elif code not in (0, EXIT_UNKNOWN) or st["failed"] or not st["completed"]:
             r.status = classify_failure(out + " " + st["failed"])
             r.error = (st["failed"] or out)[-2000:]
+        elif st["mcp_failed"] and st["mcp_failed"] >= st["mcp_calls"]:
+            # terminou "normalmente", mas sem conseguir usar nenhuma ferramenta: não fez o trabalho
+            r.status = "erro"
+            r.error = (f"o Codex não conseguiu usar as ferramentas do LLM-HX ({st['mcp_failed']} chamada(s) "
+                       f"recusada(s)): {st['mcp_error']}")[-2000:]
         return r
 
 

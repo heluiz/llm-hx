@@ -34,7 +34,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 88 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 89 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -78,6 +78,13 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
   todos os comandos no modo automático), o custo informado pelo Claude no D deixou de ser rotulado como
   estimado, e o relatório usa a rodada mais recente de cada tarefa, separa o D por orquestrador e mostra a
   entrada lida do cache.
+
+- Segunda rodada (A refeito e D com o Codex): o A passou a rodar os comandos (3/3, 107 s). O D com o Codex deu
+  0/3: o Codex recusou as chamadas às ferramentas do LLM-HX por exigirem aprovação, e a execução ainda saiu
+  como “concluída”. Corrigido: as ferramentas do servidor `hx` vêm pré-aprovadas só para o orquestrador
+  (`-c mcp_servers.hx.default_tools_approval_mode=approve`, chave documentada do Codex), as ferramentas
+  anunciam se leem, escrevem ou podem apagar (anotações MCP), e um Codex que não consegue usar nenhuma
+  ferramenta agora termina com erro visível.
 
 ## Correções feitas durante a validação
 

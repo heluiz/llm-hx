@@ -127,6 +127,30 @@ def test_codex_orquestrador_nao_pede_aprovacao_e_so_le():
     assert argv[argv.index("--sandbox") + 1] == "read-only"
     pares = [(argv[i], argv[i + 1]) for i in range(len(argv) - 1)]
     assert ("-c", "approval_policy=never") in pares
+    assert ("-c", "mcp_servers.hx.default_tools_approval_mode=approve") in pares
+
+
+def _mcp(t, tool, status=None, error=None):
+    item = {"type": "mcp_tool_call", "server": "hx", "tool": tool, "arguments": {}}
+    if status:
+        item["status"] = status
+    if error:
+        item["error"] = {"message": error}
+    return _j({"type": t, "item": item})
+
+
+async def test_codex_que_nao_consegue_usar_as_ferramentas_falha():
+    recusado = [_j({"type": "thread.started", "thread_id": "t9"}),
+                _mcp("item.started", "hx_resume_project"),
+                _mcp("item.completed", "hx_resume_project", "failed", "user cancelled MCP tool call"),
+                _j({"type": "item.completed", "item": {"type": "agent_message", "text": "Não consegui."}}),
+                _j({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 2}})]
+    r = await CodexOrchestrator(FakeRunner(0, recusado), "http://x/mcp", "t").run("p", project={"id": "p"})
+    assert r.status == "erro" and "ferramentas do LLM-HX" in r.error and "cancelled" in r.error
+    misto = recusado[:3] + [_mcp("item.started", "hx_create_tasks"), _mcp("item.completed", "hx_create_tasks", "completed")] \
+        + recusado[3:]
+    r2 = await CodexOrchestrator(FakeRunner(0, misto), "http://x/mcp", "t").run("p", project={"id": "p"})
+    assert r2.status == "ok"
 
 
 def test_custo_informado_pela_cli_nao_vira_estimado():

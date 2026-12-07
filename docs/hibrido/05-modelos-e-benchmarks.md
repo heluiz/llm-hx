@@ -97,6 +97,10 @@ Leitura (sem generalizar além destas 3 tarefas pequenas):
 - **A não é válido nesta rodada**: o Codex do usuário está configurado para pedir aprovação humana e, no
   `codex exec`, recusou todos os comandos (não rodou os testes). A ferramenta passou a usar
   `-c approval_policy=never` (a caixa de areia continua `workspace-write`); refazer o A.
+- Segunda rodada (22h30): A refeito com os comandos liberados — 3/3, 107,2 s, 1.454.945 / 6.259 tokens
+  (94% da entrada em cache), US$ 0,35 estimado. D com o Codex — 0/3: o Codex recusou as chamadas às
+  ferramentas do LLM-HX por exigirem aprovação (nada foi delegado: 0 token local). Corrigido com a
+  pré-aprovação das ferramentas do servidor `hx`; refazer o D com o Codex.
 - A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
   coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
 

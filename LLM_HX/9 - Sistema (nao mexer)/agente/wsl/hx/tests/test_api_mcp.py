@@ -113,6 +113,10 @@ def test_mcp_tools_listed_and_project_flow(server):
         names = {t.name for t in tools.tools}
         assert {"hx_create_tasks", "hx_wait", "hx_task_result", "hx_review_task", "hx_apply_patch",
                 "hx_resume_project", "hx_run_tests"} <= names
+        dicas = {t.name: t.annotations for t in tools.tools}
+        assert dicas["hx_wait"].read_only_hint is True and dicas["hx_create_tasks"].destructive_hint is False
+        assert dicas["hx_apply_patch"].destructive_hint is True
+        assert all(d is not None and d.open_world_hint is False for d in dicas.values())
         p = _payload(await session.call_tool("hx_create_project", {"name": "mcp-teste", "description": "x"}))
         # ciclo de dependência é recusado
         bad = await session.call_tool("hx_create_tasks", {"project": p["id"], "tasks": [
