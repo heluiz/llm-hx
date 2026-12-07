@@ -90,6 +90,23 @@ def test_controls_and_settings(server):
     assert any(n["type"] == "agente" for n in g["nodes"])
 
 
+def test_bench_suite_resolve_grupos(server):
+    cfg, plat = server
+    c = httpx.Client(base_url=f"http://127.0.0.1:{cfg.port}", trust_env=False, timeout=30,
+                     headers={"Authorization": f"Bearer {plat.token}"})
+    tudo = c.get("/api/bench/suite").json()
+    assert len(tudo["tarefas"]) == 6 and "selecao" not in tudo and tudo["padrao"] == "pequenas"
+    assert tudo["grupos"]["grandes"] == ["g1-estoque", "g2-calculadora", "g3-biblioteca"]
+    assert all("ocultos" not in t and t["grupo"] in ("pequena", "grande") for t in tudo["tarefas"])
+    assert c.get("/api/bench/suite", params={"selecao": ""}).json()["selecao"] == ["t1-texto", "t2-carrinho", "t3-tarefas"]
+    r = c.get("/api/bench/suite", params={"selecao": "grandes"}).json()
+    assert [t["id"] for t in r["tarefas"]] == r["selecao"] == tudo["grupos"]["grandes"]
+    r = c.get("/api/bench/suite", params={"selecao": "xyz"})
+    assert r.status_code == 400 and r.json()["erro"].startswith("tarefa de benchmark desconhecida: xyz")
+    r = c.post("/api/bench/run", json={"cenarios": ["C"], "tarefas": ["xyz"]})
+    assert r.status_code == 400 and r.json()["erro"].startswith("tarefa de benchmark desconhecida: xyz")
+
+
 async def _mcp_session(cfg, plat, fn):
     http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {plat.token}"}, timeout=httpx2.Timeout(300))
     async with streamable_http_client(f"http://127.0.0.1:{cfg.port}/mcp", http_client=http) as streams:

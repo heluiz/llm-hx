@@ -3,6 +3,8 @@ roteirizado), ingestão de um resultado A/B vindo do Windows e o relatório."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 
 import pytest
@@ -142,3 +144,50 @@ async def test_relatorio_usa_a_rodada_mais_recente_e_separa_o_d(plat):
     assert linhas[("D", "Codex orquestra, local executa")]["execucoes"] == 1
     assert "| D — Codex orquestra, local executa | 1 | 1/1 |" in rep["markdown"]
     assert "| 5.000 / 100 | 4.000 |" in rep["markdown"]
+
+
+PEQUENAS = ["t1-texto", "t2-carrinho", "t3-tarefas"]
+GRANDES = ["g1-estoque", "g2-calculadora", "g3-biblioteca"]
+
+
+def test_selecao_de_tarefas_por_grupo():
+    def ids(spec):
+        return [t["id"] for t in suite.select(spec)]
+    assert ids(None) == ids([]) == ids("") == PEQUENAS  # o padrão continua o mesmo de antes
+    assert ids("grandes") == ids(["Grande"]) == GRANDES
+    assert ids("todas") == PEQUENAS + GRANDES
+    assert ids("g2-calculadora,pequenas,t1-texto") == ["g2-calculadora", *PEQUENAS]  # na ordem, sem repetir
+    with pytest.raises(KeyError):
+        suite.select(["nao-existe"])
+
+
+async def test_start_aceita_grupo_e_recusa_tarefa_desconhecida(plat):
+    with pytest.raises(KeyError):
+        plat.bench.start(["C"], ["nao-existe"], "local", 5)
+    job = plat.bench.start(["C"], ["grandes"], "local", 5)
+    assert job["tarefas"] == GRANDES
+    plat.bench.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await plat.bench._task
+
+
+async def test_relatorio_separa_tarefas_pequenas_e_grandes(plat):
+    st = plat.store
+    st.add_bench_result(_linha("B", "t1-texto", "claude", 100, True, cloud_in=1000))
+    st.add_bench_result(_linha("B", "g1-estoque", "claude", 110, True, cloud_in=50000))
+    st.add_bench_result(_linha("D", "g1-estoque", "claude", 120, False, cloud_in=20000))
+    rep = plat.bench.report()
+    linhas = {(s["grupo"], s["cenario"], s["nome"]): s for s in rep["resumo"]}
+    assert linhas[("pequena", "B", "Claude Code sozinho")]["tokens_nuvem_entrada"] == 1000
+    assert linhas[("grande", "B", "Claude Code sozinho")]["tokens_nuvem_entrada"] == 50000  # não soma com a pequena
+    assert linhas[("grande", "D", "Claude Code orquestra, local executa")]["aprovadas_nos_testes_ocultos"] == 0
+    assert linhas[("pequena", "D", "Nuvem orquestra, local executa")]["execucoes"] == 0
+    assert {s["grupo_nome"] for s in rep["resumo"]} == {"Tarefas pequenas", "Tarefas grandes"}
+    md = rep["markdown"]
+    assert md.index("### Tarefas pequenas (t1-texto") < md.index("### Tarefas grandes (g1-estoque, g2-calculadora, g3-biblioteca)")
+
+
+async def test_relatorio_vazio_mostra_so_as_pequenas(plat):
+    rep = plat.bench.report()
+    assert {s["grupo"] for s in rep["resumo"]} == {"pequena"} and all(s["execucoes"] == 0 for s in rep["resumo"])
+    assert "### Tarefas grandes" not in rep["markdown"]

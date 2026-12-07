@@ -58,10 +58,10 @@ _NOISE = re.compile(r"(bash\s+verificar\.sh|verificar\.sh|rode os testes|rodar o
                     r"chame a ferramenta finish|use (o|a) terminal para testar)", re.I)
 _CODE_FILE = re.compile(r"\b[\w/.-]+\.(py|js|ts|tsx|jsx|go|rs|java|cs|cpp|c|rb|php|kt|swift)\b", re.I)
 # pedido de escrever/alterar código (mesmo que mencione testes ou README de passagem)
-_PROG_INTENT = re.compile(r"\b(crie|criar|implemente|implementar|adicione|adicionar|corrija|corrigir|desenvolva|"
-                          r"construa|refatore|escreva)\b[^.\n]{0,80}?\b(m[oó]dulo|fun[cç][aãõ]o|fun[cç][oõ]es|classe|"
-                          r"m[eé]todo|script|programa|cli|api|op[cç][aã]o|[\w/-]+\.(py|js|ts|tsx|go|rs|java|cs|rb|php))",
-                          re.I)
+_PROG_INTENT = re.compile(r"\b(crie|criar|implemente|implementar|adicione|adicionar|acrescente|acrescentar|corrija|"
+                          r"corrigir|desenvolva|construa|refatore|escreva)\b[^.\n]{0,80}?\b(m[oó]dulo|fun[cç][aãõ]o|"
+                          r"fun[cç][oõ]es|classe|m[eé]todo|script|programa|pacote|cli|api|op[cç][aã]o|"
+                          r"[\w/-]+\.(py|js|ts|tsx|go|rs|java|cs|rb|php))", re.I)
 # a tarefa é sobre testes em si ("escreva testes para...", "aumente a cobertura")
 _TEST_FOCUS = re.compile(r"^\s*(escreva|crie|adicione|aumente|melhore|gere)\s+(os\s+|mais\s+|novos\s+)?"
                          r"(testes|a cobertura)\b|^\s*testes?\b", re.I)

@@ -572,8 +572,16 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
     plat.bench = bench
 
     async def bench_suite(request: Request):
-        return ok({"tarefas": [bench_suite_mod.public(t) for t in bench_suite_mod.TASKS],
-                   "orquestradores": list(plat.orch.orchestrators)})
+        out = {"grupos": {g: bench_suite_mod.ids_do_grupo(v) for g, v in bench_suite_mod.GRUPOS.items()},
+               "padrao": bench_suite_mod.PADRAO, "orquestradores": list(plat.orch.orchestrators)}
+        if "selecao" not in request.query_params:
+            return ok({"tarefas": [bench_suite_mod.public(t) for t in bench_suite_mod.TASKS], **out})
+        # o hx-bench.ps1 manda o que o usuário pediu (-Tarefas grandes, ids...) e recebe só essas tarefas
+        try:
+            chosen = bench_suite_mod.select(request.query_params["selecao"])
+        except KeyError as exc:
+            return err(str(exc.args[0] if exc.args else exc), 400)
+        return ok({"tarefas": [bench_suite_mod.public(t) for t in chosen], "selecao": [t["id"] for t in chosen], **out})
 
     async def bench_run(request: Request):
         b = await body(request)
@@ -583,8 +591,10 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                               float(b.get("timeout_s") or 2400))
         except RuntimeError as exc:
             return err(str(exc), 409)
-        except (ValueError, KeyError) as exc:
+        except ValueError as exc:
             return err(str(exc), 400)
+        except KeyError as exc:  # str(KeyError) põe aspas na mensagem
+            return err(str(exc.args[0] if exc.args else exc), 400)
         plat.audit.record("usuario", "bench.iniciar", ",".join(scen), "permitido", {"job": job["id"]})
         return ok(job)
 

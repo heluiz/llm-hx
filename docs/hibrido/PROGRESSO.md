@@ -34,7 +34,7 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 92 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 108 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -96,6 +96,15 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   esse cache e pagar a releitura cheia. Medido no Predator: entrada da nuvem −41% com o Claude e −62% com o
   Codex (tempo −15% e −57%), sempre 3/3 nos testes ocultos.
 
+- Benchmark com tarefas grandes (07/12/2026): as 3 tarefas pequenas são curtas demais para o trabalho
+  local compensar o custo fixo de orquestrar. Entraram 3 grandes (`g1-estoque`, `g2-calculadora`,
+  `g3-biblioteca`: vários arquivos, mais lógica, código com bugs para achar), num grupo próprio que o
+  relatório e o painel mostram separado; o padrão continua sendo as pequenas. Rodar com
+  `5-BENCHMARK-A-B-C-D.bat -Tarefas grandes -TimeoutMin 60`. Os ocultos de cada tarefa foram conferidos
+  contra uma solução de referência e contra 16 erros plausíveis (todos reprovam). De quebra, o roteador
+  passou a reconhecer "corrija os erros no pacote X" e "acrescente" como pedido de código (antes mandava o
+  `g3` para o agente de testes).
+
 ## Correções feitas durante a validação
 
 - A plataforma deixou de abrir arquivos e rodar git na pasta do projeto (escalada por hooks/fsmonitor e
@@ -116,7 +125,8 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
    `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
-2. Rodar `5-BENCHMARK-A-B-C-D` (com o Qwen3.6-35B-A3B ligado) e guardar o relatório.
+2. Rodar `5-BENCHMARK-A-B-C-D -Tarefas grandes -TimeoutMin 60` (com o modelo local ligado) e guardar o
+   relatório.
 3. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
 4. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
    `/var/lib/hx/logs`.

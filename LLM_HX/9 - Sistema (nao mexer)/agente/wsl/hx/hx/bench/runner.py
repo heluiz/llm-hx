@@ -216,7 +216,7 @@ class BenchRunner:
         bad = [s for s in scenarios if s not in ("C", "D")]
         if bad:
             raise ValueError("pela plataforma rodam os cenários C e D; A e B rodam no Windows (hx-bench.ps1)")
-        tasks = [suite.get(t) for t in (task_ids or [t["id"] for t in suite.TASKS])]
+        tasks = suite.select(task_ids)  # ids e/ou grupos (pequenas, grandes, todas); vazio = as pequenas
         self.job = {"id": new_id("job"), "inicio": time.time(), "cenarios": scenarios, "tarefas": [t["id"] for t in tasks],
                     "orquestrador": orchestrator, "feitos": [], "atual": None, "estado": "executando", "erro": ""}
         self._task = asyncio.create_task(self._run_all(scenarios, tasks, orchestrator, timeout_s))
@@ -258,50 +258,74 @@ class BenchRunner:
         for r in rows:  # mais recentes primeiro
             latest.setdefault((r["scenario"], r["task"], r["orchestrator"] or ""), r)
         rows = list(latest.values())
-        by: dict[str, list[dict]] = {}
-        for r in rows:  # o D é separado por orquestrador (Claude e Codex não se misturam)
-            key = f"D:{r['orchestrator'] or '?'}" if r["scenario"] == "D" else r["scenario"]
-            by.setdefault(key, []).append(r)
-        nomes = {"A": "Codex sozinho", "B": "Claude Code sozinho", "C": "Somente modelos locais",
-                 "D": "Nuvem orquestra, local executa"}
-        orq = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "local": "orquestrador local"}
-        resumo = []
-        for key in ["A", "B", "C"] + (sorted(k for k in by if k.startswith("D:")) or ["D"]):
-            sc = key[0]
-            nome = f"{orq.get(key[2:], key[2:])} orquestra, local executa" if key.startswith("D:") else nomes[sc]
-            rs = by.get(key, [])
-            if not rs:
-                resumo.append({"cenario": sc, "nome": nome, "execucoes": 0})
+        # tarefas pequenas e grandes não se misturam: cada grupo tem a sua tabela
+        resumo: list[dict] = []
+        lines: list[str] = []
+        for gid in ("pequena", "grande", "outra"):
+            rs = [r for r in rows if suite.grupo_de(r["task"]) == gid]
+            if not rs and not (gid == "pequena" and not rows):
                 continue
-            n = len(rs)
-            resumo.append({
-                "cenario": sc, "nome": nome, "execucoes": n,
-                "aprovadas_nos_testes_ocultos": sum(1 for r in rs if r["passed"]),
-                "segundos_medio": round(sum(r["seconds"] for r in rs) / n, 1),
-                "tokens_nuvem_total": sum(r["cloud_input"] + r["cloud_output"] for r in rs),
-                "tokens_nuvem_entrada": sum(r["cloud_input"] for r in rs),
-                "tokens_nuvem_cache": sum(r["cloud_cached"] or 0 for r in rs),
-                "tokens_nuvem_saida": sum(r["cloud_output"] for r in rs),
-                "tokens_locais_total": sum(r["local_input"] + r["local_output"] for r in rs),
-                "custo_usd_total": round(sum(r["cost_usd"] for r in rs), 4),
-                "tipos_de_custo": sorted({r["cost_kind"] for r in rs}),
-                "intervencoes": sum(r["interventions"] for r in rs),
-            })
-        lines = ["| Cenário | Execuções | Testes ocultos OK | Tempo médio (s) | Tokens nuvem (entrada/saída) | "
-                 "Entrada em cache | Tokens locais | Custo nuvem (US$) | Intervenções |",
-                 "|---|---|---|---|---|---|---|---|---|"]
-        for s in resumo:
-            if not s["execucoes"]:
-                lines.append(f"| {s['cenario']} — {s['nome']} | 0 | não executado | — | — | — | — | — | — |")
-                continue
-            lines.append(
-                f"| {s['cenario']} — {s['nome']} | {s['execucoes']} | {s['aprovadas_nos_testes_ocultos']}/{s['execucoes']} | "
-                f"{s['segundos_medio']} | {_n(s['tokens_nuvem_entrada'])} / {_n(s['tokens_nuvem_saida'])} | "
-                f"{_n(s['tokens_nuvem_cache'])} | {_n(s['tokens_locais_total'])} | "
-                f"{s['custo_usd_total']} ({'; '.join(s['tipos_de_custo'])}) | {s['intervencoes']} |")
-        lines += ["", "Cada linha usa a rodada mais recente de cada tarefa. A entrada da nuvem inclui a parte lida do "
-                      "cache (a releitura do contexto), mais barata que a entrada nova."]
+            parte = _resumo(rs)
+            for s in parte:
+                s["grupo"], s["grupo_nome"] = gid, suite.NOMES_GRUPOS[gid]
+            resumo += parte
+            tarefas = suite.ids_do_grupo(gid) or sorted({r["task"] for r in rs})
+            lines += [f"### {suite.NOMES_GRUPOS[gid]} ({', '.join(tarefas)})", "", *_tabela(parte), ""]
+        lines += ["Cada linha usa a rodada mais recente de cada tarefa. A entrada da nuvem inclui a parte lida do "
+                  "cache (a releitura do contexto), mais barata que a entrada nova."]
         return {"resumo": resumo, "markdown": "\n".join(lines), "resultados": rows}
+
+
+NOMES = {"A": "Codex sozinho", "B": "Claude Code sozinho", "C": "Somente modelos locais",
+         "D": "Nuvem orquestra, local executa"}
+ORQ = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "local": "orquestrador local"}
+
+
+def _resumo(rows: list[dict]) -> list[dict]:
+    by: dict[str, list[dict]] = {}
+    for r in rows:  # o D é separado por orquestrador (Claude e Codex não se misturam)
+        key = f"D:{r['orchestrator'] or '?'}" if r["scenario"] == "D" else r["scenario"]
+        by.setdefault(key, []).append(r)
+    resumo = []
+    for key in ["A", "B", "C"] + (sorted(k for k in by if k.startswith("D:")) or ["D"]):
+        sc = key[0]
+        nome = f"{ORQ.get(key[2:], key[2:])} orquestra, local executa" if key.startswith("D:") else NOMES[sc]
+        rs = by.get(key, [])
+        if not rs:
+            resumo.append({"cenario": sc, "nome": nome, "execucoes": 0})
+            continue
+        n = len(rs)
+        resumo.append({
+            "cenario": sc, "nome": nome, "execucoes": n,
+            "aprovadas_nos_testes_ocultos": sum(1 for r in rs if r["passed"]),
+            "segundos_medio": round(sum(r["seconds"] for r in rs) / n, 1),
+            "tokens_nuvem_total": sum(r["cloud_input"] + r["cloud_output"] for r in rs),
+            "tokens_nuvem_entrada": sum(r["cloud_input"] for r in rs),
+            "tokens_nuvem_cache": sum(r["cloud_cached"] or 0 for r in rs),
+            "tokens_nuvem_saida": sum(r["cloud_output"] for r in rs),
+            "tokens_locais_total": sum(r["local_input"] + r["local_output"] for r in rs),
+            "custo_usd_total": round(sum(r["cost_usd"] for r in rs), 4),
+            "tipos_de_custo": sorted({r["cost_kind"] for r in rs}),
+            "intervencoes": sum(r["interventions"] for r in rs),
+        })
+    return resumo
+
+
+def _tabela(resumo: list[dict]) -> list[str]:
+    lines = ["| Cenário | Execuções | Testes ocultos OK | Tempo médio (s) | Tokens nuvem (entrada/saída) | "
+             "Entrada em cache | Tokens locais | Custo nuvem (US$) | Intervenções |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for s in resumo:
+        if not s["execucoes"]:
+            lines.append(f"| {s['cenario']} — {s['nome']} | 0 | não executado | — | — | — | — | — | — |")
+            continue
+        lines.append(
+            f"| {s['cenario']} — {s['nome']} | {s['execucoes']} | {s['aprovadas_nos_testes_ocultos']}/{s['execucoes']} | "
+            f"{s['segundos_medio']} | {_n(s['tokens_nuvem_entrada'])} / {_n(s['tokens_nuvem_saida'])} | "
+            f"{_n(s['tokens_nuvem_cache'])} | {_n(s['tokens_locais_total'])} | "
+            f"{s['custo_usd_total']} ({'; '.join(s['tipos_de_custo'])}) | {s['intervencoes']} |")
+    return lines
+
 
 def _n(x: int) -> str:
     return f"{int(x):,}".replace(",", ".")
