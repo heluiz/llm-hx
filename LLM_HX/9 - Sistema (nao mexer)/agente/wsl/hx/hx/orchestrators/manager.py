@@ -250,7 +250,7 @@ class OrchestratorManager:
                           res.cached_tokens * price.get("cached", 0) + res.output_tokens * price.get("output", 0)) / 1e6
         cost = res.cost_usd if res.cost_reported else estimated_cost
         self.store.add_usage(orch.source, oid, getattr(orch, "model", "") or oid, res.input_tokens, res.output_tokens,
-                             res.cached_tokens, round(cost, 6), True, project_id, None, run_id)
+                             res.cached_tokens, round(cost, 6), not res.cost_reported, project_id, None, run_id)
 
     async def cancel(self, run_id: str) -> None:
         ev = self._cancels.get(run_id)

@@ -253,24 +253,34 @@ class BenchRunner:
     # ------------------------------------------------------------------ relatório
     def report(self) -> dict:
         rows = self.store.list_bench_results(500)
+        # vale a rodada mais recente de cada tarefa: refazer um cenário substitui a rodada anterior
+        latest: dict[tuple[str, str, str], dict] = {}
+        for r in rows:  # mais recentes primeiro
+            latest.setdefault((r["scenario"], r["task"], r["orchestrator"] or ""), r)
+        rows = list(latest.values())
         by: dict[str, list[dict]] = {}
-        for r in rows:
-            by.setdefault(r["scenario"], []).append(r)
+        for r in rows:  # o D é separado por orquestrador (Claude e Codex não se misturam)
+            key = f"D:{r['orchestrator'] or '?'}" if r["scenario"] == "D" else r["scenario"]
+            by.setdefault(key, []).append(r)
         nomes = {"A": "Codex sozinho", "B": "Claude Code sozinho", "C": "Somente modelos locais",
                  "D": "Nuvem orquestra, local executa"}
+        orq = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "local": "orquestrador local"}
         resumo = []
-        for sc in ("A", "B", "C", "D"):
-            rs = by.get(sc, [])
+        for key in ["A", "B", "C"] + (sorted(k for k in by if k.startswith("D:")) or ["D"]):
+            sc = key[0]
+            nome = f"{orq.get(key[2:], key[2:])} orquestra, local executa" if key.startswith("D:") else nomes[sc]
+            rs = by.get(key, [])
             if not rs:
-                resumo.append({"cenario": sc, "nome": nomes[sc], "execucoes": 0})
+                resumo.append({"cenario": sc, "nome": nome, "execucoes": 0})
                 continue
             n = len(rs)
             resumo.append({
-                "cenario": sc, "nome": nomes[sc], "execucoes": n,
+                "cenario": sc, "nome": nome, "execucoes": n,
                 "aprovadas_nos_testes_ocultos": sum(1 for r in rs if r["passed"]),
                 "segundos_medio": round(sum(r["seconds"] for r in rs) / n, 1),
                 "tokens_nuvem_total": sum(r["cloud_input"] + r["cloud_output"] for r in rs),
                 "tokens_nuvem_entrada": sum(r["cloud_input"] for r in rs),
+                "tokens_nuvem_cache": sum(r["cloud_cached"] or 0 for r in rs),
                 "tokens_nuvem_saida": sum(r["cloud_output"] for r in rs),
                 "tokens_locais_total": sum(r["local_input"] + r["local_output"] for r in rs),
                 "custo_usd_total": round(sum(r["cost_usd"] for r in rs), 4),
@@ -278,18 +288,20 @@ class BenchRunner:
                 "intervencoes": sum(r["interventions"] for r in rs),
             })
         lines = ["| Cenário | Execuções | Testes ocultos OK | Tempo médio (s) | Tokens nuvem (entrada/saída) | "
-                 "Tokens locais | Custo nuvem (US$) | Intervenções |", "|---|---|---|---|---|---|---|---|"]
+                 "Entrada em cache | Tokens locais | Custo nuvem (US$) | Intervenções |",
+                 "|---|---|---|---|---|---|---|---|---|"]
         for s in resumo:
             if not s["execucoes"]:
-                lines.append(f"| {s['cenario']} — {s['nome']} | 0 | não executado | — | — | — | — | — |")
+                lines.append(f"| {s['cenario']} — {s['nome']} | 0 | não executado | — | — | — | — | — | — |")
                 continue
             lines.append(
                 f"| {s['cenario']} — {s['nome']} | {s['execucoes']} | {s['aprovadas_nos_testes_ocultos']}/{s['execucoes']} | "
                 f"{s['segundos_medio']} | {_n(s['tokens_nuvem_entrada'])} / {_n(s['tokens_nuvem_saida'])} | "
-                f"{_n(s['tokens_locais_total'])} | {s['custo_usd_total']} ({'; '.join(s['tipos_de_custo'])}) | "
-                f"{s['intervencoes']} |")
+                f"{_n(s['tokens_nuvem_cache'])} | {_n(s['tokens_locais_total'])} | "
+                f"{s['custo_usd_total']} ({'; '.join(s['tipos_de_custo'])}) | {s['intervencoes']} |")
+        lines += ["", "Cada linha usa a rodada mais recente de cada tarefa. A entrada da nuvem inclui a parte lida do "
+                      "cache (a releitura do contexto), mais barata que a entrada nova."]
         return {"resumo": resumo, "markdown": "\n".join(lines), "resultados": rows}
-
 
 def _n(x: int) -> str:
     return f"{int(x):,}".replace(",", ".")

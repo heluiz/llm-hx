@@ -120,3 +120,30 @@ async def test_codex_codigo_desconhecido():
         FakeRunner(EXIT_UNKNOWN, CODEX_OK[:2] + [_j({"type": "turn.failed", "error": {"message": "boom"}})]),
         "http://x/mcp", "t").run("pedido", project={"id": "p"})
     assert falhou.status != "ok"
+
+
+def test_codex_orquestrador_nao_pede_aprovacao_e_so_le():
+    argv, _ = CodexOrchestrator(FakeRunner(0, []), "http://x/mcp", "t").build("")
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    pares = [(argv[i], argv[i + 1]) for i in range(len(argv) - 1)]
+    assert ("-c", "approval_policy=never") in pares
+
+
+def test_custo_informado_pela_cli_nao_vira_estimado():
+    from types import SimpleNamespace
+
+    from hx.orchestrators.base import OrchResult
+    from hx.orchestrators.manager import OrchestratorManager
+
+    gravados = []
+    stub = SimpleNamespace(cfg=SimpleNamespace(pricing={"claude": {"input": 3.0, "output": 15.0, "cached": 0.3}}),
+                           store=SimpleNamespace(add_usage=lambda *a, **k: gravados.append(a)))
+    orq = SimpleNamespace(source="cloud", model="")
+    informado = OrchResult(status="ok", input_tokens=1000, output_tokens=10, cached_tokens=800, cost_usd=0.5,
+                           cost_reported=True)
+    OrchestratorManager._account(stub, "p", "claude", orq, informado, "r1")
+    sem_custo = OrchResult(status="ok", input_tokens=1000, output_tokens=10, cached_tokens=800)
+    OrchestratorManager._account(stub, "p", "claude", orq, sem_custo, "r2")
+    (a1, a2) = gravados
+    assert a1[6] == 0.5 and a1[7] is False   # custo da CLI, marcado como informado
+    assert a2[7] is True and a2[6] == round((200 * 3.0 + 800 * 0.3 + 10 * 15.0) / 1e6, 6)  # estimado pela tabela

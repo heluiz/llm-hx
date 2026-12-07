@@ -100,7 +100,8 @@ function Invoke-Solo([string]$Scn, $Task) {
     $errFile = Join-Path $work 'erros.txt'
     # Start-Process junta os argumentos sem aspas: o que tiver parenteses/virgulas vai entre aspas
     if ($Scn -eq 'A') {
-        $argList = @('exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-')
+        # sem aprovacao humana: no modo automatico o Codex recusaria cada comando (a caixa de areia continua workspace-write)
+        $argList = @('exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-c', 'approval_policy=never', '-')
     } else {
         $argList = @('-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',
                      '--allowedTools', '"Read,Edit,Write,Glob,Grep,Bash(python:*),Bash(python3:*),Bash(py:*),Bash(pytest:*)"',

@@ -73,10 +73,32 @@ intervenções humanas (aprovações pedidas); hardware (CPU, RAM, GPU, modelos 
 
 ## 5.3 Resultados
 
-### No Predator
+### No Predator (06/12/2026, primeira rodada)
 
-**Ainda não executados** — dependem da sua máquina (assinaturas logadas e GPU). Rode o
-`5-BENCHMARK-A-B-C-D.bat`; o relatório sai pronto.
+i9-14900HX, RTX 4070 Laptop 8 GB, 32 GB de RAM; Claude Code e Codex CLI 0.174.0 com as assinaturas do
+usuário; modelo local do agente (o modelo de cada execução fica registrado na aba Relatórios). Valores
+copiados do relatório gerado pela ferramenta (`relatorio-20261206-220953.md`):
+
+| Cenário | Execuções | Testes ocultos | Tempo médio | Nuvem (entrada / saída) | Tokens locais | Custo da nuvem |
+|---|---|---|---|---|---|---|
+| A — Codex sozinho | 3 | 3/3 | 110,8 s | 1.768.239 / 6.488 | 0 | US$ 0,4076 (estimado pela tabela) |
+| B — Claude Code sozinho | 3 | 3/3 | 27,7 s | 710.388 / 5.236 | 0 | US$ 1,1793 (informado pelo CLI) |
+| C — Somente modelos locais | 3 | 3/3 | 62,9 s | 0 / 0 | 93.427 | US$ 0 |
+| D — Claude orquestra, local executa | 3 | 3/3 | 65,4 s | 562.362 / 5.783 | 46.546 | US$ 0,6579 (informado pelo CLI¹) |
+
+¹ O relatório desta rodada rotulou o custo do D como “estimado”: o valor era o informado pelo Claude Code,
+mas o rótulo saía fixo. Corrigido depois da rodada.
+
+Leitura (sem generalizar além destas 3 tarefas pequenas):
+- Qualidade empatada: todos passaram nos testes ocultos; as tarefas não separam os cenários.
+- D contra B: 21% menos tokens de entrada da nuvem e 44% menos custo (os dois custos informados pelo CLI),
+  saída 10% maior, e 2,4× o tempo (65,4 s contra 27,7 s).
+- C passou em tudo sem nuvem: para tarefas pequenas e bem definidas, o modelo local sozinho bastou.
+- **A não é válido nesta rodada**: o Codex do usuário está configurado para pedir aprovação humana e, no
+  `codex exec`, recusou todos os comandos (não rodou os testes). A ferramenta passou a usar
+  `-c approval_policy=never` (a caixa de areia continua `workspace-write`); refazer o A.
+- A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
+  coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 

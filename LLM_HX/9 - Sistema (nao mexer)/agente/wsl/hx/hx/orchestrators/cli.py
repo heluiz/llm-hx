@@ -110,7 +110,9 @@ class CodexOrchestrator(Orchestrator):
         # Assim nenhuma aspa precisa atravessar o cmd/PowerShell do Windows.
         cfg = ["-c", f"mcp_servers.hx.url={self.mcp_url}",
                "-c", "mcp_servers.hx.bearer_token_env_var=HX_MCP_TOKEN",
-               "-c", "mcp_servers.hx.tool_timeout_sec=300"]
+               "-c", "mcp_servers.hx.tool_timeout_sec=300",
+               # sem aprovação humana: no modo não interativo o Codex recusaria cada chamada (caixa de areia read-only)
+               "-c", "approval_policy=never"]
         base = ["codex", "exec"] + (["resume", session_id] if session_id else [])
         argv = base + ["--json", "--skip-git-repo-check", "--sandbox", "read-only", *cfg]
         if self.model:

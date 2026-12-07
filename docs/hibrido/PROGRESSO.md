@@ -12,7 +12,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | 4. Núcleo (orquestradores, agentes, memória, roteamento, MCP) | ✅ concluída | `wsl/hx/hx/` |
 | 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
 | 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
-| 7. Benchmarks | 🟡 parcial | Ferramenta pronta e testada (A–D); cenário C medido no contêiner como prova de conceito (CPU, modelo 2 B: 1/3 aprovada em 10 min por tarefa, 0 token da nuvem); **A, B e D dependem do Predator** |
+| 7. Benchmarks | 🟡 quase | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): B, C e D válidos, 12/12 nos testes ocultos; **refazer o A** (Codex recusou os comandos por pedir aprovação humana) e medir o D com o Codex |
 | 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
 ## Critérios de aceitação
@@ -29,12 +29,12 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | 8 | Executar testes automatizados | ✅ verificação automática + `hx_run_tests` |
 | 9 | Revisão e correções do orquestrador | ✅ com a nuvem real: o Claude devolveu a 1ª entrega com correção, o agente local refez e o Claude aprovou |
 | 10 | Interromper e retomar | ✅ pausar/retomar, cancelamento, parada de emergência, retomada após reinício (testados, inclusive no modo isolado) |
-| 11 | Comparar tokens com o uso só da nuvem | ✅ benchmarks A–D + aba Uso; medição no Predator **pendente** |
+| 11 | Comparar tokens com o uso só da nuvem | ✅ medido no Predator: o D gastou 21% menos entrada da nuvem e 44% menos custo que o Claude sozinho, em 2,4× o tempo |
 | 12 | Receber um projeto validado | ✅ com a nuvem real no Predator (script + 7 testes passando); também no contêiner com o orquestrador local |
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 85 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 88 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -72,6 +72,12 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
   plataforma desfaz e audita — antes isso passava); as gravações são lidas como o bash lê (aspas, heredoc,
   comentários), com a busca bruta mantida onde um texto pode virar comando. Testes novos cobrem os dois
   lados (o falso positivo do `sed` e 18 tentativas de gravação de verdade, inclusive heredoc e `$'…'`).
+
+- Primeira rodada do benchmark no Predator: 12/12 nos testes ocultos. Ajustes depois dela: o Codex roda
+  sem pedir aprovação humana no benchmark e como orquestrador (`-c approval_policy=never`; antes recusava
+  todos os comandos no modo automático), o custo informado pelo Claude no D deixou de ser rotulado como
+  estimado, e o relatório usa a rodada mais recente de cada tarefa, separa o D por orquestrador e mostra a
+  entrada lida do cache.
 
 ## Correções feitas durante a validação
 

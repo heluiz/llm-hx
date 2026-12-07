@@ -118,3 +118,27 @@ async def test_tempo_esgotado_cancela_o_que_sobrou(plat):
     abertas = [t for t in plat.store.list_tasks(row["project_id"])
                if t["status"] not in ("concluida", "falhou", "bloqueada", "cancelada")]
     assert abertas == []  # a fila fica livre para a próxima tarefa do benchmark
+
+
+def _linha(scenario, task, orchestrator, ts, passed, cloud_in=1000, cached=600, seconds=10.0):
+    return {"id": f"b{ts}", "ts": ts, "job": "j", "scenario": scenario, "task": task, "orchestrator": orchestrator,
+            "status": "ok", "seconds": seconds, "cloud_input": cloud_in, "cloud_output": 100, "cloud_cached": cached,
+            "cost_usd": 0.01, "cost_kind": "informado pelo CLI", "local_input": 0, "local_output": 0,
+            "passed": passed, "interventions": 0}
+
+
+async def test_relatorio_usa_a_rodada_mais_recente_e_separa_o_d(plat):
+    st = plat.store
+    st.add_bench_result(_linha("A", "t1-texto", "codex", 100, False, cloud_in=900000))  # rodada antiga (sem aprovação)
+    st.add_bench_result(_linha("A", "t1-texto", "codex", 200, True, cloud_in=5000, cached=4000))  # refeita
+    st.add_bench_result(_linha("D", "t1-texto", "claude", 150, True))
+    st.add_bench_result(_linha("D", "t1-texto", "codex", 250, True))
+    rep = plat.bench.report()
+    linhas = {(s["cenario"], s["nome"]): s for s in rep["resumo"]}
+    a = linhas[("A", "Codex sozinho")]
+    assert a["execucoes"] == 1 and a["aprovadas_nos_testes_ocultos"] == 1
+    assert a["tokens_nuvem_entrada"] == 5000 and a["tokens_nuvem_cache"] == 4000
+    assert linhas[("D", "Claude Code orquestra, local executa")]["execucoes"] == 1
+    assert linhas[("D", "Codex orquestra, local executa")]["execucoes"] == 1
+    assert "| D — Codex orquestra, local executa | 1 | 1/1 |" in rep["markdown"]
+    assert "| 5.000 / 100 | 4.000 |" in rep["markdown"]
