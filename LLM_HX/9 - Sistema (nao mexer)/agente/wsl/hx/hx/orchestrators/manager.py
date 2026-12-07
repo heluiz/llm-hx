@@ -144,6 +144,10 @@ class OrchestratorManager:
             snap = json.dumps(self.engine.snapshot(project["id"], 8000), ensure_ascii=False) if project else "{}"
             parts.append(f"CONTINUAÇÃO: o orquestrador anterior ({handoff_from}) parou: {reason}. "
                          f"Retome do estado abaixo sem refazer o que já foi concluído.\n{snap}")
+        elif project:
+            # o estado vai junto do pedido: poupa a ida e volta do hx_resume_project
+            snap = json.dumps(self.engine.snapshot(project["id"], 6000), ensure_ascii=False)
+            parts.append(f"Estado atual do projeto (já está aqui; não precisa chamar hx_resume_project):\n{snap}")
         parts.append(f"# Pedido do usuário\n{message}")
         return "\n\n".join(parts)
 

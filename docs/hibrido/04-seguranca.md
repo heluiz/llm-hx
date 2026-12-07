@@ -62,7 +62,7 @@ teste na sua máquina, mas exercita o mesmo código e as mesmas regras do sistem
 | Cancelamento com processos em segundo plano (`setsid`, `nohup`) | Todos derrubados |
 | Parada de emergência (SIGKILL não passa pelo sudo) | Todos os processos iniciados pela plataforma derrubados; um processo do agente iniciado **fora** da plataforma continuou vivo (correto) |
 | Custo do isolamento | ~43 ms por operação de arquivo e ~16 ms por comando git (medido no contêiner) |
-| Suíte automatizada (modo de desenvolvimento) | 89 testes (2 precisam de um llama-server de verdade): segurança, fsops, roteador, motor com modelo roteirizado (tentativas, destrutivo, cancelamento — inclusive no meio de uma resposta longa do modelo e antes de uma queda —, emergência, aprovações, orçamento, reinício, limites, espera do modelo), MCP/API, ponte do Windows (código de saída ausente não derruba a execução) e benchmark |
+| Suíte automatizada (modo de desenvolvimento) | 92 testes (2 precisam de um llama-server de verdade): segurança, fsops, roteador, motor com modelo roteirizado (tentativas, destrutivo, cancelamento — inclusive no meio de uma resposta longa do modelo e antes de uma queda —, emergência, aprovações, orçamento, reinício, limites, espera do modelo), MCP/API, ponte do Windows (código de saída ausente não derruba a execução) e benchmark |
 | Análise estática | `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas; scripts PowerShell analisados com o parser do PowerShell 7.6 e o PSScriptAnalyzer (compatibilidade com o Windows PowerShell 5.1) |
 
 ## 4.5 Limites conhecidos (honestos)
