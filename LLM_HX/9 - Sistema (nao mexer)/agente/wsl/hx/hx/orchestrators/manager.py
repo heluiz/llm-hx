@@ -1,0 +1,279 @@
+"""Gerente de orquestradores: escolha (principal/secundário/contingência/revisor), cadeia de
+contingência quando um atinge o limite ou cai, passagem de estado entre eles, orçamento de
+tokens da nuvem e contabilidade (medido quando a CLI informa; estimado quando não)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from ..config import Config
+from ..engine.engine import Engine
+from ..events import EventBus
+from ..hostbridge import HostBridge
+from ..store import RUNNING, Store
+from ..tools_api import ORCHESTRATOR_GUIDE, HxTools
+from .base import HostRunner, LocalRunner, OrchResult, Orchestrator
+from .cli import ClaudeCodeOrchestrator, CodexOrchestrator, OpenCodeOrchestrator
+from .local import LocalOrchestrator, ToolLoopOrchestrator
+
+ROLE_REVIEW = """Você é o REVISOR do LLM-HX. Revise a entrega da tarefa {task_id} (use hx_task_result e,
+se precisar, hx_get_diff). Confira o pedido, os critérios de aceite e os testes. Termine chamando
+hx_review_task com approve=true, ou approve=false e um retorno objetivo do que corrigir."""
+
+
+class _AutoRunner:
+    """Usa a CLI do Windows (ponte) se existir; senão, a do próprio Linux."""
+
+    def __init__(self, host: HostRunner, local: LocalRunner):
+        self.host, self.local = host, local
+        self.where = "?"
+
+    async def pick(self, binary: str):
+        ok, _ = await self.host.available(binary)
+        if ok:
+            return self.host
+        return self.local
+
+    async def available(self, binary: str) -> tuple[bool, str]:
+        ok, why = await self.host.available(binary)
+        if ok:
+            self.where = "windows"
+            return True, f"Windows: {why}"
+        ok2, why2 = await self.local.available(binary)
+        self.where = "linux" if ok2 else "?"
+        return (True, f"Linux: {why2}") if ok2 else (False, f"{why}; {why2}")
+
+    async def run(self, argv, stdin_text, env, files, on_line, timeout, cancel):
+        runner = await self.pick(argv[0])
+        return await runner.run(argv, stdin_text, env, files, on_line, timeout, cancel)
+
+
+class OrchestratorManager:
+    def __init__(self, cfg: Config, store: Store, bus: EventBus, engine: Engine, tools: HxTools,
+                 bridge: HostBridge, api_token: str):
+        self.cfg = cfg
+        self.store = store
+        self.bus = bus
+        self.engine = engine
+        self.tools = tools
+        self.bridge = bridge
+        self.mcp_url = f"http://127.0.0.1:{cfg.port}/mcp"
+        runner = _AutoRunner(HostRunner(bridge), LocalRunner(cfg.scratch_dir))
+        ext = cfg.extra.get("orchestrators", {}) if isinstance(cfg.extra.get("orchestrators"), dict) else {}
+        self.orchestrators: dict[str, Orchestrator] = {
+            "claude": ClaudeCodeOrchestrator(runner, self.mcp_url, api_token, ext.get("claude", {}).get("model", ""),
+                                             ext.get("claude", {}).get("extra_args", [])),
+            "codex": CodexOrchestrator(runner, self.mcp_url, api_token, ext.get("codex", {}).get("model", ""),
+                                       ext.get("codex", {}).get("extra_args", [])),
+            "opencode": OpenCodeOrchestrator(runner, self.mcp_url, api_token, ext.get("opencode", {}).get("model", "")),
+            "local": LocalOrchestrator(tools),
+        }
+        api = ext.get("api", {})
+        if api.get("base_url") and api.get("model"):
+            self.orchestrators["api"] = ToolLoopOrchestrator(tools, api["base_url"], api.get("api_key", ""), api["model"],
+                                                             api.get("source", "cloud"))
+        self._runs: dict[str, asyncio.Task] = {}
+        self._cancels: dict[str, asyncio.Event] = {}
+        self._avail_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        engine.cloud_available = lambda: any(v.get("available") and k != "local"
+                                             for k, v in self._avail_cache[1].items())
+        engine.on_emergency.append(self.kill_all)
+        tools.orchestrators = self
+
+    def recover(self) -> int:
+        """Execuções de orquestrador que estavam rodando quando a plataforma caiu: o processo
+        morreu junto. As tarefas que ele criou continuam na fila do motor; o usuário retoma
+        mandando outra mensagem (o orquestrador recebe o estado do projeto)."""
+        n = 0
+        for r in self.store.list_orch_runs(None, 500):
+            if r["status"] == RUNNING:
+                self.store.update_orch_run(r["id"], status="interrompida", finished_at=time.time(),
+                                           error="interrompida (reinício da plataforma); mande 'continue' para retomar")
+                self.bus.publish("orquestrador", f"execução {r['id']} interrompida pelo reinício — as tarefas seguem na fila",
+                                 "warn", r["project_id"], data={"run": r["id"], "resposta": ""})
+                n += 1
+        return n
+
+    # ------------------------------------------------------------------ escolha
+    def roles(self) -> dict[str, str]:
+        o = self.cfg.orchestration
+        return {"primary": self.store.get_setting("orq.primary", o.primary),
+                "secondary": self.store.get_setting("orq.secondary", o.secondary),
+                "fallback": self.store.get_setting("orq.fallback", o.fallback),
+                "reviewer": self.store.get_setting("orq.reviewer", o.reviewer)}
+
+    def set_roles(self, **roles: str) -> dict[str, str]:
+        for k, v in roles.items():
+            if k in ("primary", "secondary", "fallback", "reviewer") and (v in self.orchestrators or v in ("", "nenhum")):
+                self.store.set_setting(f"orq.{k}", v)
+        return self.roles()
+
+    def chain(self, first: str | None = None) -> list[str]:
+        r = self.roles()
+        seq = [first, r["primary"], r["secondary"], r["fallback"]]
+        out: list[str] = []
+        for s in seq:
+            if s and s in self.orchestrators and s not in out:
+                out.append(s)
+        return out
+
+    async def availability(self, force: bool = False) -> dict[str, Any]:
+        ts, cache = self._avail_cache
+        if not force and time.time() - ts < 15 and cache:
+            return cache
+        out = {}
+        for oid, o in self.orchestrators.items():
+            try:
+                ok, why = await o.available()
+            except Exception as exc:  # noqa: BLE001
+                ok, why = False, str(exc)
+            out[oid] = {"id": oid, "name": o.name, "available": ok, "detail": why, "source": o.source}
+        self._avail_cache = (time.time(), out)
+        return out
+
+    # ------------------------------------------------------------------ execução
+    def _prompt(self, message: str, project: dict | None, handoff_from: str = "", reason: str = "") -> str:
+        parts = [ORCHESTRATOR_GUIDE]
+        if project:
+            parts.append(f"Projeto: {project['name']} (id {project['id']}, classificação {project['classification']}).")
+        if handoff_from:
+            snap = json.dumps(self.engine.snapshot(project["id"], 8000), ensure_ascii=False) if project else "{}"
+            parts.append(f"CONTINUAÇÃO: o orquestrador anterior ({handoff_from}) parou: {reason}. "
+                         f"Retome do estado abaixo sem refazer o que já foi concluído.\n{snap}")
+        parts.append(f"# Pedido do usuário\n{message}")
+        return "\n\n".join(parts)
+
+    async def start(self, message: str, project_id: str | None = None, orchestrator: str | None = None,
+                    role: str = "orquestrar", new_project_name: str | None = None,
+                    classification: str = "interno") -> dict[str, Any]:
+        project = self.store.get_project(project_id) if project_id else None
+        if project is None:
+            name = new_project_name or " ".join(message.split()[:5])[:60] or f"projeto-{int(time.time())}"
+            base, n = name, 2
+            while self.store.get_project(name):
+                name = f"{base} {n}"
+                n += 1
+            project = await self.engine.create_project(name, message, classification)
+        chain = self.chain(orchestrator)
+        if not chain:
+            raise ValueError("nenhum orquestrador configurado")
+        run_id = self.store.create_orch_run(project["id"], chain[0], role, message[:4000])
+        cancel = asyncio.Event()
+        self._cancels[run_id] = cancel
+        self._runs[run_id] = asyncio.create_task(self._execute(run_id, message, project, chain, role, cancel))
+        self.bus.publish("orquestrador", f"pedido enviado a {self.orchestrators[chain[0]].name}", project_id=project["id"],
+                         data={"run": run_id, "cadeia": chain})
+        return {"run_id": run_id, "project_id": project["id"], "chain": chain}
+
+    async def _execute(self, run_id: str, message: str, project: dict, chain: list[str], role: str,
+                       cancel: asyncio.Event) -> None:
+        avail = await self.availability(force=True)
+        prev, reason = "", ""
+        final: OrchResult | None = None
+        used = ""
+        try:
+            for oid in chain:
+                orch = self.orchestrators[oid]
+                if not avail.get(oid, {}).get("available"):
+                    self.bus.publish("orquestrador", f"{orch.name} indisponível: {avail.get(oid, {}).get('detail')}", "warn",
+                                     project["id"], data={"run": run_id})
+                    prev, reason = prev or "", reason or "indisponível"
+                    continue
+                if orch.source == "cloud" and self.store.cloud_tokens_used(project["id"]) >= self.cfg.limits.cloud_token_budget:
+                    self.bus.publish("orcamento", f"orçamento de tokens da nuvem do projeto esgotado: pulando {orch.name}",
+                                     "warn", project["id"])
+                    continue
+                used = oid
+                self.store.update_orch_run(run_id, status=RUNNING)
+                self.store.x("UPDATE orchestrator_runs SET orchestrator=? WHERE id=?", (oid, run_id))
+                session = "" if prev else (self.store.get_setting(f"session:{project['id']}:{oid}", "") or "")
+                prompt = self._prompt(message, project, prev, reason) if oid != "local" else message
+
+                def on_line(line: str, _oid=oid) -> None:
+                    self.bus.publish("orquestrador", f"[{_oid}] {line}", project_id=project["id"],
+                                     agent_id=f"orq:{_oid}", data={"run": run_id})
+
+                t0 = time.monotonic()
+                res = await orch.run(prompt, project=project, session_id=session, cancel=cancel, on_line=on_line,
+                                     timeout=float(self.cfg.extra.get("orchestrator_timeout_s", 4 * 3600)),
+                                     max_turns=self.cfg.orchestration.max_orchestrator_turns)
+                if session and res.status in ("erro", "indisponivel") and not cancel.is_set():
+                    # a sessão antiga pode ter expirado: tenta uma vez do zero, com o estado do projeto
+                    self.bus.publish("orquestrador", f"{orch.name}: sessão antiga falhou, recomeçando com o estado",
+                                     "warn", project["id"])
+                    res = await orch.run(self._prompt(message, project, oid, "sessão expirada"), project=project,
+                                         cancel=cancel, on_line=on_line,
+                                         timeout=float(self.cfg.extra.get("orchestrator_timeout_s", 4 * 3600)),
+                                         max_turns=self.cfg.orchestration.max_orchestrator_turns)
+                self._account(project["id"], oid, orch, res, run_id)
+                if res.session_id:
+                    self.store.set_setting(f"session:{project['id']}:{oid}", res.session_id)
+                final = res
+                self.store.update_orch_run(run_id, session_id=res.session_id, input_tokens=res.input_tokens,
+                                           output_tokens=res.output_tokens, cached_tokens=res.cached_tokens,
+                                           cost_usd=res.cost_usd, turns=res.turns)
+                if res.status in ("limite", "indisponivel") and not cancel.is_set():
+                    self.bus.publish("contingencia", f"{orch.name} parou ({res.status}): passando o projeto para o próximo",
+                                     "warn", project["id"], data={"erro": res.error[-500:], "segundos": round(time.monotonic() - t0)})
+                    prev, reason = orch.name, f"{res.status}: {res.error[-300:]}"
+                    continue
+                break
+            if final is None:
+                self.store.update_orch_run(run_id, status="falhou", finished_at=time.time(),
+                                           error="nenhum orquestrador disponível na cadeia")
+                self.bus.publish("orquestrador", "nenhum orquestrador disponível", "error", project["id"])
+                return
+            status = {"ok": "concluida", "cancelado": "cancelada"}.get(final.status, "falhou")
+            self.store.update_orch_run(run_id, status=status, finished_at=time.time(), result=final.text[-20000:],
+                                       error=final.error[-4000:] if final.error else None)
+            self.bus.publish("orquestrador", f"{self.orchestrators[used].name if used else '?'}: {status}",
+                             "info" if status == "concluida" else "warn", project["id"],
+                             data={"run": run_id, "resposta": final.text[-6000:], "erro": final.error[-1500:]})
+        except asyncio.CancelledError:
+            self.store.update_orch_run(run_id, status="cancelada", finished_at=time.time())
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self.store.update_orch_run(run_id, status="falhou", finished_at=time.time(), error=str(exc))
+            self.bus.publish("orquestrador", f"erro: {exc}", "error", project["id"])
+        finally:
+            self._cancels.pop(run_id, None)
+
+    def _account(self, project_id: str, oid: str, orch: Orchestrator, res: OrchResult, run_id: str) -> None:
+        if not (res.input_tokens or res.output_tokens):
+            return
+        price = self.cfg.pricing.get(oid) or self.cfg.pricing.get("local" if orch.source == "local" else "claude", {})
+        estimated_cost = ((res.input_tokens - res.cached_tokens) * price.get("input", 0) +
+                          res.cached_tokens * price.get("cached", 0) + res.output_tokens * price.get("output", 0)) / 1e6
+        cost = res.cost_usd if res.cost_reported else estimated_cost
+        self.store.add_usage(orch.source, oid, getattr(orch, "model", "") or oid, res.input_tokens, res.output_tokens,
+                             res.cached_tokens, round(cost, 6), not res.cost_reported, project_id, None, run_id)
+
+    async def cancel(self, run_id: str) -> None:
+        ev = self._cancels.get(run_id)
+        if ev:
+            ev.set()
+
+    async def kill_all(self) -> None:
+        for ev in self._cancels.values():
+            ev.set()
+        self.bridge.cancel_all()
+
+    async def request_review(self, task_id: str, reviewer: str | None = None) -> str:
+        t = self.store.get_task(task_id)
+        if not t:
+            raise ValueError("tarefa não encontrada")
+        who = reviewer or self.roles()["reviewer"]
+        if who not in self.orchestrators or who == "local":
+            raise ValueError("configure um orquestrador revisor (claude, codex, opencode ou api)")
+        res = await self.start(ROLE_REVIEW.format(task_id=task_id), t["project_id"], who, role="revisar")
+        return res["run_id"]
+
+    def wait_run(self, run_id: str) -> asyncio.Task | None:
+        return self._runs.get(run_id)
+
+    def ensure_dirs(self) -> None:
+        Path(self.cfg.scratch_dir).mkdir(parents=True, exist_ok=True)

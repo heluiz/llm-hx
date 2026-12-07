@@ -1,0 +1,374 @@
+"""Ferramentas que os ORQUESTRADORES usam (Claude Code, Codex, OpenCode, modelo local,
+API compatível com OpenAI). Uma única implementação, exposta por MCP e chamada
+diretamente pelos orquestradores internos.
+
+Economia de tokens: as respostas são resumos compactos (status, resumo, diff --stat,
+fim da saída dos testes). Conteúdo completo só sob pedido (hx_get_diff, hx_read_file),
+sempre redigido e respeitando a classificação do projeto.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from .agents.registry import agent_states
+from .agents.tools import t_list_dir, t_read_file
+from .engine import gitops
+from .engine.engine import Engine, LimitError
+from .engine.verify import run_verification
+from .security.policy import CommandPolicy, PathJail
+from .security.redact import level_rank, safe_for_cloud
+from .store import DONE, FINAL_STATES, REVIEW
+
+ORCHESTRATOR_GUIDE = """Você é o ORQUESTRADOR do LLM-HX: planeja, delega e revisa. Quem executa são os agentes
+locais (modelos na máquina do usuário), por meio das ferramentas hx_*.
+Economize tokens: não peça arquivos inteiros; use hx_task_result (resumo + diff --stat + fim dos testes)
+e hx_get_diff só para revisar mudanças importantes.
+Fluxo:
+1. hx_resume_project para ver o estado (projeto novo: hx_create_project).
+2. Quebre o pedido em tarefas pequenas, verificáveis e com critérios de aceite (hx_create_tasks, com
+   dependências). Comece pela tarefa que cria os testes/verificar.sh quando fizer sentido.
+3. Acompanhe com hx_wait (até 120 s por chamada; repita enquanto houver tarefas em andamento).
+4. Revise cada tarefa em 'revisao' e aprove ou peça correção objetiva (hx_review_task).
+5. Tarefa 'bloqueada': reescreva menor, dê instruções mais precisas (hx_retry_task) ou corrija você mesmo
+   com hx_apply_patch (último recurso). Nunca crie subtarefas em cadeia sem fim.
+6. No final rode hx_run_tests e responda com um resumo do que foi entregue.
+Não peça ao usuário para rodar comandos. Use somente as ferramentas hx_*."""
+
+
+def _result(t: dict) -> dict:
+    try:
+        return json.loads(t["result"]) if t.get("result") else {}
+    except ValueError:
+        return {}
+
+
+class HxTools:
+    def __init__(self, engine: Engine, orchestrators=None, metrics=None):
+        self.engine = engine
+        self.store = engine.store
+        self.orchestrators = orchestrators  # OrchestratorManager (para revisão por outro orquestrador)
+        self.metrics = metrics  # callable -> dict de recursos
+
+    # ------------------------------------------------------------------ util
+    def _project(self, ref: str) -> dict:
+        p = self.store.get_project(ref)
+        if not p:
+            raise ValueError(f"projeto não encontrado: {ref}. Use hx_list_projects ou hx_create_project.")
+        return p
+
+    def _task(self, tid: str) -> dict:
+        t = self.store.get_task(tid)
+        if not t:
+            raise ValueError(f"tarefa não encontrada: {tid}")
+        return t
+
+    def _cloud_text(self, text: str, project: dict, limit: int = 20000) -> str:
+        return safe_for_cloud(text or "", project.get("classification", "interno"), limit)
+
+    def _brief(self, t: dict) -> dict:
+        r = _result(t)
+        v = r.get("verification") or {}
+        return {"id": t["id"], "titulo": t["title"], "status": t["status"], "agente": t.get("assigned_agent"),
+                "tentativas": t.get("attempts"), "revisao": t.get("review_status"),
+                "testes": None if not v else ("passou" if v.get("passed") else "falhou") if v.get("ran") else "sem testes",
+                "erro": (t.get("error") or "")[:240]}
+
+    # ------------------------------------------------------------------ consulta
+    async def list_agents(self) -> dict:
+        return {"agentes": [{"id": a["id"], "nome": a["name"], "especialidade": a["specialty"],
+                             "estado": a["state"], "modelo": a.get("model") or "(padrão local)",
+                             "ferramentas": a["tools"]} for a in agent_states(self.store) if a["enabled"]]}
+
+    async def list_projects(self) -> dict:
+        out = []
+        for p in self.store.list_projects():
+            tasks = self.store.list_tasks(p["id"])
+            out.append({"id": p["id"], "nome": p["name"], "classificacao": p["classification"],
+                        "tarefas": len(tasks), "concluidas": sum(1 for t in tasks if t["status"] == DONE)})
+        return {"projetos": out}
+
+    async def resume_project(self, project: str) -> dict:
+        p = self._project(project)
+        snap = self.engine.snapshot(p["id"])
+        if level_rank(p["classification"]) >= level_rank("sensivel"):
+            for t in snap["tarefas"]:
+                t["resumo"] = "[retido localmente]"
+                t["erro"] = "[retido localmente]" if t["erro"] else ""
+        return snap
+
+    async def task_status(self, task_id: str = "", project: str = "") -> dict:
+        if task_id:
+            return self._brief(self._task(task_id))
+        p = self._project(project)
+        return {"projeto": p["name"], "tarefas": [self._brief(t) for t in self.store.list_tasks(p["id"])]}
+
+    async def wait(self, task_ids: list[str], timeout_s: int = 90, mode: str = "any") -> dict:
+        """Espera até alguma (mode=any) ou todas (all) saírem de execução, ou o tempo acabar."""
+        timeout_s = max(1, min(int(timeout_s or 90), 240))
+        end = time.monotonic() + timeout_s
+        ids = [i for i in task_ids if i]
+        if not ids:
+            raise ValueError("informe task_ids")
+
+        def settled(t: dict) -> bool:
+            return t["status"] in FINAL_STATES or t["status"] == REVIEW
+
+        while True:
+            await asyncio.sleep(0)  # sempre cede a vez ao laço de eventos
+            tasks = [self._task(i) for i in ids]
+            flags = [settled(t) for t in tasks]
+            if (mode == "all" and all(flags)) or (mode != "all" and any(flags)) or time.monotonic() >= end:
+                return {"tempo_esgotado": not ((mode == "all" and all(flags)) or (mode != "all" and any(flags))),
+                        "tarefas": [self._brief(t) for t in tasks]}
+            await asyncio.sleep(1.0)
+
+    async def task_result(self, task_id: str) -> dict:
+        t = self._task(task_id)
+        p = self._project(t["project_id"])
+        r = _result(t)
+        v = r.get("verification") or {}
+        runs = self.store.list_runs(task_id)
+        return {**self._brief(t),
+                "resumo": self._cloud_text(r.get("summary", ""), p, 4000),
+                "arquivos": r.get("files", [])[:60], "diff_stat": self._cloud_text(r.get("diff_stat", ""), p, 4000),
+                "verificacao": {"comando": v.get("command"), "passou": v.get("passed"),
+                                "fim_da_saida": self._cloud_text("\n".join(str(v.get("output", "")).splitlines()[-25:]), p, 3000)}
+                if v else None,
+                "executor": r.get("executor"), "modelo": r.get("model"),
+                "tokens_locais": sum((x["prompt_tokens"] or 0) + (x["completion_tokens"] or 0) for x in runs),
+                "erro": self._cloud_text(t.get("error") or "", p, 3000)}
+
+    async def get_diff(self, task_id: str, max_chars: int = 20000) -> dict:
+        t = self._task(task_id)
+        p = self._project(t["project_id"])
+        r = _result(t)
+        base, commit = r.get("base"), r.get("commit")
+        if not base:
+            return {"diff": "", "aviso": "esta tarefa ainda não tem entrega"}
+        _, out = await gitops.git(Path(p["path"]), "diff", base, commit or "HEAD")
+        return {"diff": self._cloud_text(out, p, max(1000, min(int(max_chars), 60000)))}
+
+    async def list_files(self, project: str, path: str = ".", depth: int = 2) -> dict:
+        p = self._project(project)
+        root = Path(p["path"])
+        ctx = self.engine._ctx(root, {}, p, {"id": "orq"}, asyncio.Event())  # noqa: SLF001
+        return {"arquivos": await t_list_dir(ctx, path, depth)}
+
+    async def read_file(self, project: str, path: str, start_line: int = 1, max_lines: int = 200) -> dict:
+        p = self._project(project)
+        root = Path(p["path"])
+        ctx = self.engine._ctx(root, {}, p, {"id": "orq"}, asyncio.Event())  # noqa: SLF001
+        text = await t_read_file(ctx, path, start_line, min(int(max_lines or 200), 400))
+        return {"conteudo": self._cloud_text(text, p, 30000)}
+
+    async def resources(self) -> dict:
+        reg = self.engine.registry
+        await reg.refresh()
+        tasks = self.store.list_tasks()
+        q: dict[str, int] = {}
+        for t in tasks:
+            q[t["status"]] = q.get(t["status"], 0) + 1
+        return {"motor": self.engine.state, "autonomia": self.engine.autonomy, "fila": q,
+                "modelos": [{"id": m["id"], "status": m["status"], "contexto": m["context"],
+                             "sucesso": (m.get("perf") or {}).get("success")} for m in reg.list()],
+                "servidores": reg.health, "hardware": self.metrics() if self.metrics else None}
+
+    async def memory_search(self, query: str, project: str = "") -> dict:
+        pid = self._project(project)["id"] if project else None
+        rows = self.store.search_memory(query, pid, limit=8)
+        p = self._project(project) if project else {"classification": "interno"}
+        return {"resultados": [{"tipo": r["kind"], "titulo": r["title"],
+                                "texto": self._cloud_text(str(r["content"]), {"classification": max(
+                                    r.get("classification") or "interno", p["classification"], key=level_rank)}, 800)}
+                               for r in rows]}
+
+    # ------------------------------------------------------------------ ações
+    async def create_project(self, name: str, description: str = "", classification: str = "interno",
+                             by: str = "orquestrador") -> dict:
+        if classification not in ("publico", "interno", "pessoal", "sensivel", "secreto"):
+            classification = "interno"
+        p = await self.engine.create_project(name, description, classification, orchestrator=by)
+        return {"id": p["id"], "nome": p["name"], "classificacao": p["classification"]}
+
+    async def create_tasks(self, project: str, tasks: list[dict[str, Any]], by: str = "orquestrador",
+                           parent_id: str = "") -> dict:
+        p = self._project(project)
+        if not tasks:
+            raise ValueError("lista de tarefas vazia")
+        if len(tasks) > self.engine.cfg.limits.max_subtasks_per_task * 2:
+            raise LimitError("muitas tarefas de uma vez: agrupe em lotes menores")
+        keys: dict[str, str] = {}
+        created = []
+        pending = list(tasks)
+        guard = 0
+        while pending:
+            guard += 1
+            if guard > len(tasks) + 2:
+                raise LimitError("dependências em ciclo ou chaves inexistentes: " +
+                                 ", ".join(str(t.get("key") or t.get("title")) for t in pending))
+            nxt = []
+            for spec in pending:
+                deps_raw = spec.get("depends_on") or []
+                if any(d not in keys and not str(d).startswith("tsk_") for d in deps_raw):
+                    nxt.append(spec)
+                    continue
+                deps = [keys.get(d, d) for d in deps_raw]
+                t = self.engine.submit(
+                    p["id"], str(spec.get("title") or "tarefa"), str(spec.get("spec") or ""), created_by=by,
+                    depends_on=deps, parent_id=parent_id or None, specialty=str(spec.get("specialty") or "auto"),
+                    priority=int(spec.get("priority") or 5), complexity=int(spec.get("complexity") or 0),
+                    acceptance=str(spec.get("acceptance") or ""), files_scope=list(spec.get("files_scope") or []),
+                    agent=spec.get("agent") or None)
+                if spec.get("key"):
+                    keys[str(spec["key"])] = t["id"]
+                created.append({"key": spec.get("key"), "id": t["id"], "titulo": t["title"], "status": t["status"]})
+            pending = nxt
+        return {"criadas": created}
+
+    async def review_task(self, task_id: str, approve: bool, feedback: str = "", by: str = "orquestrador") -> dict:
+        return self._brief(self.engine.review(task_id, bool(approve), feedback, by))
+
+    async def cancel_task(self, task_id: str, reason: str = "", by: str = "orquestrador") -> dict:
+        return self._brief(self.engine.cancel(task_id, reason or "cancelada pelo orquestrador", by))
+
+    async def retry_task(self, task_id: str, feedback: str = "", by: str = "orquestrador") -> dict:
+        return self._brief(self.engine.retry(task_id, feedback, by))
+
+    async def run_tests(self, project: str, command: str = "") -> dict:
+        p = self._project(project)
+        root = Path(p["path"])
+        if command:
+            d = CommandPolicy(self.engine.command_policy, root).check(command)
+            if not d.allowed:
+                raise PermissionError(f"comando recusado pela política: {d.reason}")
+        v = await run_verification(root, self.engine.sandbox, self.engine.cfg.limits.max_command_seconds, command)
+        self.engine.bus.publish("testes", f"testes do projeto {p['name']}: {'ok' if v.passed else 'falhou'}",
+                                project_id=p["id"], data=v.as_dict())
+        return {"comando": v.command or "(nenhum teste encontrado)", "passou": v.passed, "codigo": v.exit_code,
+                "fim_da_saida": self._cloud_text("\n".join(v.output.splitlines()[-40:]), p, 5000)}
+
+    async def apply_patch(self, project: str, patch: str, message: str = "correção do orquestrador",
+                          by: str = "orquestrador") -> dict:
+        p = self._project(project)
+        root = Path(p["path"])
+        if len(patch) > 400_000:
+            raise ValueError("patch grande demais: divida em partes")
+        jail = PathJail(root)
+        for path in set(re.findall(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", patch, re.M)):
+            if path != "/dev/null":
+                jail.resolve(path, for_write=True)
+        data = (patch if patch.endswith("\n") else patch + "\n").encode("utf-8")
+        code, out = await gitops.git(root, "apply", "--check", "--whitespace=nowarn", "-", stdin=data)
+        if code != 0:
+            return {"aplicado": False, "erro": out[-2000:]}
+        base = await gitops.checkpoint(root, "hx: ponto antes do patch do orquestrador")
+        await gitops.git(root, "apply", "--whitespace=nowarn", "-", stdin=data, check=True)
+        commit = await gitops.checkpoint(root, f"hx: {message[:150]} (por {by})")
+        self.engine.audit.record(by, "patch.aplicar", p["id"], details={"mensagem": message, "base": base, "commit": commit})
+        self.engine.bus.publish("patch", f"{by} aplicou um patch: {message}", project_id=p["id"])
+        return {"aplicado": True, "commit": commit, "diff_stat": await gitops.diff_stat(root, base) if base else ""}
+
+    async def memory_add(self, project: str, kind: str, title: str, content: str, by: str = "orquestrador") -> dict:
+        p = self._project(project)
+        if kind not in ("decisao", "nota", "preferencia", "documentacao", "solucao", "erro"):
+            kind = "nota"
+        mid = self.store.add_memory(kind, title[:200], content[:8000], p["id"], [], p["classification"], by)
+        return {"id": mid}
+
+    async def request_review(self, task_id: str, reviewer: str = "", by: str = "orquestrador") -> dict:
+        t = self._task(task_id)
+        if self.orchestrators is None:
+            raise ValueError("revisão externa indisponível")
+        rid = await self.orchestrators.request_review(t["id"], reviewer or None)
+        return {"revisao_iniciada": rid}
+
+
+# Esquemas compartilhados (MCP e orquestradores internos)
+TOOL_SPECS: list[tuple[str, str, dict[str, Any], list[str]]] = [
+    ("hx_list_agents", "Lista os agentes locais, especialidades e estado.", {}, []),
+    ("hx_list_projects", "Lista os projetos.", {}, []),
+    ("hx_create_project", "Cria um projeto (pasta + git) na área isolada do agente.",
+     {"name": {"type": "string"}, "description": {"type": "string"},
+      "classification": {"type": "string", "enum": ["publico", "interno", "pessoal", "sensivel", "secreto"]}}, ["name"]),
+    ("hx_resume_project", "Estado compacto de um projeto: tarefas, decisões e uso (para retomar).",
+     {"project": {"type": "string"}}, ["project"]),
+    ("hx_create_tasks", "Cria tarefas para os agentes locais. Use 'key' e 'depends_on' (chaves ou ids) para dependências.",
+     {"project": {"type": "string"},
+      "tasks": {"type": "array", "items": {"type": "object", "properties": {
+          "key": {"type": "string"}, "title": {"type": "string"}, "spec": {"type": "string"},
+          "acceptance": {"type": "string"}, "depends_on": {"type": "array", "items": {"type": "string"}},
+          "specialty": {"type": "string"}, "priority": {"type": "integer"}, "complexity": {"type": "integer"},
+          "files_scope": {"type": "array", "items": {"type": "string"}}, "agent": {"type": "string"}},
+          "required": ["title"]}}}, ["project", "tasks"]),
+    ("hx_task_status", "Status de uma tarefa (task_id) ou de todas de um projeto (project).",
+     {"task_id": {"type": "string"}, "project": {"type": "string"}}, []),
+    ("hx_wait", "Espera tarefas terminarem (até 240 s).",
+     {"task_ids": {"type": "array", "items": {"type": "string"}}, "timeout_s": {"type": "integer"},
+      "mode": {"type": "string", "enum": ["any", "all"]}}, ["task_ids"]),
+    ("hx_task_result", "Resultado compacto: resumo, arquivos, diff --stat e fim da saída dos testes.",
+     {"task_id": {"type": "string"}}, ["task_id"]),
+    ("hx_get_diff", "Diff completo da entrega de uma tarefa (redigido).",
+     {"task_id": {"type": "string"}, "max_chars": {"type": "integer"}}, ["task_id"]),
+    ("hx_review_task", "Aprova a entrega ou pede correção com retorno objetivo.",
+     {"task_id": {"type": "string"}, "approve": {"type": "boolean"}, "feedback": {"type": "string"}},
+     ["task_id", "approve"]),
+    ("hx_cancel_task", "Cancela uma tarefa.", {"task_id": {"type": "string"}, "reason": {"type": "string"}}, ["task_id"]),
+    ("hx_retry_task", "Manda refazer uma tarefa com instruções novas.",
+     {"task_id": {"type": "string"}, "feedback": {"type": "string"}}, ["task_id"]),
+    ("hx_run_tests", "Roda os testes do projeto na área isolada.",
+     {"project": {"type": "string"}, "command": {"type": "string"}}, ["project"]),
+    ("hx_resources", "Modelos carregados, fila de tarefas e uso de hardware.", {}, []),
+    ("hx_list_files", "Lista arquivos do projeto.",
+     {"project": {"type": "string"}, "path": {"type": "string"}, "depth": {"type": "integer"}}, ["project"]),
+    ("hx_read_file", "Lê um trecho de arquivo do projeto (prefira hx_task_result).",
+     {"project": {"type": "string"}, "path": {"type": "string"}, "start_line": {"type": "integer"},
+      "max_lines": {"type": "integer"}}, ["project", "path"]),
+    ("hx_apply_patch", "Aplica um diff unificado no projeto (último recurso; fica auditado).",
+     {"project": {"type": "string"}, "patch": {"type": "string"}, "message": {"type": "string"}}, ["project", "patch"]),
+    ("hx_memory_search", "Busca na memória persistente (decisões, erros, soluções).",
+     {"query": {"type": "string"}, "project": {"type": "string"}}, ["query"]),
+    ("hx_memory_add", "Registra decisão/nota na memória do projeto.",
+     {"project": {"type": "string"}, "kind": {"type": "string", "enum": ["decisao", "nota", "preferencia", "documentacao"]},
+      "title": {"type": "string"}, "content": {"type": "string"}}, ["project", "kind", "title", "content"]),
+    ("hx_request_review", "Pede uma segunda revisão de uma tarefa ao orquestrador revisor configurado.",
+     {"task_id": {"type": "string"}, "reviewer": {"type": "string"}}, ["task_id"]),
+]
+
+_METHOD = {
+    "hx_list_agents": "list_agents", "hx_list_projects": "list_projects", "hx_create_project": "create_project",
+    "hx_resume_project": "resume_project", "hx_create_tasks": "create_tasks", "hx_task_status": "task_status",
+    "hx_wait": "wait", "hx_task_result": "task_result", "hx_get_diff": "get_diff", "hx_review_task": "review_task",
+    "hx_cancel_task": "cancel_task", "hx_retry_task": "retry_task", "hx_run_tests": "run_tests",
+    "hx_resources": "resources", "hx_list_files": "list_files", "hx_read_file": "read_file",
+    "hx_apply_patch": "apply_patch", "hx_memory_search": "memory_search", "hx_memory_add": "memory_add",
+    "hx_request_review": "request_review",
+}
+_ACTOR_TOOLS = {"hx_create_project", "hx_create_tasks", "hx_review_task", "hx_cancel_task", "hx_retry_task",
+                "hx_apply_patch", "hx_memory_add", "hx_request_review"}
+
+
+def openai_tool_schemas() -> list[dict[str, Any]]:
+    return [{"type": "function", "function": {"name": n, "description": d,
+             "parameters": {"type": "object", "properties": props, "required": req}}}
+            for n, d, props, req in TOOL_SPECS]
+
+
+async def call_tool(tools: HxTools, name: str, args: dict[str, Any], actor: str) -> dict:
+    """Chamada genérica (orquestradores internos). Erros viram texto para o modelo corrigir."""
+    meth = _METHOD.get(name)
+    if not meth:
+        return {"erro": f"ferramenta desconhecida: {name}"}
+    fn = getattr(tools, meth)
+    kwargs = {k: v for k, v in (args or {}).items() if k in fn.__code__.co_varnames}
+    if name in _ACTOR_TOOLS:
+        kwargs["by"] = actor
+    try:
+        return await fn(**kwargs)
+    except (ValueError, PermissionError, LimitError, TypeError) as exc:
+        return {"erro": str(exc)}

@@ -37,6 +37,25 @@ O servidor MCP do REA fica desligado: ele anuncia 207 ferramentas, uns 60 mil to
 
 As regras que valem em todo projeto, nos dois agentes (economizar o contexto do modelo local e usar o REA pelo comando), ficam em `wsl/prompts/regras-globais.md`. A instalação as copia para `~/.config/opencode/AGENTS.md` e `~/.claude/CLAUDE.md`, dentro da distro. Um desses arquivos trocado por um seu (sem a marca do kit na primeira linha) não é substituído.
 
+## Plataforma híbrida
+
+Fica em `LLM_HX/5 - Plataforma Hibrida`. A nuvem pensa, o local trabalha: o Claude Code ou o Codex
+(pelos CLIs oficiais, com a assinatura já logada no Windows) planeja, distribui tarefas pequenas e revisa;
+17 agentes locais, no modelo do llama.cpp, escrevem o código, rodam os testes e corrigem. O estado do
+projeto fica na plataforma (SQLite), então dá para trocar de orquestrador — ou cair para o modelo local
+quando a assinatura acaba — sem perder nada.
+
+- Painel web (tema escuro/verde): chat, Kanban, agentes, modelos, mapa, terminal, logs, CPU/GPU/RAM/VRAM,
+  tokens e custos, relatórios, autonomia, aprovações, auditoria e parada de emergência.
+- Servidor MCP (`hx_*`) para Claude Code, Codex e OpenCode; API REST/WebSocket para o painel.
+- Segurança: a plataforma roda como o usuário `hx` e tudo dentro dos projetos roda como `agente`, por uma
+  única regra de sudo (`hx-run`); política de comandos, jaula de arquivos, git como ponto de restauração,
+  auditoria encadeada por hash, dependências com hash.
+- Benchmarks A–D (Codex sozinho, Claude Code sozinho, só local, nuvem+local) com métricas medidas.
+
+Código em `LLM_HX/9 - Sistema (nao mexer)/agente/wsl/hx`; documentação (diagnóstico, pesquisa e matriz
+comparativa, arquitetura, segurança, decisões, benchmarks, operação e progresso) em `docs/hibrido/`.
+
 ## Restaurar
 
 Copie cada pasta de volta para o lugar indicado na tabela. Os modelos e o ComfyUI precisam ser baixados de novo; o `LLM_HX/1 - Texto (LLMs)/INSTALAR-ATUALIZAR.bat` instala ou atualiza o llama.cpp e os modelos de texto. A distro do agente (C:\LLM\Agente) não fica aqui: o `0-INSTALAR-AGENTE.bat` cria uma nova.

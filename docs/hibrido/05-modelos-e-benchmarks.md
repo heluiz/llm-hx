@@ -1,0 +1,141 @@
+# 5. Modelos locais e benchmarks
+
+## 5.1 Modelos para o Predator (RTX 4070 Laptop 8 GB + 32 GB de RAM)
+
+Com 8 GB de VRAM, o caminho são modelos **MoE** (poucos parâmetros ativos por token), com o que não
+cabe na VRAM indo para a RAM — o `--fit on` do llama.cpp, que o `1-LIGAR-SERVIDOR` já usa com a margem
+afinada pelo `tune.ps1`. Recomendação inicial — **a confirmar com `hx bench` na sua máquina** (nada aqui foi medido
+no Predator):
+
+| Papel | Modelo | Por quê | Observação |
+|---|---|---|---|
+| Executor padrão | **Qwen3.6-35B-A3B** (oficial) | Já é o padrão do agente, com o molde corrigido (`agente/templates/`) e chamadas de ferramenta confiáveis | Continua o padrão |
+| Executor “código pesado” | Qwen3-Coder-30B-A3B | Especialista em código, já baixado pelo `INSTALAR-ATUALIZAR` | Bom para refatorações grandes |
+| Executor rápido | GPT-OSS-20B | MoE menor, responde rápido em tarefas simples | Para tarefas de baixa complexidade |
+| Candidato novo | **Qwen4-35B-A3B** (lançado em 03/12/2026, Apache-2.0, contexto nativo de 1M) | Feito para código agêntico | Os GGUF começam em ~21 GB (quantização mais baixa) mais as tabelas “engram”; a Unsloth recomenda 24 GB de GPU para 4 bits. Em 8 GB de VRAM + 32 GB de RAM só com as quantizações menores e offload — teste com `hx bench --cenarios C` antes de trocar |
+
+Os 17 agentes usam o **mesmo** modelo carregado (trocar de modelo custa minutos e a GPU só comporta um).
+O registro mede tempo, sucesso e tokens/s por modelo e especialidade (aba **Relatórios**) e o roteador
+usa esse histórico.
+
+**Raciocínio adaptativo** (Configurações → Raciocínio do modelo local): no modo `automático` (padrão) a
+tarefa simples vai direto, sem “pensar em voz alta”; o modelo pensa quando a tarefa é complexa, pede
+raciocínio (depurar, investigar, projetar) ou já falhou uma vez. No contêiner de desenvolvimento, com o
+raciocínio sempre ligado, um único passo do Qwen3.5-2B em CPU chegou a 4 096 tokens (~10 min) e cortou a
+chamada de ferramenta no meio; desligado, os passos passaram a levar de 10 s a 1 min.
+
+**Comparar motores** (llama.cpp × Ollama × LM Studio): só o llama.cpp está instalado hoje. Para comparar,
+cadastre o outro servidor em `[[endpoints]]` no `config.toml`, carregue o mesmo modelo nele e rode
+`hx bench --cenarios C`; o relatório e a aba Relatórios separam por modelo/servidor. OmniRoute ficou de
+fora (ver ADR-004).
+
+## 5.2 Benchmarks — metodologia
+
+**Cenários**
+
+| | Quem planeja | Quem executa | Onde roda |
+|---|---|---|---|
+| A | Codex | Codex | Windows (`5-BENCHMARK-A-B-C-D.bat` → `hx-bench.ps1`), pasta temporária em `%LOCALAPPDATA%\LLM-HX\bench` |
+| B | Claude Code | Claude Code | idem |
+| C | modelo local (planejador JSON) | agentes locais | plataforma (WSL) |
+| D | Claude Code ou Codex via MCP | agentes locais | plataforma (WSL) + CLI no Windows pela ponte |
+
+**Tarefas** (iguais para todos, em `hx/bench/suite.py`):
+
+1. `t1-texto` — função nova com testes (slugify + contagem de palavras).
+2. `t2-carrinho` — corrigir bugs sem alterar os testes (regras de negócio descritas no pedido).
+3. `t3-tarefas` — recurso novo numa CLI com persistência em JSON + README + testes.
+
+**Nota de qualidade:** testes **ocultos**, colocados na pasta `_hx_bench/` só depois que o cenário termina,
+rodados na mesma distro e com o mesmo Python para todos. As soluções de referência passam em 100% dos
+ocultos e o estado inicial falha (conferido).
+
+**Métricas registradas por execução:** tempo de parede; tokens da nuvem (entrada/saída/cache) **medidos**
+— Claude pelo `usage` do resultado do CLI, Codex pela soma dos `turn.completed`; tokens locais **medidos**
+pelo `usage` do llama-server; custo (o informado pelo Claude Code, ou estimado pela tabela de preços da
+configuração — sempre rotulado); testes ocultos e testes do próprio projeto; tarefas, tentativas, falhas;
+intervenções humanas (aprovações pedidas); hardware (CPU, RAM, GPU, modelos carregados).
+
+**Como rodar**
+
+- Tudo: `5 - Plataforma Hibrida\5-BENCHMARK-A-B-C-D.bat` (com o LLM-HX aberto e o modelo ligado).
+- Só alguns: `5-BENCHMARK-A-B-C-D.bat -Cenarios B,D -Tarefas t1-texto`.
+- Só C/D pela distro: `hx bench --cenarios C,D --orquestrador claude` (ou os botões da aba **Relatórios**).
+- Relatório: aba Relatórios, `hx bench --relatorio`, e um `.md` salvo em `%LOCALAPPDATA%\LLM-HX\bench`.
+
+**Cuidados para comparar de forma justa**
+
+- A e B rodam no Windows; se o Windows não tiver Python, os CLIs não conseguem rodar os testes durante o
+  trabalho (o relatório registra isso). C e D rodam os testes na distro.
+- Um cenário que não roda (CLI ausente, limite da assinatura, modelo desligado) aparece como
+  **não executado** — nunca com número inventado.
+- A primeira execução de cada modelo inclui o carregamento; rode duas vezes se quiser separar isso.
+
+## 5.3 Resultados
+
+### No Predator (06/12/2026, primeira rodada)
+
+i9-14900HX, RTX 4070 Laptop 8 GB, 32 GB de RAM; Claude Code e Codex CLI 0.174.0 com as assinaturas do
+usuário; modelo local do agente (o modelo de cada execução fica registrado na aba Relatórios). Valores
+copiados do relatório gerado pela ferramenta (`relatorio-20261206-220953.md`):
+
+| Cenário | Execuções | Testes ocultos | Tempo médio | Nuvem (entrada / saída) | Tokens locais | Custo da nuvem |
+|---|---|---|---|---|---|---|
+| A — Codex sozinho | 3 | 3/3 | 110,8 s | 1.768.239 / 6.488 | 0 | US$ 0,4076 (estimado pela tabela) |
+| B — Claude Code sozinho | 3 | 3/3 | 27,7 s | 710.388 / 5.236 | 0 | US$ 1,1793 (informado pelo CLI) |
+| C — Somente modelos locais | 3 | 3/3 | 62,9 s | 0 / 0 | 93.427 | US$ 0 |
+| D — Claude orquestra, local executa | 3 | 3/3 | 65,4 s | 562.362 / 5.783 | 46.546 | US$ 0,6579 (informado pelo CLI¹) |
+
+¹ O relatório desta rodada rotulou o custo do D como “estimado”: o valor era o informado pelo Claude Code,
+mas o rótulo saía fixo. Corrigido depois da rodada.
+
+Leitura (sem generalizar além destas 3 tarefas pequenas):
+- Qualidade empatada: todos passaram nos testes ocultos; as tarefas não separam os cenários.
+- D contra B: 21% menos tokens de entrada da nuvem e 44% menos custo (os dois custos informados pelo CLI),
+  saída 10% maior, e 2,4× o tempo (65,4 s contra 27,7 s).
+- C passou em tudo sem nuvem: para tarefas pequenas e bem definidas, o modelo local sozinho bastou.
+- **A não é válido nesta rodada**: o Codex do usuário está configurado para pedir aprovação humana e, no
+  `codex exec`, recusou todos os comandos (não rodou os testes). A ferramenta passou a usar
+  `-c approval_policy=never` (a caixa de areia continua `workspace-write`); refazer o A.
+- Segunda rodada (22h30): A refeito com os comandos liberados — 3/3, 107,2 s, 1.454.945 / 6.259 tokens
+  (94% da entrada em cache), US$ 0,35 estimado. D com o Codex — 0/3: o Codex recusou as chamadas às
+  ferramentas do LLM-HX por exigirem aprovação (nada foi delegado: 0 token local). Corrigido com a
+  pré-aprovação das ferramentas do servidor `hx`; refazer o D com o Codex.
+- Terceira rodada (23h05), D com o Codex depois da pré-aprovação das ferramentas: 3/3, 356,1 s,
+  3.257.013 / 5.516 tokens (97% da entrada em cache), 280.772 tokens locais, US$ 0,59 estimado. Funciona,
+  mas é o cenário mais caro: contra o D com o Claude, 5,4× o tempo, 5,8× a entrada da nuvem e 6× os tokens
+  locais; contra o Codex sozinho (A), 2,2× a entrada e 3,3× o tempo. Hipótese principal (a confirmar): o
+  orquestrador fica perguntando “já acabou?” (`hx_wait`) e cada pergunta relê o contexto inteiro — daí a
+  proposta de o orquestrador parar enquanto os agentes trabalham e ser retomado quando as tarefas terminam.
+- A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
+  coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
+
+### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
+
+Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon
+2,1 GHz de 2 vCPUs, 7,8 GB de RAM e nenhuma GPU**, modelo **Qwen3.5-2B Q4_K_M em CPU** (~7 tokens/s),
+limite de **10 minutos por tarefa**, raciocínio automático. Serve para provar que o ciclo inteiro funciona
+(planejar → delegar → executar → testar → conferir com testes ocultos) e que as métricas são medidas —
+**não** para comparar com a nuvem nem para prever o Predator.
+
+| Tarefa | Resultado | Testes ocultos | Testes do projeto | Tokens locais (entrada / saída) | Tarefas planejadas · tentativas |
+|---|---|---|---|---|---|
+| t1-texto | tempo esgotado (600 s) | falhou — nada entregue (o trabalho em andamento voltou ao ponto de restauração) | — | 74 543 / 3 428 | 2 · 2 |
+| t2-carrinho | tempo esgotado (600 s), mas a correção principal foi entregue antes | **passou (5/5)** | passou (3/3) | 86 909 / 2 895 | 5 · 4 |
+| t3-tarefas | tempo esgotado (600 s) | falhou (0/4) | passou (1/1, o teste original) | 16 898 / 1 370 | 5 · 1 |
+| **Total** | 1 de 3 aprovada | | | **178 350 / 7 693** — 0 token da nuvem | |
+
+Leitura honesta: um modelo de 2 B em 2 núcleos de CPU não termina essas tarefas em 10 minutos; o
+resultado no Predator (GPU, modelo de 35 B) será outro e precisa ser medido lá. O que esta rodada
+confirma: o benchmark mede tudo sozinho, só conta o que foi commitado, libera a fila quando o tempo acaba
+e registra zero token da nuvem no cenário C.
+
+Melhorias feitas a partir das rodadas de teste neste contêiner (todas com teste automatizado):
+
+- planejador local com saída presa a esquema JSON: de duas tentativas inválidas (~12 min) para um plano
+  válido em ~29 s;
+- raciocínio adaptativo: um passo com raciocínio ligado chegou a 4 096 tokens (~10 min) e cortou a chamada
+  de ferramenta; desligado em tarefa simples, os passos passaram a levar de 10 s a 1 min;
+- o planejador agora descarta tarefas que só rodam testes e pede o mínimo de tarefas;
+- cancelamento interrompe a resposta do modelo em andamento e sobrevive a reinício;
+- o benchmark cancela o que sobrou quando o tempo acaba (antes, a sobra atrasava a tarefa seguinte).

@@ -7,3 +7,6 @@
 *.md -text
 gitignore -text
 *.jinja -text
+**/hx/bin/* -text
+*.toml -text
+*.lock -text

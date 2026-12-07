@@ -1,0 +1,115 @@
+﻿=====================================================================
+  PLATAFORMA HÍBRIDA LLM-HX  -  guia HX
+=====================================================================
+
+O que é: a nuvem pensa, o local trabalha. O Claude Code ou o Codex
+(com a sua assinatura, já logada no Windows) planeja o projeto,
+divide em tarefas pequenas, distribui e revisa. Quem escreve o código,
+roda os testes e corrige é o seu modelo local (llama.cpp), com 17
+agentes especialistas. Resultado: o limite da assinatura rende muito
+mais, porque a parte pesada (escrever e testar) não gasta tokens da
+nuvem.
+
+Se a assinatura acabar no meio, o projeto passa para o próximo
+orquestrador (Codex, ou o próprio modelo local) sem perder nada: o
+estado fica na plataforma, não na conversa.
+
+As peças:
+  PAINEL    -> abre no navegador (chat, Kanban, agentes, modelos,
+               mapa, terminal, logs, recursos, uso de tokens,
+               relatórios, configurações, auditoria)
+  PONTE     -> a janela do 1-ABRIR-LLM-HX: liga o painel aos
+               programas do Windows (Claude Code, Codex e o modelo)
+  AGENTES   -> trabalham dentro da distro AgenteHX, como o usuário
+               "agente", só na pasta do projeto
+  PLATAFORMA-> roda como outro usuário ("hx"), que guarda o banco e
+               os tokens; o agente não consegue ler nada disso
+
+
+---------------------------------------------------------------------
+ PRIMEIRA VEZ
+---------------------------------------------------------------------
+ Precisa: o agente instalado ("4 - Agente\0-INSTALAR-AGENTE") e um
+ modelo baixado ("1 - Texto\INSTALAR-ATUALIZAR"). Para usar a nuvem:
+ Claude Code e/ou Codex instalados no Windows e logados uma vez
+ (no terminal: claude  e depois /login ;  codex login).
+
+ 1. Dê dois cliques em "1-ABRIR-LLM-HX". Na primeira vez ele instala
+    a plataforma dentro da distro (alguns minutos, dependências com
+    versão fixa e conferidas por hash). Depois abre o painel.
+ 2. (Opcional) "2-CONECTAR-CLAUDE-CODE-E-CODEX": deixa as ferramentas
+    do LLM-HX disponíveis também nas suas sessões normais do Claude
+    Code e do Codex. Faz backup da configuração do Codex antes.
+
+
+---------------------------------------------------------------------
+ DIA A DIA
+---------------------------------------------------------------------
+ 1. Ligue o modelo: "4 - Agente\1-LIGAR-SERVIDOR" (ou aba Modelos).
+ 2. Abra o "1-ABRIR-LLM-HX" e deixe a janela aberta (é a ponte).
+ 3. Aba Chat: escolha o orquestrador (Claude Code, Codex ou local) e
+    escreva o pedido, por exemplo:
+      "Crie uma API de tarefas em Python com testes e README."
+ 4. Acompanhe no Kanban e na aba Agentes. Clique numa tarefa para ver
+    o diff e a saída dos testes. O orquestrador revisa sozinho; você
+    também pode aprovar ou devolver com um comentário.
+ 5. Os projetos ficam em \\wsl.localhost\AgenteHX\home\agente\projetos
+    (cada um com o seu git: um commit por tarefa aprovada).
+
+ Trocar de orquestrador: Configurações -> papéis (primário,
+ secundário, contingência, revisor). O projeto continua de onde parou.
+
+
+---------------------------------------------------------------------
+ SEGURANÇA E AUTONOMIA
+---------------------------------------------------------------------
+ supervisionado (padrão)  os agentes trabalham sozinhos no projeto e
+                          só pedem aprovação para rede e instalação
+ manual                   pede aprovação para tudo que é arriscado
+ autônomo                 aprova sozinho o risco médio
+ O que é crítico (sudo, apagar o sistema, ler senhas, git push...)
+ é sempre bloqueado. Cada tentativa tem um ponto de restauração no
+ git: se der errado, o projeto volta e a tentativa fica guardada como
+ patch. Tudo fica registrado na aba Auditoria.
+
+ Pausa do pregão: o modelo desliga no horário configurado. As tarefas
+ esperam na fila sem gastar tentativas e continuam sozinhas depois.
+
+
+---------------------------------------------------------------------
+ PARAR
+---------------------------------------------------------------------
+ "3-PARADA-DE-EMERGENCIA"  derruba na hora todos os agentes e os
+                           orquestradores; cada projeto volta ao
+                           último ponto seguro. Retome pelo painel.
+ "4-PARAR-TUDO-E-DESLIGAR-MODELO"  para tudo e libera a placa.
+ Fechar a janela do 1-ABRIR-LLM-HX desliga só a ponte.
+
+
+---------------------------------------------------------------------
+ MEDIR (BENCHMARKS)
+---------------------------------------------------------------------
+ "5-BENCHMARK-A-B-C-D" roda as mesmas 3 tarefas em 4 cenários:
+   A = Codex sozinho          B = Claude Code sozinho
+   C = só modelos locais      D = nuvem orquestra, local executa
+ e mostra tempo, tokens da nuvem e locais, custo e se passou nos
+ testes ocultos. A, B e D gastam da sua assinatura. Precisa do LLM-HX
+ aberto e do modelo ligado. O relatório também aparece na aba
+ Relatórios. Para rodar só alguns:
+   5-BENCHMARK-A-B-C-D.bat -Cenarios B,D -Tarefas t1-texto
+
+
+---------------------------------------------------------------------
+ PROBLEMAS COMUNS
+---------------------------------------------------------------------
+ "A plataforma não respondeu"   abra a janela minimizada
+     "LLM-HX - plataforma" para ver o erro.
+ Tarefas paradas em "pronta"    o modelo está desligado (ou na pausa
+     do pregão). Ligue o modelo; nada se perde.
+ Orquestrador "indisponível"    a janela do 1-ABRIR-LLM-HX fechada,
+     ou o Claude Code/Codex não está logado no Windows.
+ Tarefa "bloqueada"             3 tentativas falharam: veja o erro no
+     cartão e use "repetir" com uma orientação.
+
+ Documentação completa (arquitetura, segurança, decisões, testes):
+ pasta docs\hibrido do repositório.

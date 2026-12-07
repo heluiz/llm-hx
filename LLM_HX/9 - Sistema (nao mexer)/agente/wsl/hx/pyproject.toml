@@ -1,0 +1,23 @@
+[project]
+name = "llm-hx"
+version = "0.1.0"
+description = "LLM-HX — plataforma híbrida de orquestração multiagentes (nuvem planeja, local executa)"
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=2.3,<3",      # SDK oficial do Model Context Protocol (traz starlette, uvicorn, httpx, pydantic)
+  "httpx>=0.28,<1",   # cliente HTTP dos modelos locais
+  "psutil>=6",
+  "websockets>=13",   # WebSocket da interface (uvicorn)
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+hx = "hx.__main__:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["live: precisa de um llama-server de verdade em HX_TEST_MODEL_URL"]

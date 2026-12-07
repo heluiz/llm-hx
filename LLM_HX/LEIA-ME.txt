@@ -1,4 +1,4 @@
-LLM_HX - organizacao dos atalhos (atualizado em 04/12/2026)
+LLM_HX - organizacao dos atalhos (atualizado em 06/12/2026)
 
 1 - Texto (LLMs)        modelos de linguagem locais (llama.cpp)
    1-Qwen3.6-35B-Heretic / 2-Gemma4-12B-Heretic / 3-Qwen3.8-35B-APEX
@@ -38,6 +38,14 @@ LLM_HX - organizacao dos atalhos (atualizado em 04/12/2026)
    ATUALIZAR-SCRIPTS     reenvia os scripts e refaz os plugins/MCPs (os atalhos ja fazem isso sozinhos)
    plugins e MCPs        REA pelo comando rea (+ Ghidra e JADX do C:\tools), Ponytail, Pyright, DCP, Serena,
                          busca na web local (SearXNG) e nt8-compilar (confere NinjaScript), instalados sozinhos
+
+5 - Plataforma Hibrida  >>> GUIA PASSO A PASSO: abra COMO-USAR.txt dentro desta pasta <<<
+   a nuvem (Claude Code ou Codex, com a sua assinatura) planeja e revisa; os agentes locais fazem o trabalho
+   1-ABRIR-LLM-HX        abre o painel no navegador e deixa a ponte com o Windows rodando
+   2-CONECTAR-CLAUDE-CODE-E-CODEX  opcional: ferramentas do LLM-HX nas suas sessoes do Claude Code e do Codex
+   3-PARADA-DE-EMERGENCIA          derruba agentes e orquestradores na hora (projeto volta ao ponto seguro)
+   4-PARAR-TUDO-E-DESLIGAR-MODELO  para tudo e libera a placa de video
+   5-BENCHMARK-A-B-C-D   compara Codex sozinho, Claude Code sozinho, so local e nuvem+local
 
 9 - Sistema (nao mexer) scripts PowerShell, logs e resultados de otimizacao
    agente\               scripts e config.json do agente (horario do pregao, modelo padrao)

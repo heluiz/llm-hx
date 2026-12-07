@@ -1,0 +1,112 @@
+# Registro de progresso — plataforma híbrida LLM-HX
+
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 06/12/2026 (noite, após o primeiro uso no Windows).
+
+## Fases
+
+| Fase | Situação | Observação |
+|---|---|---|
+| 1. Diagnóstico | ✅ concluída | `01-diagnostico.md` |
+| 2. Prova de conceito e matriz comparativa | ✅ concluída | Delegação real nuvem→local validada via MCP com modelo real; matriz em `02-pesquisa-e-matriz.md` |
+| 3. Arquitetura e decisões | ✅ concluída | `03-arquitetura.md`, `adr/` |
+| 4. Núcleo (orquestradores, agentes, memória, roteamento, MCP) | ✅ concluída | `wsl/hx/hx/` |
+| 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
+| 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
+| 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
+| 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
+
+## Critérios de aceitação
+
+| # | Critério | Situação |
+|---|---|---|
+| 1 | Abrir o LLM-HX | ✅ aberto no Predator (06/12/2026): instalação na distro, painel e ponte do Windows funcionando |
+| 2 | Escolher Codex ou Claude Code como orquestrador | ✅ os dois orquestraram de verdade no Predator (benchmark D: 3/3 cada); o Codex gasta bem mais tokens e tempo |
+| 3 | Escolher o modelo local executor | ✅ aba Modelos/Agentes; testado com Qwen3.5-2B |
+| 4 | Solicitar um projeto | ✅ chat, API e MCP |
+| 5 | Observar a delegação real para agentes locais | ✅ teste ao vivo via MCP (cria → espera → resultado → aprova) e orquestrador local |
+| 6 | Acompanhar os agentes pela interface | ✅ Kanban, agentes, mapa, logs ao vivo |
+| 7 | Ver alterações em arquivos e código | ✅ diff por tarefa, commit por tarefa |
+| 8 | Executar testes automatizados | ✅ verificação automática + `hx_run_tests` |
+| 9 | Revisão e correções do orquestrador | ✅ com a nuvem real: o Claude devolveu a 1ª entrega com correção, o agente local refez e o Claude aprovou |
+| 10 | Interromper e retomar | ✅ pausar/retomar, cancelamento, parada de emergência, retomada após reinício (testados, inclusive no modo isolado) |
+| 11 | Comparar tokens com o uso só da nuvem | ✅ medido no Predator: o D gastou 21% menos entrada da nuvem e 44% menos custo que o Claude sozinho, em 2,4× o tempo |
+| 12 | Receber um projeto validado | ✅ com a nuvem real no Predator (script + 7 testes passando); também no contêiner com o orquestrador local |
+
+## Verificações automáticas (última rodada)
+
+- `pytest`: 89 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+  Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
+- `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
+  `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
+- Simulação do instalador e do modo isolado no contêiner (usuários `hx`/`agente`, sudo real).
+- Clone limpo da branch, dependências instaladas com `--require-hashes` em Python 3.12.3 (o do Ubuntu
+  24.04 da distro) e 3.13: testes passando nos dois.
+
+## Primeira execução real no Windows (06/12/2026)
+
+- Pré-requisitos conferidos no Predator: `claude -p` respondeu pela assinatura (sem `ANTHROPIC_API_KEY`), Git
+  2.53, Python 3.13 da Microsoft Store (faltava o pytest, instalado) e Codex CLI 0.174.0 instalado pelo
+  instalador oficial e logado com a conta do ChatGPT.
+- Pedido de teste pelo painel, com o Claude Code orquestrando: ele planejou 1 tarefa, o agente local
+  executou, o Claude devolveu a entrega (os testes de linha de comando passavam sem testar nada de verdade),
+  o agente corrigiu, o Claude aprovou e rodou os testes do projeto: 7 testes passando.
+- Defeito encontrado no fim: o Windows PowerShell 5.1 perdeu o código de saída do `claude.exe` (o
+  `Start-Process -PassThru` não guarda o handle do processo), a ponte mandou `exit_code = null` e a
+  plataforma quebrou ao convertê-lo (`int() argument must be ... not 'NoneType'`). O trabalho ficou pronto,
+  mas a execução apareceu como “falhou” e com 0 token. Corrigido: a ponte guarda o handle e manda `-1`
+  se ainda assim não souber o código; a plataforma trata o código desconhecido pelo que a própria CLI
+  escreveu (evento `result` do Claude, `turn.completed` do Codex). Testes de regressão em
+  `tests/test_orquestradores_cli.py` (reproduzem o erro exato sem a correção).
+- Melhorias na mesma rodada: o `1-ABRIR-LLM-HX` reinicia a plataforma quando o kit foi atualizado (antes
+  ela continuava com o código antigo) e mantém uma ponte só (uma janela antiga é fechada se o kit mudou;
+  sem mudança, a nova janela só abre o painel). A parada de emergência, no caminho de reserva, deixou de
+  passar aspas dentro de um argumento (o PowerShell 5.1 não as escapa).
+- Painel: escolher “— novo projeto —” no topo não funcionava, porque a atualização automática (a cada 6 s)
+  voltava para o projeto mais recente → isso agora só acontece na primeira visita. Os arquivos do painel
+  vão com `Cache-Control: no-cache`, para o navegador pegar a versão nova depois de uma atualização.
+  Conferido num navegador de verdade (Chrome sem janela): escolha mantida após a atualização e o F5.
+- Segundo pedido real (calculadora de IMC em HTML) travou em dois pontos: o `verificar.sh` era negado ao
+  agente até para ser criado (e o Claude pediu justamente “criar index.html + verificar.sh”), e a política
+  confundiu o `>` de `</script>` dentro das aspas de um `sed` com gravação fora do projeto (3 negações).
+  Corrigido: o agente cria o `verificar.sh` que falta, mas não troca o existente nem pelo terminal (a
+  plataforma desfaz e audita — antes isso passava); as gravações são lidas como o bash lê (aspas, heredoc,
+  comentários), com a busca bruta mantida onde um texto pode virar comando. Testes novos cobrem os dois
+  lados (o falso positivo do `sed` e 18 tentativas de gravação de verdade, inclusive heredoc e `$'…'`).
+
+- Primeira rodada do benchmark no Predator: 12/12 nos testes ocultos. Ajustes depois dela: o Codex roda
+  sem pedir aprovação humana no benchmark e como orquestrador (`-c approval_policy=never`; antes recusava
+  todos os comandos no modo automático), o custo informado pelo Claude no D deixou de ser rotulado como
+  estimado, e o relatório usa a rodada mais recente de cada tarefa, separa o D por orquestrador e mostra a
+  entrada lida do cache.
+
+- Segunda rodada (A refeito e D com o Codex): o A passou a rodar os comandos (3/3, 107 s). O D com o Codex deu
+  0/3: o Codex recusou as chamadas às ferramentas do LLM-HX por exigirem aprovação, e a execução ainda saiu
+  como “concluída”. Corrigido: as ferramentas do servidor `hx` vêm pré-aprovadas só para o orquestrador
+  (`-c mcp_servers.hx.default_tools_approval_mode=approve`, chave documentada do Codex), as ferramentas
+  anunciam se leem, escrevem ou podem apagar (anotações MCP), e um Codex que não consegue usar nenhuma
+  ferramenta agora termina com erro visível.
+
+## Correções feitas durante a validação
+
+- A plataforma deixou de abrir arquivos e rodar git na pasta do projeto (escalada por hooks/fsmonitor e
+  leitura de segredos por link simbólico) → tudo via `hx-run` como o agente.
+- Parada de emergência e cancelamento no modo isolado não alcançavam os filhos do sudo nem processos em
+  segundo plano → marca por execução e `hx-run --kill-tag/--kill-all`.
+- Fila queimava tentativas com o modelo desligado (pausa do pregão) → espera o servidor.
+- Planejador local com modelo pequeno gerava JSON inválido (≈12 min perdidos) → saída presa a esquema
+  (plano válido em ≈29 s no mesmo contêiner).
+- Cancelamento esperava a resposta do modelo e não sobrevivia a um reinício → chamada interrompível e
+  pedido gravado no banco.
+- Roteador mandava pedidos de código para o “testador” → regra de intenção de código.
+- Modelo pequeno “pensando” 4 096 tokens por passo → raciocínio adaptativo (`auto`/`sempre`/`nunca`).
+- Planejador local inflava o plano com tarefas não pedidas e tarefas que só rodam testes → prompt com o
+  mínimo de tarefas e descarte automático das tarefas de “só testar”.
+
+## Próximos passos (na sua máquina)
+
+1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
+   `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
+2. Rodar `5-BENCHMARK-A-B-C-D` (com o Qwen3.6-35B-A3B ligado) e guardar o relatório.
+3. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
+4. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
+   `/var/lib/hx/logs`.

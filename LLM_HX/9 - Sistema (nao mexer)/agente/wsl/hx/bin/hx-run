@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# hx-run - executa UM comando de agente como o usuario do agente, dentro de uma pasta de projeto,
+# com ambiente limpo e limites. E o unico programa que o usuario "hx" (a plataforma) pode rodar
+# via sudo (regra em /etc/sudoers.d/llm-hx). Pertence ao root e nao pode ser alterado pelo agente.
+#   hx-run --cwd /home/agente/projetos/X --timeout 900 [--tag ID] [--env CHAVE=valor ...] -- comando args...
+#   hx-run --mkproj NOME | --kill-tag ID | --kill-all
+set -euo pipefail
+PROJ_ROOT="/home/agente/projetos"
+AG_HOME="/home/agente"
+cwd=""
+tmo="900"
+tag=""
+envs=()
+
+kill_matching() {
+  # derruba os processos DESTE usuario cujo ambiente contem a marca ($1); inclui os que se
+  # separaram do grupo (setsid/nohup), que um kill no grupo do sudo nao alcancaria
+  local marca="$1" n=0 d pid
+  for d in /proc/[0-9]*; do
+    pid="${d#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    [ -O "$d" ] || continue
+    if { tr '\0' '\n' < "$d/environ"; } 2>/dev/null | grep -qxF -- "$marca"; then
+      kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
+    fi
+  done
+  echo "$n"
+}
+case "${1:-}" in
+  --kill-all)   # parada de emergencia: tudo o que a plataforma iniciou como o agente
+    kill_matching "HX_SANDBOX=1"; exit 0 ;;
+  --kill-tag)   # cancelamento/tempo esgotado de UMA execucao
+    [[ "${2:-}" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "hx-run: marca invalida" >&2; exit 97; }
+    kill_matching "HX_RUN_TAG=$2"; exit 0 ;;
+esac
+if [ "${1:-}" = "--mkproj" ]; then
+  # cria a pasta de um projeto novo como o usuario do agente (a plataforma nao escreve aqui)
+  name="${2:-}"
+  [[ "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$ ]] || { echo "hx-run: nome de projeto invalido" >&2; exit 98; }
+  umask 022
+  mkdir -p -- "$PROJ_ROOT/$name"
+  exit 0
+fi
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --cwd) cwd="${2:-}"; shift 2 ;;
+    --timeout) tmo="${2:-}"; shift 2 ;;
+    --tag)
+      tag="${2:-}"
+      [[ "$tag" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "hx-run: marca invalida" >&2; exit 97; }
+      envs+=("HX_RUN_TAG=$tag"); shift 2 ;;
+    --env)
+      kv="${2:-}"; k="${kv%%=*}"
+      [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || { echo "hx-run: nome de variavel invalido" >&2; exit 97; }
+      case "$k" in
+        LD_*|BASH_ENV|ENV|PATH|HOME|SHELL|USER|LOGNAME|IFS|PYTHONSTARTUP|PYTHONPATH|PYTHONHOME|NODE_OPTIONS|PERL5OPT|PERL5LIB|RUBYOPT|GIT_*|SUDO_*|HX_*)
+          echo "hx-run: variavel proibida: $k" >&2; exit 97 ;;
+      esac
+      envs+=("$kv"); shift 2 ;;
+    --) shift; break ;;
+    *) echo "hx-run: opcao desconhecida: $1" >&2; exit 97 ;;
+  esac
+done
+[ $# -gt 0 ] || { echo "hx-run: falta o comando" >&2; exit 97; }
+[[ "$tmo" =~ ^[0-9]{1,6}$ ]] || { echo "hx-run: timeout invalido" >&2; exit 97; }
+real="$(realpath -m -- "$cwd")"
+case "$real" in
+  "$PROJ_ROOT"/*) ;;
+  *) echo "hx-run: pasta fora de $PROJ_ROOT: $cwd" >&2; exit 98 ;;
+esac
+[ -d "$real" ] || { echo "hx-run: pasta nao existe: $real" >&2; exit 98; }
+cd "$real"
+umask 022
+ulimit -u 2048 2>/dev/null || true          # processos (evita fork bomb)
+ulimit -f 8388608 2>/dev/null || true       # arquivo de no maximo ~8 GB
+ulimit -c 0 2>/dev/null || true             # sem core dumps
+exec env -i HOME="$AG_HOME" USER=agente LOGNAME=agente LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=dumb \
+  PATH="$AG_HOME/.opencode/bin:$AG_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+  HX_SANDBOX=1 GIT_TERMINAL_PROMPT=0 OPENCODE_DISABLE_AUTOUPDATE=1 DISABLE_AUTOUPDATER=1 \
+  "${envs[@]}" timeout --kill-after=15 "$tmo" "$@"
