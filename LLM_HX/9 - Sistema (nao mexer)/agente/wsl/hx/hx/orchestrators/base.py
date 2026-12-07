@@ -46,6 +46,19 @@ def classify_failure(text: str) -> str:
     return "erro"
 
 
+# A ponte não conseguiu ler o código de saída da CLI (o Windows PowerShell 5.1 às vezes perde o
+# ExitCode). Quem chamou decide pelo que a própria CLI escreveu (evento "result", "turn.completed").
+EXIT_UNKNOWN = -1
+
+
+def exit_code_of(value: Any) -> int:
+    """Código de saída vindo da ponte: vazio ou inválido vira EXIT_UNKNOWN em vez de derrubar a execução."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return EXIT_UNKNOWN
+
+
 class Runner:
     """Executa uma CLI e entrega as linhas de saída. Duas implementações: local e ponte."""
 
@@ -163,7 +176,9 @@ class HostRunner(Runner):
         exc = consumer.exception()
         if exc:
             return 127, f"{exc}\n" + "\n".join(tail)
-        return int(job.result.get("exit_code", 1)), "\n".join(tail) + ("\n" + job.result.get("error", "") if job.result.get("error") else "")
+        result = job.result or {}
+        err = result.get("error")
+        return exit_code_of(result.get("exit_code", 1)), "\n".join(tail) + (f"\n{err}" if err else "")
 
 
 class Orchestrator:

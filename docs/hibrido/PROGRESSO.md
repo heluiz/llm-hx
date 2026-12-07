@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualização: 06/12/2026.
+Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualização: 06/12/2026 (noite, após o primeiro uso no Windows).
 
 ## Fases
 
@@ -13,34 +13,54 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
 | 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
 | 7. Benchmarks | 🟡 parcial | Ferramenta pronta e testada (A–D); cenário C medido no contêiner como prova de conceito (CPU, modelo 2 B: 1/3 aprovada em 10 min por tarefa, 0 token da nuvem); **A, B e D dependem do Predator** |
-| 8. Entrega e verificação | 🟡 nesta entrega | Falta o primeiro uso real no Windows |
+| 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
 ## Critérios de aceitação
 
 | # | Critério | Situação |
 |---|---|---|
-| 1 | Abrir o LLM-HX | ✅ servidor sobe no modo isolado (contêiner); atalho do Windows analisado (parser do PowerShell 7.6 + PSScriptAnalyzer para 5.1) — **primeira execução real pendente no Windows** |
-| 2 | Escolher Codex ou Claude Code como orquestrador | ✅ papéis no painel/API (testado); execução real dos CLIs **pendente no Windows** |
+| 1 | Abrir o LLM-HX | ✅ aberto no Predator (06/12/2026): instalação na distro, painel e ponte do Windows funcionando |
+| 2 | Escolher Codex ou Claude Code como orquestrador | ✅ Claude Code orquestrou de verdade no Predator; Codex instalado e logado, execução real **pendente** |
 | 3 | Escolher o modelo local executor | ✅ aba Modelos/Agentes; testado com Qwen3.5-2B |
 | 4 | Solicitar um projeto | ✅ chat, API e MCP |
 | 5 | Observar a delegação real para agentes locais | ✅ teste ao vivo via MCP (cria → espera → resultado → aprova) e orquestrador local |
 | 6 | Acompanhar os agentes pela interface | ✅ Kanban, agentes, mapa, logs ao vivo |
 | 7 | Ver alterações em arquivos e código | ✅ diff por tarefa, commit por tarefa |
 | 8 | Executar testes automatizados | ✅ verificação automática + `hx_run_tests` |
-| 9 | Revisão e correções do orquestrador | ✅ aprovar/devolver com retorno → nova tentativa (testado com modelo roteirizado e via MCP); com a nuvem real **pendente** |
+| 9 | Revisão e correções do orquestrador | ✅ com a nuvem real: o Claude devolveu a 1ª entrega com correção, o agente local refez e o Claude aprovou |
 | 10 | Interromper e retomar | ✅ pausar/retomar, cancelamento, parada de emergência, retomada após reinício (testados, inclusive no modo isolado) |
 | 11 | Comparar tokens com o uso só da nuvem | ✅ benchmarks A–D + aba Uso; medição no Predator **pendente** |
-| 12 | Receber um projeto validado | ✅ no contêiner com o orquestrador local; com a nuvem **pendente** |
+| 12 | Receber um projeto validado | ✅ com a nuvem real no Predator (script + 7 testes passando); também no contêiner com o orquestrador local |
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 74 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, benchmark e
-  os testes ao vivo com o llama-server).
+- `pytest`: 81 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+  Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
 - Simulação do instalador e do modo isolado no contêiner (usuários `hx`/`agente`, sudo real).
 - Clone limpo da branch, dependências instaladas com `--require-hashes` em Python 3.12.3 (o do Ubuntu
   24.04 da distro) e 3.13: testes passando nos dois.
+
+## Primeira execução real no Windows (06/12/2026)
+
+- Pré-requisitos conferidos no Predator: `claude -p` respondeu pela assinatura (sem `ANTHROPIC_API_KEY`), Git
+  2.53, Python 3.13 da Microsoft Store (faltava o pytest, instalado) e Codex CLI 0.174.0 instalado pelo
+  instalador oficial e logado com a conta do ChatGPT.
+- Pedido de teste pelo painel, com o Claude Code orquestrando: ele planejou 1 tarefa, o agente local
+  executou, o Claude devolveu a entrega (os testes de linha de comando passavam sem testar nada de verdade),
+  o agente corrigiu, o Claude aprovou e rodou os testes do projeto: 7 testes passando.
+- Defeito encontrado no fim: o Windows PowerShell 5.1 perdeu o código de saída do `claude.exe` (o
+  `Start-Process -PassThru` não guarda o handle do processo), a ponte mandou `exit_code = null` e a
+  plataforma quebrou ao convertê-lo (`int() argument must be ... not 'NoneType'`). O trabalho ficou pronto,
+  mas a execução apareceu como “falhou” e com 0 token. Corrigido: a ponte guarda o handle e manda `-1`
+  se ainda assim não souber o código; a plataforma trata o código desconhecido pelo que a própria CLI
+  escreveu (evento `result` do Claude, `turn.completed` do Codex). Testes de regressão em
+  `tests/test_orquestradores_cli.py` (reproduzem o erro exato sem a correção).
+- Melhorias na mesma rodada: o `1-ABRIR-LLM-HX` reinicia a plataforma quando o kit foi atualizado (antes
+  ela continuava com o código antigo) e mantém uma ponte só (uma janela antiga é fechada se o kit mudou;
+  sem mudança, a nova janela só abre o painel). A parada de emergência, no caminho de reserva, deixou de
+  passar aspas dentro de um argumento (o PowerShell 5.1 não as escapa).
 
 ## Correções feitas durante a validação
 
@@ -60,7 +80,8 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 
 ## Próximos passos (na sua máquina)
 
-1. Copiar a pasta `LLM_HX` da branch por cima da sua e abrir `5 - Plataforma Hibrida\1-ABRIR-LLM-HX`.
+1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
+   `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
 2. Rodar `5-BENCHMARK-A-B-C-D` (com o Qwen3.6-35B-A3B ligado) e guardar o relatório.
 3. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
 4. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em

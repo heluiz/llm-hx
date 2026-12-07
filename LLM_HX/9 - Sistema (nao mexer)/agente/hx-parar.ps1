@@ -17,7 +17,9 @@ if ($tok.Code -eq 0) {
 }
 if (-not $done) {
     Write-Host 'A plataforma nao respondeu: derrubando tudo pelo WSL...' -ForegroundColor Yellow
-    [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'sh', '-c', 'pkill -KILL -u agente; pkill -KILL -f "hx serve"'))
+    # argumentos separados: o Windows PowerShell 5.1 nao escapa aspas dentro de um argumento
+    [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'pkill', '-KILL', '-u', 'agente'))
+    [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'pkill', '-KILL', '-f', 'hx serve'))
     Write-Host 'Feito: processos do agente e da plataforma derrubados.' -ForegroundColor Red
 }
 # orquestradores rodando no Windows (iniciados pela ponte)

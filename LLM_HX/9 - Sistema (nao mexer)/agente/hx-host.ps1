@@ -142,6 +142,7 @@ function Start-OrchJob($Job) {
     try {
         $proc = Start-Process -FilePath $exe.Source -ArgumentList (ConvertTo-AgArgString $rest) -WorkingDirectory $dir `
             -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile -NoNewWindow -PassThru
+        $null = $proc.Handle  # sem isso o Windows PowerShell 5.1 perde o codigo de saida (ExitCode vazio)
     } catch {
         Complete-Job $Job.id @{ exit_code = 127; error = "falha ao iniciar $cli : $($_.Exception.Message)" }; return
     } finally {
@@ -182,7 +183,11 @@ function Update-Jobs {
         $elapsed = ((Get-Date) - $j.Start).TotalSeconds
         if ($j.Proc.HasExited -or $elapsed -gt $j.Timeout) {
             $code = 124
-            if ($j.Proc.HasExited) { $code = $j.Proc.ExitCode } else { & taskkill.exe /PID $j.Proc.Id /T /F 2>$null | Out-Null }
+            if ($j.Proc.HasExited) {
+                $code = $null
+                try { $code = $j.Proc.ExitCode } catch { $code = $null }
+                if ($null -eq $code) { $code = -1 }  # -1 = desconhecido: a plataforma decide pelo que a CLI escreveu
+            } else { & taskkill.exe /PID $j.Proc.Id /T /F 2>$null | Out-Null }
             if ($j.Buf) { [void](Send-Hx "/api/host/jobs/$id/lines" @{ lines = @($j.Buf) }) }
             Complete-Job $id @{ exit_code = $code }
             Write-Host ("[{0}] {1} terminou (codigo {2})" -f (Get-Date -Format 'HH:mm:ss'), $j.Cli, $code) -ForegroundColor DarkCyan

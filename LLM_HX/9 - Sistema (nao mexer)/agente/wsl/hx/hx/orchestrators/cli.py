@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .base import OrchResult, Orchestrator, Runner, classify_failure, safe_json
+from .base import EXIT_UNKNOWN, OrchResult, Orchestrator, Runner, classify_failure, safe_json
 
 BLOCKED_CLAUDE_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task"]
 
@@ -84,7 +84,8 @@ class ClaudeCodeOrchestrator(Orchestrator):
                        turns=int(res.get("num_turns") or 0), raw_tail=out.splitlines()[-30:])
         if code == 130:
             r.status = "cancelado"
-        elif not res or res.get("is_error") or code != 0:
+        elif not res or res.get("is_error") or code not in (0, EXIT_UNKNOWN):
+            # código desconhecido (ponte) com evento "result" de sucesso conta como ok
             r.status = classify_failure(out + " " + r.text)
             r.error = (r.text or out)[-2000:]
         return r
@@ -157,7 +158,7 @@ class CodexOrchestrator(Orchestrator):
                        raw_tail=out.splitlines()[-30:])
         if code == 130:
             r.status = "cancelado"
-        elif code != 0 or st["failed"] or not st["completed"]:
+        elif code not in (0, EXIT_UNKNOWN) or st["failed"] or not st["completed"]:
             r.status = classify_failure(out + " " + st["failed"])
             r.error = (st["failed"] or out)[-2000:]
         return r
