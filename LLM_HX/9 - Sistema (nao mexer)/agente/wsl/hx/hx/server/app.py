@@ -48,6 +48,16 @@ from ..tools_api import HxTools
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
+class NoCacheStatic(StaticFiles):
+    """Arquivos do painel com "Cache-Control: no-cache": depois de uma atualização o navegador confere a
+    versão (ETag) a cada carga em vez de continuar com o app.js antigo."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 class Platform:
     """Todos os componentes vivos, criados uma vez."""
 
@@ -554,7 +564,8 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             plat.bus.unsubscribe(q)
 
     async def index(request: Request):
-        return FileResponse(WEB_DIR / "index.html")
+        # no-cache: depois de uma atualização o navegador confere a versão (ETag) em vez de usar a velha
+        return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     # ------------------------------------------------------------------ benchmarks (cenários A–D)
     bench = BenchRunner(plat)
@@ -623,7 +634,7 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         Route("/api/host/metrics", host_metrics, methods=["POST"]), Route("/api/host/hello", host_hello, methods=["POST"]),
         WebSocketRoute("/ws", ws),
         *mcp_app.routes,
-        Mount("/static", app=StaticFiles(directory=str(WEB_DIR)), name="static"),
+        Mount("/static", app=NoCacheStatic(directory=str(WEB_DIR)), name="static"),
     ]
     app = Starlette(routes=routes, lifespan=lifespan)
     return Guard(app, plat), plat  # type: ignore[return-value]

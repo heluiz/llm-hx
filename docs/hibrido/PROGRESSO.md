@@ -61,6 +61,10 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
   ela continuava com o código antigo) e mantém uma ponte só (uma janela antiga é fechada se o kit mudou;
   sem mudança, a nova janela só abre o painel). A parada de emergência, no caminho de reserva, deixou de
   passar aspas dentro de um argumento (o PowerShell 5.1 não as escapa).
+- Painel: escolher “— novo projeto —” no topo não funcionava, porque a atualização automática (a cada 6 s)
+  voltava para o projeto mais recente → isso agora só acontece na primeira visita. Os arquivos do painel
+  vão com `Cache-Control: no-cache`, para o navegador pegar a versão nova depois de uma atualização.
+  Conferido num navegador de verdade (Chrome sem janela): escolha mantida após a atualização e o F5.
 
 ## Correções feitas durante a validação
 

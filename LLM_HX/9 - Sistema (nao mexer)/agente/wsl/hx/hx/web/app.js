@@ -10,7 +10,8 @@ const ago = (ts) => { if (!ts) return '–'; const s = Math.max(0, Date.now() / 
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString('pt-BR');
 
 let TOKEN = '';
-const S = { view: 'chat', project: localStorage.getItem('hx_project') || '', projects: [], tasks: [], agents: [], models: [],
+const S = { view: 'chat', project: localStorage.getItem('hx_project') || '', pickFirst: localStorage.getItem('hx_project') === null,
+  projects: [], tasks: [], agents: [], models: [],
   avail: {}, roles: {}, events: [], metrics: [], status: {}, ws: null, wsRetry: 0, refreshTimer: null };
 
 const STATES = { executando: 'executando', pendente: 'pendente', pronta: 'pronta', revisao: 'revisão', concluida: 'concluída',
@@ -73,7 +74,10 @@ async function refreshCore() {
   const [st, projects, orch, ag] = await Promise.all([GET('/api/status'), GET('/api/projects'), GET('/api/orchestrators'), GET('/api/agents')]);
   S.status = st; S.projects = projects; S.avail = orch.available; S.roles = orch.roles; S.agents = ag.agents; S.specialties = ag.specialties;
   if (S.project && !projects.find((p) => p.id === S.project)) S.project = '';
-  if (!S.project && projects.length) S.project = projects[0].id;
+  // Só na primeira visita (nada escolhido ainda) abre no projeto mais recente. Depois, "— novo projeto —"
+  // é uma escolha válida e não pode ser desfeita pela atualização automática.
+  if (S.pickFirst && !S.project && projects.length) S.project = projects[0].id;
+  S.pickFirst = false;
   S.tasks = await GET('/api/tasks' + (S.project ? `?project=${encodeURIComponent(S.project)}` : ''));
   renderTop();
 }
