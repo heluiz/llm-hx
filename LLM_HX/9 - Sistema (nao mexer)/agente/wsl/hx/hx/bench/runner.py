@@ -135,6 +135,14 @@ class BenchRunner:
         usage = self.store.usage_summary(project["id"])
         chk = await self.check(project, task)
         orch_used = run.get("orchestrator") or orchestrator
+        # o que aconteceu com cada tarefa: explica um "falhou" sem precisar abrir o projeto
+        tarefas = self.store.list_tasks(project["id"])
+        resumo_tarefas = [{"titulo": t["title"][:120], "status": t["status"], "agente": t.get("assigned_agent") or "",
+                           "tentativas": int(t.get("attempts") or 0), "revisao": t.get("review_status") or "",
+                           "erro": (t.get("error") or "")[:300]} for t in tarefas]
+        agentes_executaram = any(self.store.list_runs(t["id"], 1) for t in tarefas)
+        if scenario == "C" and status == "concluida" and not agentes_executaram:
+            status = "sem execução"  # o orquestrador local terminou sem nenhum agente trabalhar: não foi tentativa
         return self._save({
             "scenario": scenario, "task": task["id"], "orchestrator": orch_used,
             "executor_model": self._executor_model(project["id"]), "project_id": project["id"], "status": status,
@@ -145,7 +153,8 @@ class BenchRunner:
             "local_input": usage["local"]["input"], "local_output": usage["local"]["output"],
             "passed": chk["passed"], "visible_passed": chk["visible_passed"], **self._project_stats(project["id"]),
             "errors": errors, "hardware": self._hardware(),
-            "notes": {"ocultos": chk["hidden_tail"], "visiveis": chk["visible_tail"], "run": run_id},
+            "notes": {"ocultos": chk["hidden_tail"], "visiveis": chk["visible_tail"], "run": run_id,
+                      "tarefas": resumo_tarefas, "agentes_executaram": agentes_executaram},
         })
 
     def _cost_kind(self, project_id: str) -> str:

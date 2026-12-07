@@ -86,6 +86,71 @@ function Get-PythonInfo {
     return 'sem Python no Windows (o CLI nao consegue rodar os testes durante o trabalho)'
 }
 
+function Set-BenchConsole([bool]$Running) {
+    # Enquanto o benchmark roda: o Windows nao suspende (a tela pode apagar; fechar a tampa ainda suspende) e um
+    # clique na janela nao pausa o script (no console classico, o modo "Selecionar" segura o script ate o Esc).
+    if ($env:OS -ne 'Windows_NT') { return }
+    try {
+        if (-not ('HxNative.HxWin' -as [type])) {
+            Add-Type -Namespace 'HxNative' -Name 'HxWin' -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int nStdHandle);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr hConsole, out uint mode);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr hConsole, uint mode);
+'@
+        }
+        # ES_CONTINUOUS (2147483648) + ES_SYSTEM_REQUIRED (1); so ES_CONTINUOUS devolve o normal
+        $null = [HxNative.HxWin]::SetThreadExecutionState($(if ($Running) { [uint32]2147483649 } else { [uint32]2147483648 }))
+        $h = [HxNative.HxWin]::GetStdHandle(-10)
+        $mode = [uint32]0
+        if ([HxNative.HxWin]::GetConsoleMode($h, [ref]$mode)) {
+            if ($Running) {
+                $script:ConsoleMode = $mode
+                $new = $mode
+                if (($mode -band 64) -ne 0) { $new = $mode - 64 }  # tira ENABLE_QUICK_EDIT_MODE
+                $null = [HxNative.HxWin]::SetConsoleMode($h, [uint32]($new -bor 128))  # ENABLE_EXTENDED_FLAGS
+            } elseif ($null -ne $script:ConsoleMode) {
+                $null = [HxNative.HxWin]::SetConsoleMode($h, [uint32]$script:ConsoleMode)
+            }
+        }
+    } catch { Write-Host ("Aviso: nao consegui ajustar suspensao/console ({0})." -f $_.Exception.Message) -ForegroundColor Yellow }
+}
+
+function Get-PregaoStart($Cfg, [int]$Minutes) {
+    # quando a pausa do pregao (modelo local desligado) comeca dentro dos proximos $Minutes; $null se nao comeca
+    $now = Get-Date
+    for ($m = 0; $m -le $Minutes; $m += 5) {
+        $t = $now.AddMinutes($m)
+        if (Test-AgPregao $Cfg $t) { return $t }
+    }
+    return $null
+}
+
+function Invoke-PlatformScenarios($Cfg, [string[]]$Inner, $Tasks) {
+    $start = Get-PregaoStart $Cfg ($TimeoutMin * $Tasks.Count * $Inner.Count)
+    if ($start -and $start -le (Get-Date).AddMinutes(1)) {
+        Write-Host ("  Agora e a pausa do pregao (ate {0}): o modelo local esta desligado, entao {1} ficaram de fora. Rode de novo depois." -f $Cfg.pausaPregao.fim, ($Inner -join ', ')) -ForegroundColor Yellow
+        return
+    }
+    if ($start) {
+        Write-Host ("  Aviso: a pausa do pregao comeca as {0} e pode pegar {1} no meio; o que sobrar sem o modelo local conta como falha." -f $Cfg.pausaPregao.inicio, ($Inner -join ', ')) -ForegroundColor Yellow
+    }
+    try {
+        $job = Invoke-Hx 'POST' '/api/bench/run' @{ cenarios = $Inner; orquestrador = $Orquestrador; tarefas = @($Tasks | ForEach-Object { $_.id }); timeout_s = $TimeoutMin * 60 }
+        Write-Host "  benchmark $($job.id) iniciado"
+        $last = ''
+        while ($true) {
+            Start-Sleep -Seconds 10
+            $st = (Invoke-Hx 'GET' '/api/bench/status').job
+            if ($st.atual -and "$($st.atual)" -ne $last) { $last = "$($st.atual)"; Write-Host ("  {0:HH:mm} executando {1} ..." -f (Get-Date), $last) }
+            if ($st.estado -ne 'executando') { Write-Host ("  {0:HH:mm} fim: {1} {2}" -f (Get-Date), $st.estado, $st.erro); break }
+        }
+    } catch {
+        # o relatorio ainda sai com o que ja terminou (o benchmark segue na plataforma; veja a aba Relatorios)
+        Write-Host ("  Erro acompanhando {0}: {1}" -f ($Inner -join ', '), $_.Exception.Message) -ForegroundColor Red
+    }
+}
+
 function Write-TaskFiles([string]$Dir, $Files) {
     foreach ($p in $Files.PSObject.Properties) {
         $rel = "$($p.Name)".Replace('/', '\')
@@ -196,47 +261,44 @@ function Invoke-Main {
     Write-Host '=== LLM-HX: benchmarks (A Codex | B Claude Code | C local | D nuvem->local) ===' -ForegroundColor Cyan
     $script:Hdr = @{ Authorization = "Bearer $(Get-ApiToken)" }
     try { $null = Invoke-Hx 'GET' '/api/health' } catch { throw "A plataforma nao respondeu na porta $Port. Abra o LLM-HX (1-ABRIR-LLM-HX) primeiro." }
-    $tasks = @(Get-BenchTasks $Tarefas)
-    if ($tasks.Count -eq 0) { throw 'Nenhuma tarefa de benchmark selecionada.' }
-    Write-Host ("Tarefas: {0}" -f (($tasks | ForEach-Object { $_.id }) -join ', '))
-    $script:Hw = Get-HwInfo
-    $script:Py = Get-PythonInfo
-    Write-Host ("Maquina: {0} | {1} GB | GPU: {2}" -f $script:Hw.cpu, $script:Hw.ram_gb, ($script:Hw.gpus -join '; '))
-    Write-Host ("Python no Windows: {0}" -f $script:Py)
+    Set-BenchConsole $true
+    try {
+        $tasks = @(Get-BenchTasks $Tarefas)
+        if ($tasks.Count -eq 0) { throw 'Nenhuma tarefa de benchmark selecionada.' }
+        Write-Host ("Tarefas: {0}" -f (($tasks | ForEach-Object { $_.id }) -join ', '))
+        $script:Hw = Get-HwInfo
+        $script:Py = Get-PythonInfo
+        Write-Host ("Maquina: {0} | {1} GB | GPU: {2}" -f $script:Hw.cpu, $script:Hw.ram_gb, ($script:Hw.gpus -join '; '))
+        Write-Host ("Python no Windows: {0}" -f $script:Py)
 
-    foreach ($scn in @('A', 'B')) {
-        if ($Cenarios -notcontains $scn) { continue }
-        Say ("Cenario {0} ({1} sozinho)" -f $scn, $(if ($scn -eq 'A') { 'Codex' } else { 'Claude Code' }))
-        foreach ($t in $tasks) {
-            try { Invoke-Solo $scn $t } catch { Write-Host ("  [{0}] {1}: erro: {2}" -f $scn, $t.id, $_.Exception.Message) -ForegroundColor Red }
+        foreach ($scn in @('A', 'B')) {
+            if ($Cenarios -notcontains $scn) { continue }
+            Say ("Cenario {0} ({1} sozinho)" -f $scn, $(if ($scn -eq 'A') { 'Codex' } else { 'Claude Code' }))
+            foreach ($t in $tasks) {
+                try { Invoke-Solo $scn $t } catch { Write-Host ("  [{0}] {1}: erro: {2}" -f $scn, $t.id, $_.Exception.Message) -ForegroundColor Red }
+            }
         }
-    }
 
-    $inner = @($Cenarios | Where-Object { $_ -eq 'C' -or $_ -eq 'D' })
-    if ($inner.Count -gt 0) {
-        Say ("Cenarios {0} pela plataforma (D com {1}); o modelo local precisa estar ligado" -f ($inner -join ', '), $Orquestrador)
-        $job = Invoke-Hx 'POST' '/api/bench/run' @{ cenarios = $inner; orquestrador = $Orquestrador; tarefas = @($tasks | ForEach-Object { $_.id }); timeout_s = $TimeoutMin * 60 }
-        Write-Host "  benchmark $($job.id) iniciado"
-        $last = ''
-        while ($true) {
-            Start-Sleep -Seconds 10
-            $st = (Invoke-Hx 'GET' '/api/bench/status').job
-            if ($st.atual -and "$($st.atual)" -ne $last) { $last = "$($st.atual)"; Write-Host "  executando $last ..." }
-            if ($st.estado -ne 'executando') { Write-Host "  fim: $($st.estado) $($st.erro)"; break }
+        $inner = @($Cenarios | Where-Object { $_ -eq 'C' -or $_ -eq 'D' })
+        if ($inner.Count -gt 0) {
+            Say ("Cenarios {0} pela plataforma (D com {1}); o modelo local precisa estar ligado" -f ($inner -join ', '), $Orquestrador)
+            Invoke-PlatformScenarios $cfg $inner $tasks
         }
-    }
 
-    $rep = Invoke-Hx 'GET' '/api/bench/report'
-    $dir = Join-Path $env:LOCALAPPDATA 'LLM-HX\bench'
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $file = Join-Path $dir ("relatorio-{0}.md" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-    $md = "# Benchmarks LLM-HX`n`n$($rep.markdown)`n`nTokens e tempos medidos. Custos marcados como 'estimado' vem da tabela de precos da configuracao.`n"
-    [System.IO.File]::WriteAllText($file, $md, $Utf8)
-    Write-Host ''
-    Write-Host $rep.markdown
-    Write-Host ''
-    Write-Host "Relatorio salvo em: $file" -ForegroundColor Green
-    Write-Host 'Tambem aparece na interface (aba Relatorios).'
+        $rep = Invoke-Hx 'GET' '/api/bench/report'
+        $dir = Join-Path $env:LOCALAPPDATA 'LLM-HX\bench'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir ("relatorio-{0}.md" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $md = "# Benchmarks LLM-HX`n`n$($rep.markdown)`n`nTokens e tempos medidos. Custos marcados como 'estimado' vem da tabela de precos da configuracao.`n"
+        [System.IO.File]::WriteAllText($file, $md, $Utf8)
+        Write-Host ''
+        Write-Host $rep.markdown
+        Write-Host ''
+        Write-Host "Relatorio salvo em: $file" -ForegroundColor Green
+        Write-Host 'Tambem aparece na interface (aba Relatorios).'
+    } finally {
+        Set-BenchConsole $false
+    }
 }
 
 # carregado com ". .\hx-bench.ps1" (testes) so define as funcoes; executado, roda os benchmarks

@@ -37,6 +37,15 @@ def planner_lento(prompt: str, step: int, msgs: list):
     return ("text", "ok")
 
 
+def planner_que_escalaria(prompt: str, step: int, msgs: list):
+    # complexidade 5 e "depurar" no título: o roteador mandaria a tarefa para o orquestrador da nuvem
+    if prompt.startswith("Você planeja trabalho"):
+        return ("text", json.dumps({"tarefas": [{"key": "t1", "title": "Depurar e criar texto.py [cenario:bench-t1]",
+                                                  "spec": "criar texto.py e test_texto.py", "specialty": "programacao",
+                                                  "complexity": 5}]}))
+    return ("text", "ok")
+
+
 SCENARIOS = {
     "padrao": planner,
     "bench-lento": script(("tool", "run", {"command": "sleep 40", "timeout_s": 60}),
@@ -120,6 +129,38 @@ async def test_tempo_esgotado_cancela_o_que_sobrou(plat):
     abertas = [t for t in plat.store.list_tasks(row["project_id"])
                if t["status"] not in ("concluida", "falhou", "bloqueada", "cancelada")]
     assert abertas == []  # a fila fica livre para a próxima tarefa do benchmark
+
+
+async def test_cenario_c_nao_manda_tarefa_para_a_nuvem(plat):
+    # com o Claude Code conectado a nuvem aparece disponível, mas no C ninguém na nuvem orquestra: antes a tarefa
+    # era escalada, o orquestrador local aprovava sem nenhum agente ter trabalhado e os ocultos falhavam
+    plat.engine.cloud_available = lambda: True
+    plat.bench_fake.scenarios["padrao"] = planner_que_escalaria
+    row = await plat.bench.run_orchestrated("C", suite.get("t1-texto"), "local", timeout_s=120)
+    assert row["status"] == "concluida" and row["passed"] is True, row
+    assert row["notes"]["agentes_executaram"] is True
+    assert [t["status"] for t in row["notes"]["tarefas"]] == ["concluida"]
+
+
+async def test_orquestrador_local_nao_aprova_o_que_ninguem_executou(plat, monkeypatch):
+    # mesmo que algo escale a tarefa, o orquestrador local devolve aos agentes em vez de aprovar; se insistir,
+    # a revisão bloqueia e o benchmark marca a rodada como "sem execução"
+    monkeypatch.setattr(plat.engine, "_escalation_allowed", lambda task: True)
+    plat.bench_fake.scenarios["padrao"] = planner_que_escalaria
+    row = await plat.bench.run_orchestrated("C", suite.get("t1-texto"), "local", timeout_s=120)
+    assert row["status"] == "sem execução" and row["passed"] is False, row
+    assert row["notes"]["agentes_executaram"] is False
+    (tarefa,) = row["notes"]["tarefas"]
+    assert tarefa["status"] == "bloqueada" and "reprovada" in tarefa["erro"]
+
+
+async def test_rodada_sem_agente_fica_marcada_com_o_motivo(plat, monkeypatch):
+    def quebra(*args, **kwargs):
+        raise RuntimeError("roteador quebrou")
+    monkeypatch.setattr(plat.engine.router, "decide", quebra)
+    row = await plat.bench.run_orchestrated("C", suite.get("t1-texto"), "local", timeout_s=60)
+    assert row["status"] == "sem execução" and row["passed"] is False, row
+    assert "roteador quebrou" in row["notes"]["tarefas"][0]["erro"]
 
 
 def _linha(scenario, task, orchestrator, ts, passed, cloud_in=1000, cached=600, seconds=10.0):

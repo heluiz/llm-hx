@@ -34,7 +34,7 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 108 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 112 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -104,6 +104,17 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   contra uma solução de referência e contra 16 erros plausíveis (todos reprovam). De quebra, o roteador
   passou a reconhecer "corrija os erros no pacote X" e "acrescente" como pedido de código (antes mandava o
   `g3` para o agente de testes).
+
+- Rodada das tarefas grandes (madrugada de 07/12/2026): A 3/3, B 3/3, D com o Claude 3/3 e C 0/3. D contra B:
+  −33% de entrada da nuvem e −32% de custo, em 7,9× o tempo (nas pequenas tinha sido −54% e −49%). Números e
+  leitura em [05-modelos-e-benchmarks.md](05-modelos-e-benchmarks.md#tarefas-grandes-no-predator-07122026-madrugada).
+  O C/g3 terminou em 16 s sem nenhum agente executar; isso levou a três correções: (1) tarefas do orquestrador
+  local não são mais escaladas para a nuvem (com o Claude conectado, o motor achava que havia nuvem para
+  receber); (2) o orquestrador local não aprova tarefa que nenhum agente executou (devolve aos agentes; se
+  insistir, a revisão bloqueia); (3) o benchmark marca "sem execução" e guarda o resumo de cada tarefa. O
+  script do Windows também ficou mais robusto: salva o relatório mesmo se perder o acompanhamento de C/D,
+  impede o PC de suspender durante a rodada, não deixa um clique na janela pausar o script e avisa sobre a
+  pausa do pregão (pula C/D se ela já estiver valendo).
 
 ## Correções feitas durante a validação
 
