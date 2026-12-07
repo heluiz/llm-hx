@@ -112,3 +112,46 @@ def test_audit_chain_detects_tampering(tmp_path):
     st.x("UPDATE audit SET target='adulterado' WHERE id=3")
     ok, bad = log.verify()
     assert not ok and bad == 3
+
+
+def test_gravacao_le_o_comando_como_o_bash(tmp_path):
+    p = CommandPolicy("padrao", tmp_path)
+    permitidos = [
+        "sed -n '/<script>/,/<\\/script>/p' index.html",
+        'sed -n "/<script>/,/<\\\\/script>/p" index.html > /tmp/x.js',
+        "printf '%s\\n' '<a href=\"/x\">' > index.html",
+        'echo "a > /etc/passwd"',
+        'echo "tee /etc/x" | cat',
+        "grep -c '</div>' index.html",
+        "echo x >&2",
+        "python3 -m pytest -q 2>&1 | tail -5",
+        "cat > index.html <<'EOF'\n<p>/home/x</p>\n<b>/etc</b>\nEOF\nls",
+        "echo erro > /dev/stderr",
+        "echo ok # > /etc/passwd",
+        f"cp a.txt {tmp_path}/b.txt",
+    ]
+    for c in permitidos:
+        assert p.check(c).allowed, c
+    bloqueados = [
+        "echo x > /etc/passwd",
+        'echo x > "/etc/passwd"',
+        "echo x >'/etc/passwd'",
+        "echo x >&/etc/passwd",
+        "echo x 2>&1 | tee /etc/x",
+        'cp a.txt "/etc/x"',
+        "cp -t /etc a.txt",
+        "echo x > ~/projetos/outro/a.txt",
+        "echo x > $'/etc/passwd'",
+        'echo "$(echo x > /etc/passwd)"',
+        "bash -c 'echo x > /etc/passwd'",
+        "awk '{print > \"/etc/passwd\"}' a.txt",
+        "python3 -c \"open('/etc/x','w')\" > /etc/y",
+        "cat <<EOF > /etc/x\nconteudo\nEOF",
+        "cat <<'EOF'\n<p>x</p>\nEOF\necho y > /etc/z",
+        "echo \"x\n<<EOF\n\"; echo y > /etc/z\nEOF",
+        "rm '/home/outro/arq'",
+        "echo 'aberto > /etc/x",
+    ]
+    for c in bloqueados:
+        d = p.check(c)
+        assert not d.allowed and not d.needs_approval, c

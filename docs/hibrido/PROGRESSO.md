@@ -34,7 +34,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 81 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 85 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -65,6 +65,13 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
   voltava para o projeto mais recente → isso agora só acontece na primeira visita. Os arquivos do painel
   vão com `Cache-Control: no-cache`, para o navegador pegar a versão nova depois de uma atualização.
   Conferido num navegador de verdade (Chrome sem janela): escolha mantida após a atualização e o F5.
+- Segundo pedido real (calculadora de IMC em HTML) travou em dois pontos: o `verificar.sh` era negado ao
+  agente até para ser criado (e o Claude pediu justamente “criar index.html + verificar.sh”), e a política
+  confundiu o `>` de `</script>` dentro das aspas de um `sed` com gravação fora do projeto (3 negações).
+  Corrigido: o agente cria o `verificar.sh` que falta, mas não troca o existente nem pelo terminal (a
+  plataforma desfaz e audita — antes isso passava); as gravações são lidas como o bash lê (aspas, heredoc,
+  comentários), com a busca bruta mantida onde um texto pode virar comando. Testes novos cobrem os dois
+  lados (o falso positivo do `sed` e 18 tentativas de gravação de verdade, inclusive heredoc e `$'…'`).
 
 ## Correções feitas durante a validação
 

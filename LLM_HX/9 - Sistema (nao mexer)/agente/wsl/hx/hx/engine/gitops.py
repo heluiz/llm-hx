@@ -103,6 +103,24 @@ async def checkpoint(root: Path, message: str) -> str:
     return await head(root)
 
 
+async def restore_if_changed(root: Path, base: str, paths: tuple[str, ...]) -> list[str]:
+    """Arquivos só-leitura que já existiam no ponto de restauração e mudaram por qualquer caminho (pelo
+    terminal, por exemplo) voltam ao conteúdo de antes. Devolve os restaurados."""
+    restored: list[str] = []
+    if not base:
+        return restored
+    for p in paths:
+        code, _ = await git(root, "cat-file", "-e", f"{base}:{p}", timeout=30)
+        if code != 0:
+            continue  # não existia: o agente pode criá-lo
+        code, _ = await git(root, "diff", "--no-ext-diff", "--quiet", base, "--", p, timeout=30)
+        if code == 0:
+            continue
+        await git(root, "checkout", base, "--", p, timeout=30)
+        restored.append(p)
+    return restored
+
+
 async def changed_files(root: Path, base: str) -> list[str]:
     files: set[str] = set()
     if base:

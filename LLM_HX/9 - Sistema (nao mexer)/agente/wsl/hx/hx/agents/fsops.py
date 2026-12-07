@@ -60,7 +60,9 @@ class Jail:
                     raise Denied(f"pasta protegida: {prot}")
         if for_write:
             for ro in self.readonly:
-                if relpath == ro or relpath.startswith(ro.rstrip("/") + "/"):
+                # criar o arquivo (projeto ainda sem verificação) pode; trocar o que já existe, não
+                exact = relpath == ro and (resolved.exists() or resolved.is_symlink())
+                if exact or relpath.startswith(ro.rstrip("/") + "/"):
                     raise Denied(f"arquivo protegido (só leitura para o agente): {ro}")
         return resolved
 

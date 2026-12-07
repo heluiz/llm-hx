@@ -79,6 +79,11 @@ class Engine:
         return self.setting("command_policy", self.cfg.command_policy)
 
     @property
+    def readonly_files(self) -> tuple[str, ...]:
+        """Arquivos que o agente pode criar mas não trocar (a verificação do projeto)."""
+        return tuple(self.cfg.extra.get("readonly_files", ["verificar.sh"]))
+
+    @property
     def max_parallel(self) -> int:
         return int(self.setting("max_parallel_tasks", self.cfg.limits.max_parallel_tasks))
 
@@ -454,6 +459,16 @@ class Engine:
                         self.store.finish_run(run_id, status=CANCELLED, error="cancelada")
                         run_id = ""
                         break
+                    # verificar.sh & cia. são só leitura: a mudança feita por outro caminho (terminal) é desfeita
+                    restored = await gitops.restore_if_changed(root, base, self.readonly_files)
+                    if restored:
+                        names = ", ".join(restored)
+                        self.audit.record("politica", "somente_leitura.restaurado", task_id, "restaurado",
+                                          {"arquivos": restored})
+                        self.bus.publish("seguranca", f"o agente mudou {names} (só leitura): mudança desfeita", "warn",
+                                         project["id"], task_id)
+                        res.summary = (f"{res.summary}\n" if res.summary else "") + \
+                            f"[plataforma] {names} é só leitura para o agente: a mudança foi desfeita."
                     verify = None
                     if res.status == "ok":
                         verify = await run_verification(root, self.sandbox, timeout=self.cfg.limits.max_command_seconds,
@@ -603,9 +618,8 @@ class Engine:
         # o nível global mais restrito vence o do agente
         order = ["restrito", "padrao", "livre"]
         level = min(level, self.command_policy, key=order.index) if level in order else self.command_policy
-        readonly = tuple(self.cfg.extra.get("readonly_files", ["verificar.sh"]))
         return ToolContext(
-            root=root, ws=Workspace(root, self.sandbox, readonly=readonly), policy=CommandPolicy(level, root),
+            root=root, ws=Workspace(root, self.sandbox, readonly=self.readonly_files), policy=CommandPolicy(level, root),
             sandbox=self.sandbox, max_output_chars=self.cfg.limits.max_output_chars,
             max_file_bytes=self.cfg.limits.max_file_bytes, command_timeout=self.cfg.limits.max_command_seconds,
             approve=lambda kind, req: self.request_approval(kind, req, project["id"], task["id"]),

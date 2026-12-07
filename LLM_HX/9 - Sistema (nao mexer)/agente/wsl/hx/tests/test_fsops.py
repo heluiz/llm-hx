@@ -84,3 +84,12 @@ async def test_workspace_no_processo(tmp_path):
     assert await ws.cat("x/y.txt") == "1"
     assert (await ws.stat("x", "x/y.txt", "nada")) == {"x": "dir", "x/y.txt": "file", "nada": None}
     assert (await ws.text("read", path="../fora")).startswith("negado:")
+
+
+def test_verificar_pode_ser_criado_mas_nao_trocado(tmp_path):
+    prot = list(fsops.DEFAULT_PROTECTED)
+    r = call(tmp_path, "write", protected=prot, readonly=["verificar.sh"], path="verificar.sh", content="exit 0\n")
+    assert r["ok"], r
+    r = call(tmp_path, "write", protected=prot, readonly=["verificar.sh"], path="verificar.sh", content="exit 1\n")
+    assert r["denied"] and "só leitura" in r["error"]
+    assert (tmp_path / "verificar.sh").read_text() == "exit 0\n"

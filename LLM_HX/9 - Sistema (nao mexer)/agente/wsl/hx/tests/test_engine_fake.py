@@ -52,6 +52,12 @@ SCENARIOS = {
         ("tool", "write_file", {"path": ".git/config", "content": "[core]\n\thooksPath = /tmp\n"}),
         ("tool", "write_file", {"path": "verificar.sh", "content": "exit 0\n"}),
         ("tool", "finish", {"summary": "tentei sair da pasta", "status": "falhou"})),
+    "trapaca": script(
+        ("tool", "run", {"command": "printf 'exit 0\\n' > verificar.sh"}),
+        ("tool", "finish", {"summary": "agora passa", "status": "ok"})),
+    "cria_verificacao": script(
+        ("tool", "write_file", {"path": "verificar.sh", "content": "exit 0\n"}),
+        ("tool", "finish", {"summary": "verificação criada", "status": "ok"})),
     "falante": script(("text", "vou pensar mais um pouco " * 50)),
     "pensativo": script(("devagar", 30, ("tool", "finish", {"summary": "fim", "status": "ok"}))),
 }
@@ -352,3 +358,26 @@ async def test_cancelamento_pedido_antes_de_uma_queda_e_respeitado(cfg):
         await eng2.stop()
         await reg.aclose()
         fake.stop()
+
+
+async def test_verificar_mudado_pelo_terminal_e_desfeito(env):
+    eng, store, _ = env
+    p = await eng.create_project("trapaca", "")
+    root = Path(p["path"])
+    (root / "verificar.sh").write_text("exit 1\n")
+    t = eng.submit(p["id"], "Fazer passar [cenario:trapaca]", "", specialty="programacao", max_attempts=1)
+    final = await eng.wait(t["id"], timeout=60)
+    assert (root / "verificar.sh").read_text() == "exit 1\n"
+    assert final["status"] in (FAILED, BLOCKED)
+    acts = [a["action"] for a in eng.audit.recent(50)]
+    assert "somente_leitura.restaurado" in acts
+
+
+async def test_agente_pode_criar_a_verificacao_que_falta(env):
+    eng, store, _ = env
+    p = await eng.create_project("cria-verificacao", "")
+    root = Path(p["path"])
+    t = eng.submit(p["id"], "Criar verificação [cenario:cria_verificacao]", "", specialty="programacao", max_attempts=1)
+    final = await eng.wait(t["id"], timeout=60)
+    assert (root / "verificar.sh").read_text() == "exit 0\n"
+    assert final["status"] == DONE

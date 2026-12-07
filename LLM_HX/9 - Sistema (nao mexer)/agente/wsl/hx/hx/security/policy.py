@@ -127,6 +127,123 @@ def _first_word(seg: str) -> str:
     return ""
 
 
+# ---------------------------------------------------------------- leitura do comando (gravações)
+# Onde um texto entre aspas pode virar comando de novo, um ">" entre aspas pode ser uma gravação de
+# verdade: substituição de comando, subshell de processo, eval, shell com -c, awk e código inline.
+_OPAQUE = re.compile(
+    r"\$\(|`|<\(|>\(|\beval\b|"
+    r"\b(?:ba|z|da|k|c|tc|fi)?sh\b[^;&|\n]*\s-[a-zA-Z]*c|"
+    r"\b(?:g|m|n)?awk\b|"
+    r"\b(?:perl|ruby|php|node|nodejs|deno|bun|python[0-9.]*|py|pwsh|lua)\b[^;&|\n]*\s-[a-zA-Z]*[ceE]")
+
+_REDIR_OPS = (">>", ">|", ">&", "&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">", "<")
+_CTRL_OPS = ("||", "&&", ";;", "|&", ";", "|", "&", "(", ")")
+_CTRL_SET = set(_CTRL_OPS)
+_WRITE_REDIRS = {">", ">>", ">|", "&>", "&>>", "<>"}
+
+
+def _shell_tokens(cmd: str) -> list[tuple[str, str]]:
+    """Palavras ("word") e operadores ("op") de um comando, como o bash leria: aspas e escapes resolvidos,
+    comentários e corpo de heredoc fora (são dado, não comando). Não trata substituição de comando — esses
+    comandos vão para a busca bruta antes. Levanta ValueError se houver aspas abertas."""
+    toks: list[tuple[str, str]] = []
+    heredocs: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    state = {"word": False, "quoted": False}
+    i, n = 0, len(cmd)
+
+    def flush() -> None:
+        if state["word"]:
+            word = "".join(buf)
+            if toks and toks[-1] in (("op", "<<"), ("op", "<<-")):
+                heredocs.append((word, toks[-1][1] == "<<-"))
+            toks.append(("word", word))
+        buf.clear()
+        state["word"] = state["quoted"] = False
+
+    def quoted(text: str) -> None:
+        buf.append(text)
+        state["word"] = state["quoted"] = True
+
+    while i < n:
+        ch = cmd[i]
+        if ch == "\\":
+            if i + 1 < n and cmd[i + 1] != "\n":
+                buf.append(cmd[i + 1])
+                state["word"] = True
+            i += 2  # "\" + quebra de linha = continuação
+            continue
+        if ch == "'":
+            j = cmd.find("'", i + 1)
+            if j < 0:
+                raise ValueError("aspas simples abertas")
+            quoted(cmd[i + 1:j])
+            i = j + 1
+            continue
+        if ch == "$" and cmd.startswith("$'", i):  # $'...' (ANSI-C)
+            j, part = i + 2, []
+            while j < n and cmd[j] != "'":
+                step = 2 if cmd[j] == "\\" and j + 1 < n else 1
+                part.append(cmd[j + step - 1])
+                j += step
+            if j >= n:
+                raise ValueError("aspas $'...' abertas")
+            quoted("".join(part))
+            i = j + 1
+            continue
+        if ch == '"':
+            j, part = i + 1, []
+            while j < n and cmd[j] != '"':
+                if cmd[j] == "\\" and j + 1 < n and cmd[j + 1] in '$`"\\\n':
+                    if cmd[j + 1] != "\n":
+                        part.append(cmd[j + 1])
+                    j += 2
+                    continue
+                part.append(cmd[j])
+                j += 1
+            if j >= n:
+                raise ValueError("aspas duplas abertas")
+            quoted("".join(part))
+            i = j + 1
+            continue
+        if ch == "#" and not state["word"]:  # comentário até o fim da linha
+            j = cmd.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if ch == "\n":
+            flush()
+            toks.append(("op", ";"))
+            i += 1
+            for delim, strip_tabs in heredocs:  # pula o corpo de cada heredoc pendente
+                while i < n:
+                    j = cmd.find("\n", i)
+                    line = cmd[i:] if j < 0 else cmd[i:j]
+                    i = n if j < 0 else j + 1
+                    if (line.lstrip("\t") if strip_tabs else line) == delim:
+                        break
+            heredocs.clear()
+            continue
+        if ch in " \t\r":
+            flush()
+            i += 1
+            continue
+        op = next((o for o in _REDIR_OPS + _CTRL_OPS if cmd.startswith(o, i)), None)
+        if op:
+            # descritor colado no operador (2>arq, 1>>log) não é palavra do comando
+            if op[0] in "<>" and state["word"] and not state["quoted"] and "".join(buf).isdigit():
+                buf.clear()
+                state["word"] = False
+            flush()
+            toks.append(("op", op))
+            i += len(op)
+            continue
+        buf.append(ch)
+        state["word"] = True
+        i += 1
+    flush()
+    return toks
+
+
 class CommandPolicy:
     def __init__(self, level: str = "padrao", project_root: Path | None = None):
         if level not in ("restrito", "padrao", "livre"):
@@ -173,7 +290,67 @@ class CommandPolicy:
         return Decision.ok()
 
     def _check_paths(self, cmd: str) -> Decision | None:
-        """Escrita (>, >>, tee, cp/mv destino) em caminho absoluto fora do projeto ou /tmp."""
+        """Escrita (>, >>, tee, cp/mv destino) e rm fora do projeto (ou de /tmp), lendo o comando como o
+        bash lê: um ">" dentro de um texto entre aspas (uma tag HTML num sed, por exemplo) não é gravação.
+        Onde um texto entre aspas pode virar comando de novo (subshell, -c, eval, awk, código inline), ou se
+        o comando não puder ser lido, vale a busca bruta, mais rígida."""
+        if _OPAQUE.search(cmd):
+            return self._check_paths_raw(cmd)
+        try:
+            toks = _shell_tokens(cmd)
+        except ValueError:
+            return self._check_paths_raw(cmd)
+        commands: list[list[str]] = [[]]
+        i = 0
+        while i < len(toks):
+            kind, text = toks[i]
+            if kind == "op" and text in _CTRL_SET:
+                commands.append([])
+                i += 1
+                continue
+            if kind == "op":
+                target = toks[i + 1][1] if i + 1 < len(toks) and toks[i + 1][0] == "word" else None
+                writes = text in _WRITE_REDIRS or (text == ">&" and target is not None
+                                                   and not target.isdigit() and target != "-")
+                if writes and target is not None and not self._target_ok(target):
+                    return Decision.deny(f"escrita fora do projeto: {target}", "alto")
+                i += 2 if target is not None else 1
+                continue
+            commands[-1].append(text)
+            i += 1
+        for words in commands:
+            for k, w in enumerate(words):
+                name = os.path.basename(w)
+                if name not in ("cp", "mv", "ln", "rsync", "install", "rm", "tee"):
+                    continue
+                after = words[k + 1:]
+                rest = [a for a in after if not a.startswith("-")]
+                if name in ("rm", "tee"):
+                    for a in rest:
+                        if not self._target_ok(a):
+                            return Decision.deny(f"{'apagar' if name == 'rm' else 'escrita'} fora do projeto: {a}", "alto")
+                    continue
+                dests = [rest[-1]] if rest else []
+                for j, a in enumerate(after):  # cp -t DESTINO / --target-directory=DESTINO
+                    if a == "-t" and j + 1 < len(after):
+                        dests.append(after[j + 1])
+                    elif a.startswith("--target-directory="):
+                        dests.append(a.split("=", 1)[1])
+                for d in dests:
+                    if not self._target_ok(d):
+                        return Decision.deny(f"destino fora do projeto: {d}", "alto")
+        return None
+
+    def _target_ok(self, path: str) -> bool:
+        p = path.strip()
+        if p.startswith(("~", "$HOME", "${HOME}")):
+            return False  # casa do agente: fora do projeto (inclusive os outros projetos)
+        if p.startswith("/"):
+            return self._inside_allowed(p)
+        return True
+
+    def _check_paths_raw(self, cmd: str) -> Decision | None:
+        """Busca bruta (sem considerar aspas): escrita em caminho absoluto fora do projeto ou /tmp."""
         targets = re.findall(r"(?:>>?|\btee\s+(?:-a\s+)?)\s*(['\"]?)(/[^\s'\";|&]+)\1", cmd)
         for _q, path in targets:
             if not self._inside_allowed(path):
@@ -194,6 +371,8 @@ class CommandPolicy:
     def _inside_allowed(self, path: str) -> bool:
         # /tmp é permitido de propósito para os comandos dos agentes (não é uso de arquivo temporário aqui)
         if path.startswith("/dev/null") or path.startswith("/tmp/") or path == "/tmp":  # nosec B108
+            return True
+        if path in ("/dev/stdout", "/dev/stderr") or re.fullmatch(r"/dev/fd/[0-9]+", path):
             return True
         if self.root is None:
             return False

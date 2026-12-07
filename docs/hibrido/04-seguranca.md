@@ -31,9 +31,14 @@
 - **Política de comandos** (`restrito` · `padrao` · `livre`): bloqueia sempre o crítico (sudo/su, mkfs,
   dd em disco, desligar, fork bomb, `curl | sh`, shells reversos, leitura de credenciais, `git
   push/reset/checkout/clean/rebase/commit`, crontab/systemd, persistência em `.bashrc`…), pede aprovação
-  para rede e instalação conforme a autonomia, e nega caminhos fora do projeto.
+  para rede e instalação conforme a autonomia, e nega caminhos fora do projeto. As gravações (`>`, `tee`,
+  destino de `cp`/`mv`, `rm`) são lidas como o bash lê — aspas, heredoc e comentários —, então um `>` dentro
+  de um texto (uma tag HTML num `sed`) não é confundido com gravação; onde um texto entre aspas pode virar
+  comando (`$(…)`, crases, `bash -c`, `eval`, `awk`, código inline) vale a busca bruta, mais rígida.
 - **Jaula de arquivos**: fora do projeto, `.git/`, `.hx/` e `.agente/` são negados às ferramentas do
-  modelo; `verificar.sh` é só leitura para o agente (ele não pode “passar” trapaceando o teste).
+  modelo. O agente pode criar o `verificar.sh` quando o projeto ainda não tem um, mas não trocar o que
+  existe — nem pelo terminal: antes de verificar, a plataforma desfaz a mudança e registra na auditoria
+  (ele não pode “passar” trapaceando o teste).
 - **Aprovações**: `manual` pede para tudo que é arriscado; `supervisionado` (padrão) pede para rede e
   instalação; `autonomo` aprova o risco médio sozinho. Risco alto/crítico é sempre negado. Pedidos sem
   resposta expiram (negados).
@@ -57,7 +62,7 @@ teste na sua máquina, mas exercita o mesmo código e as mesmas regras do sistem
 | Cancelamento com processos em segundo plano (`setsid`, `nohup`) | Todos derrubados |
 | Parada de emergência (SIGKILL não passa pelo sudo) | Todos os processos iniciados pela plataforma derrubados; um processo do agente iniciado **fora** da plataforma continuou vivo (correto) |
 | Custo do isolamento | ~43 ms por operação de arquivo e ~16 ms por comando git (medido no contêiner) |
-| Suíte automatizada (modo de desenvolvimento) | 81 testes (2 precisam de um llama-server de verdade): segurança, fsops, roteador, motor com modelo roteirizado (tentativas, destrutivo, cancelamento — inclusive no meio de uma resposta longa do modelo e antes de uma queda —, emergência, aprovações, orçamento, reinício, limites, espera do modelo), MCP/API, ponte do Windows (código de saída ausente não derruba a execução) e benchmark |
+| Suíte automatizada (modo de desenvolvimento) | 85 testes (2 precisam de um llama-server de verdade): segurança, fsops, roteador, motor com modelo roteirizado (tentativas, destrutivo, cancelamento — inclusive no meio de uma resposta longa do modelo e antes de uma queda —, emergência, aprovações, orçamento, reinício, limites, espera do modelo), MCP/API, ponte do Windows (código de saída ausente não derruba a execução) e benchmark |
 | Análise estática | `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas; scripts PowerShell analisados com o parser do PowerShell 7.6 e o PSScriptAnalyzer (compatibilidade com o Windows PowerShell 5.1) |
 
 ## 4.5 Limites conhecidos (honestos)
