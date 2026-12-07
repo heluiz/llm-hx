@@ -32,8 +32,8 @@ desenvolvimento foi feito num contêiner Linux na nuvem, sem acesso ao Predator.
 
 **O que foi preservado:** tudo. A plataforma entrou só com arquivos novos (`wsl/hx/`, `hx-*.ps1`, a pasta
 `5 - Plataforma Hibrida`, `docs/hibrido/`) e um bloco novo no `instalar.sh`. Nenhuma permissão dos
-projetos existentes muda. O desenvolvimento está na branch `hibrido-orquestracao`; a `main` não foi
-tocada.
+projetos existentes muda. O desenvolvimento foi feito na branch `hibrido-orquestracao` e juntado na `main` em
+06/12/2026, depois da validação no Predator.
 
 ## 1.3 Pontos de atenção encontrados
 

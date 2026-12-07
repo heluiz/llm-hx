@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualização: 06/12/2026 (noite, após o primeiro uso no Windows).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 06/12/2026 (noite, após o primeiro uso no Windows).
 
 ## Fases
 

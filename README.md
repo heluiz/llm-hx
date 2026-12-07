@@ -37,7 +37,7 @@ O servidor MCP do REA fica desligado: ele anuncia 207 ferramentas, uns 60 mil to
 
 As regras que valem em todo projeto, nos dois agentes (economizar o contexto do modelo local e usar o REA pelo comando), ficam em `wsl/prompts/regras-globais.md`. A instalação as copia para `~/.config/opencode/AGENTS.md` e `~/.claude/CLAUDE.md`, dentro da distro. Um desses arquivos trocado por um seu (sem a marca do kit na primeira linha) não é substituído.
 
-## Plataforma híbrida (branch `hibrido-orquestracao`)
+## Plataforma híbrida
 
 Fica em `LLM_HX/5 - Plataforma Hibrida`. A nuvem pensa, o local trabalha: o Claude Code ou o Codex
 (pelos CLIs oficiais, com a assinatura já logada no Windows) planeja, distribui tarefas pequenas e revisa;

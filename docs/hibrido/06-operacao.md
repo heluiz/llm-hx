@@ -2,10 +2,41 @@
 
 ## 6.1 Atualizar o LLM_HX com a plataforma
 
-1. Baixe a branch `hibrido-orquestracao` deste repositório (GitHub → *Code* → *Download ZIP*, ou
-   `git checkout hibrido-orquestracao`).
-2. Copie a pasta `LLM_HX` por cima da sua (`Área de Trabalho\LLM_HX`). Só entram arquivos novos e o
-   `instalar.sh` atualizado; nada do que já existe é apagado.
+1. Abra o PowerShell (não precisa ser como administrador), cole o bloco abaixo e aperte Enter. Ele baixa a
+   `main` do GitHub, copia só a plataforma (pasta `5 - Plataforma Hibrida`, `wsl\hx`, os `hx-*.ps1`) e os dois
+   arquivos compartilhados (`instalar.sh` e `LEIA-ME.txt`), guardando antes uma cópia desses dois em
+   `%LOCALAPPDATA%\LLM-HX\backup-<data>`. O resto da pasta não muda. Rodar de novo atualiza.
+
+   ```powershell
+   & {
+     $ErrorActionPreference = 'Stop'
+     $ProgressPreference = 'SilentlyContinue'
+     $dest = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LLM_HX'
+     if (-not (Test-Path -LiteralPath "$dest\9 - Sistema (nao mexer)")) { throw "Nao achei a pasta LLM_HX em $dest" }
+     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+     $tmp = Join-Path $env:TEMP ('llmhx-' + (Get-Date -Format 'yyyyMMddHHmmss'))
+     New-Item -ItemType Directory -Path $tmp | Out-Null
+     Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/heluiz/llm-hx/archive/refs/heads/main.zip' -OutFile "$tmp\main.zip"
+     Expand-Archive -LiteralPath "$tmp\main.zip" -DestinationPath $tmp
+     $src = "$tmp\llm-hx-main\LLM_HX"
+     $ag = '9 - Sistema (nao mexer)\agente'
+     $bak = Join-Path $env:LOCALAPPDATA ('LLM-HX\backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+     New-Item -ItemType Directory -Path $bak -Force | Out-Null
+     Copy-Item -LiteralPath "$dest\LEIA-ME.txt", "$dest\$ag\wsl\instalar.sh" -Destination $bak
+     $itens = '5 - Plataforma Hibrida', 'LEIA-ME.txt', "$ag\wsl\instalar.sh", "$ag\wsl\hx",
+              "$ag\hx-abrir.ps1", "$ag\hx-bench.ps1", "$ag\hx-conectar.ps1", "$ag\hx-host.ps1", "$ag\hx-parar.ps1"
+     foreach ($i in $itens) {
+       Copy-Item -LiteralPath "$src\$i" -Destination (Split-Path -Path "$dest\$i" -Parent) -Recurse -Force
+     }
+     Remove-Item -LiteralPath $tmp -Recurse -Force
+     Write-Host "Pronto: plataforma copiada para $dest" -ForegroundColor Green
+     Write-Host "Copia dos 2 arquivos substituidos: $bak" -ForegroundColor Green
+   }
+   ```
+
+2. Abra `5 - Plataforma Hibrida\1-ABRIR-LLM-HX`. Ele percebe a versão nova, atualiza a distro, reinicia a
+   plataforma se ela estava no ar e fecha uma janela antiga da ponte. No painel, aperte Ctrl+F5 uma vez.
+
 3. Pré-requisitos que você já tem: o agente instalado (`4 - Agente\0-INSTALAR-AGENTE`), o llama.cpp e um
    modelo (`1 - Texto\INSTALAR-ATUALIZAR`). Para orquestrar pela nuvem: Claude Code e/ou Codex instalados
    **no Windows** e logados uma vez (`claude` e depois `/login`; `codex login`).
