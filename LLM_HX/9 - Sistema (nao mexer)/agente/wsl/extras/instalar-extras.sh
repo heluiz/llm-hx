@@ -6,13 +6,23 @@
 #   - Java 21, Ghidra e JADX (os dois ultimos vem do C:\tools do Windows, pela pasta de passagem)
 #   - Pyright (erros de Python logo depois de editar) e o plugin pyright-lsp do Claude Code
 #   - skills do Ponytail (vem com o kit)                 - bibliotecas Python para Word, Excel e PDF
+#   - Qwen Code (3o agente)                              - DCP (plugin do OpenCode que poda o contexto)
+#   - Serena (MCP: le e edita codigo por simbolo)        - busca na web: SearXNG local + mcp-searxng
+#   - SDK do .NET (oficial, conferido por SHA-512) para o nt8-compilar compilar NinjaScript
 # Cada parte e independente: se uma falhar, as outras seguem e o resumo do fim mostra o que faltou.
+# As versoes ficam fixas aqui embaixo: mudar uma delas muda o carimbo e o Windows reinstala sozinho.
 # Codigo de saida: 0 = o essencial (Node + REA) ficou pronto; 1 = faltou o essencial; 2 = uso errado.
 set -uo pipefail
 USUARIO="agente"
 NODE_MAJOR="24"
 REA_VERSAO="6.5.0"
 CARIMBO=""
+QWEN_CODE_VERSAO="0.29.4"
+DCP_VERSAO="3.2.2"
+SERENA_VERSAO="2.1.0"
+SEARXNG_COMMIT="e734a72f5e87de5ab424006fb40b745c93dc9bbe"   # searxng/searxng, 04/12/2026
+MCP_SEARXNG_VERSAO="2.12.0"
+DOTNET_CANAL="10.0"
 while [ $# -gt 0 ]; do
   case "$1" in
     --usuario) USUARIO="${2:-}"; shift 2 || shift ;;
@@ -36,7 +46,8 @@ NODE_URL="${AGENTE_HX_NODE_URL:-https://nodejs.org/dist}"
 NPMDIR="$EXTRAS/npm"                                         # pacotes npm globais (sobrevivem a troca do Node)
 BINDIR="${AGENTE_HX_BINDIR:-/usr/local/bin}"
 OPTDIR="${AGENTE_HX_OPT_DIR:-/opt}"                          # onde fica o Node.js (/opt/node -> versao atual)
-mkdir -p "$EXTRAS" "$BINDIR" "$OPTDIR"
+mkdir -p "$EXTRAS" "$BINDIR" "$OPTDIR" "$EXTRAS/logs"
+LOGX="$EXTRAS/logs"   # saida completa das instalacoes grandes (pip, npm, .NET)
 
 FALTOU=()
 passo() { printf '\n>>> %s\n' "$*"; }
@@ -45,6 +56,7 @@ nota() { printf '   --  %s\n' "$*"; }
 falhou() { printf '   FALHOU: %s\n' "$*"; FALTOU+=("$1"); }
 como_usuario() { runuser -l "$USUARIO" -c "export CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1 DISABLE_AUTOUPDATER=1; $1"; }
 liga_bin() { [ -x "$1" ] && ln -sf "$1" "$BINDIR/$(basename "$1")"; }
+fim_log() { tail -n 4 "$1" 2>/dev/null | sed 's/^/      /'; }   # ultimas linhas de um log que falhou
 
 # versao do Node que o REA aceita: 22.19+, 24.11+ ou 26+
 node_serve() {
@@ -128,6 +140,149 @@ fi
 liga_bin "$NPMDIR/bin/pyright"
 liga_bin "$NPMDIR/bin/pyright-langserver"
 
+# ------------------------------------------------------------------ pacotes npm novos (mesmo esquema)
+npm_fixo() {   # $1 pacote, $2 versao, $3 nome no log
+  if [ "$(versao_npm "$1")" = "$2" ]; then ok "$3 $2 (ja estava)"; return 0; fi
+  if ! node_serve; then falhou "$3 (precisa do Node.js)"; return 1; fi
+  if npm_global "$1@$2" > "$LOGX/$3.log" 2>&1 && [ "$(versao_npm "$1")" = "$2" ]; then ok "$3 $2"; return 0; fi
+  falhou "$3"; fim_log "$LOGX/$3.log"; return 1
+}
+passo "Qwen Code $QWEN_CODE_VERSAO (3o agente: comando qwen, feito para modelos Qwen)"
+npm_fixo @qwen-code/qwen-code "$QWEN_CODE_VERSAO" qwen-code
+liga_bin "$NPMDIR/bin/qwen"
+
+passo "DCP $DCP_VERSAO (plugin do OpenCode: tira do contexto o que ja nao serve)"
+npm_fixo @tarquinen/opencode-dcp "$DCP_VERSAO" dcp
+# Ajuste para o modelo local: os limites do DCP em % do contexto (o padrao dele e 100 mil tokens,
+# mais que o contexto inteiro daqui). Arquivo do kit e trocado; um arquivo seu (sem a marca) fica.
+DCPCFG="$HOME_U/.config/opencode/dcp.jsonc"
+install -d -o "$USUARIO" -g "$USUARIO" "$HOME_U/.config" "$HOME_U/.config/opencode"
+if [ ! -e "$DCPCFG" ] || head -n 1 "$DCPCFG" | grep -qF 'agente-hx: dcp'; then
+  cat > "$DCPCFG" <<'EOF'
+// agente-hx: dcp (o kit atualiza este arquivo; apague esta linha para manter as suas mudancas)
+{
+  "$schema": "https://raw.githubusercontent.com/Opencode-DCP/opencode-dynamic-context-pruning/master/dcp.schema.json",
+  "enabled": true,
+  "autoUpdate": false,
+  "debug": false,
+  "pruneNotification": "minimal",
+  "pruneNotificationType": "chat",
+  "compress": {
+    "mode": "range",
+    "permission": "allow",
+    "maxContextLimit": "70%",
+    "minContextLimit": "45%",
+    "nudgeFrequency": 5,
+    "iterationNudgeThreshold": 15,
+    "nudgeForce": "soft"
+  },
+  "strategies": {
+    "deduplication": { "enabled": true },
+    "purgeErrors": { "enabled": true, "turns": 4 }
+  }
+}
+EOF
+  chown "$USUARIO:$USUARIO" "$DCPCFG"
+  chmod 644 "$DCPCFG"
+else
+  nota "dcp.jsonc: ja tem um arquivo seu, deixei como esta"
+fi
+
+# ------------------------------------------------------------------ Serena
+passo "Serena $SERENA_VERSAO (MCP: o agente acha e edita codigo por simbolo)"
+SV="$EXTRAS/serena-$SERENA_VERSAO"
+serena_ver() { "$1/bin/python" -c 'import importlib.metadata as m; print(m.version("serena-agent"))' 2>/dev/null; }
+if [ -x "$SV/bin/serena" ] && [ "$(serena_ver "$SV")" = "$SERENA_VERSAO" ]; then
+  ok "serena $SERENA_VERSAO (ja estava)"
+else
+  rm -rf "$SV"
+  # o venv fica direto na pasta definitiva (venv do Python nao pode mudar de lugar depois)
+  if python3 -m venv "$SV" > "$LOGX/serena.log" 2>&1 \
+     && "$SV/bin/pip" install --disable-pip-version-check --no-input "serena-agent==$SERENA_VERSAO" >> "$LOGX/serena.log" 2>&1 \
+     && [ -x "$SV/bin/serena" ]; then
+    ok "serena $SERENA_VERSAO"
+  else
+    falhou "serena"; fim_log "$LOGX/serena.log"; rm -rf "$SV"
+  fi
+fi
+if [ -x "$SV/bin/serena" ]; then
+  ln -sfn "$SV" "$EXTRAS/serena"
+  for velho in "$EXTRAS"/serena-*; do [ "$velho" = "$SV" ] || rm -rf "$velho"; done
+  # configuracao do usuario (so na 1a vez): sem painel web e respostas de ate 20 mil caracteres
+  if [ ! -e "$HOME_U/.serena/serena_config.yml" ]; then
+    como_usuario "'$EXTRAS/serena/bin/serena' init < /dev/null > /dev/null 2>&1" || true
+    if [ -f "$HOME_U/.serena/serena_config.yml" ]; then
+      sed -i -E 's/^web_dashboard: .*/web_dashboard: false/; s/^web_dashboard_open_on_launch: .*/web_dashboard_open_on_launch: false/;
+                 s/^gui_log_window: .*/gui_log_window: false/; s/^log_level: .*/log_level: 30/;
+                 s/^default_max_tool_answer_chars: .*/default_max_tool_answer_chars: 20000/' "$HOME_U/.serena/serena_config.yml"
+      ok "configuracao do Serena em ~/.serena (sem painel web, respostas curtas)"
+    fi
+  fi
+fi
+
+# ------------------------------------------------------------------ busca na web
+passo "Busca na web: SearXNG local (${SEARXNG_COMMIT:0:9}, so em 127.0.0.1) + mcp-searxng $MCP_SEARXNG_VERSAO"
+SXD="$EXTRAS/searxng"
+SXF="$SXD/fonte-${SEARXNG_COMMIT:0:12}"
+SXV="$SXD/venv-${SEARXNG_COMMIT:0:12}"
+mkdir -p "$SXD"
+sx_ok=0
+if [ -d "$SXF/searx" ] && "$SXV/bin/python" -c 'import flask, lxml, msgspec' 2>/dev/null; then
+  ok "SearXNG ${SEARXNG_COMMIT:0:9} (ja estava)"; sx_ok=1
+else
+  rm -rf "$SXF" "$SXV"
+  # o git confere o conteudo pelo hash do commit; depois a pasta .git sai (so ocupava espaco)
+  if git init -q "$SXF" > "$LOGX/searxng.log" 2>&1 \
+     && git -C "$SXF" fetch -q --depth 1 https://github.com/searxng/searxng.git "$SEARXNG_COMMIT" >> "$LOGX/searxng.log" 2>&1 \
+     && git -C "$SXF" -c advice.detachedHead=false checkout -q FETCH_HEAD >> "$LOGX/searxng.log" 2>&1 \
+     && [ "$(git -C "$SXF" rev-parse HEAD 2>/dev/null)" = "$SEARXNG_COMMIT" ] \
+     && python3 -m venv "$SXV" >> "$LOGX/searxng.log" 2>&1 \
+     && "$SXV/bin/pip" install --disable-pip-version-check --no-input -U pip setuptools wheel >> "$LOGX/searxng.log" 2>&1 \
+     && "$SXV/bin/pip" install --disable-pip-version-check --no-input -r "$SXF/requirements.txt" >> "$LOGX/searxng.log" 2>&1; then
+    rm -rf "$SXF/.git"
+    ok "SearXNG ${SEARXNG_COMMIT:0:9}"; sx_ok=1
+  else
+    falhou "searxng"; fim_log "$LOGX/searxng.log"; rm -rf "$SXF" "$SXV"
+  fi
+fi
+if [ $sx_ok -eq 1 ]; then
+  ln -sfn "$SXF" "$SXD/fonte"
+  ln -sfn "$SXV" "$SXD/venv"
+  printf '%s\n' "${SEARXNG_COMMIT:0:9}" > "$SXD/VERSAO"
+  for velho in "$SXD"/fonte-* "$SXD"/venv-*; do
+    case "$velho" in "$SXF"|"$SXV") ;; *) rm -rf "$velho" ;; esac
+  done
+  # configuracao: so na maquina (127.0.0.1:8977), resposta em JSON para o MCP, sem limitador.
+  # A chave secreta continua a mesma entre atualizacoes.
+  segredo="$(sed -n 's/^  secret_key: "\([0-9a-f]\{64\}\)"$/\1/p' "$SXD/settings.yml" 2>/dev/null | head -n1)"
+  [ -n "$segredo" ] || segredo="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  cat > "$SXD/settings.yml" <<EOF
+# Agente HX - SearXNG local do agente (gerado por instalar-extras.sh; o kit refaz este arquivo)
+use_default_settings: true
+general:
+  instance_name: "Agente HX"
+  enable_metrics: false
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+server:
+  port: 8977
+  bind_address: "127.0.0.1"
+  secret_key: "$segredo"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 10.0
+EOF
+  chmod 644 "$SXD/settings.yml"
+fi
+npm_fixo mcp-searxng "$MCP_SEARXNG_VERSAO" mcp-searxng
+
 # ------------------------------------------------------------------ Ghidra e JADX (vindos do Windows)
 passo "Ghidra e JADX (copiados do seu C:\\tools)"
 if [ -f "$STAGING/ghidra.tar" ]; then
@@ -163,10 +318,57 @@ else
   nota "sem JADX no C:\\tools (so faz falta para apps Android)"
 fi
 
-# ------------------------------------------------------------------ ambiente do REA
-passo "Configuracao do REA"
+# ------------------------------------------------------------------ .NET (para o nt8-compilar)
+passo "SDK do .NET $DOTNET_CANAL (oficial, conferido por SHA-512): o nt8-compilar compila NinjaScript com ele"
+DN="$EXTRAS/dotnet"
+if [ -x "$DN/dotnet" ] && "$DN/dotnet" --list-sdks 2>/dev/null | grep -q "^${DOTNET_CANAL%%.*}\."; then
+  ok "dotnet $("$DN/dotnet" --version 2>/dev/null | head -n1) (ja estava)"
+else
+  tmp="$(mktemp -d)"
+  meta="https://builds.dotnet.microsoft.com/dotnet/release-metadata/$DOTNET_CANAL/releases.json"
+  if curl -fsSL --retry 3 -o "$tmp/releases.json" "$meta"; then
+    dver="$(jq -r '."latest-sdk" // empty' "$tmp/releases.json" 2>/dev/null)"
+    linha="$(jq -r --arg v "$dver" '[.releases[] | (.sdks // [.sdk])[] | select(.version == $v) | .files[]
+              | select(.rid == "linux-x64" and (.name | endswith(".tar.gz")))] | first | "\(.hash) \(.url)"' \
+              "$tmp/releases.json" 2>/dev/null)"
+    dhash="${linha%% *}"
+    durl="${linha#* }"
+    if [ -n "$dver" ] && [[ "$dhash" =~ ^[0-9a-fA-F]{128}$ ]] && [[ "$durl" == https://* ]] \
+       && curl -fsSL --retry 3 -o "$tmp/sdk.tar.gz" "$durl" \
+       && printf '%s  %s\n' "${dhash,,}" "$tmp/sdk.tar.gz" | sha512sum -c --status; then
+      rm -rf "$DN.novo"
+      mkdir -p "$DN.novo"
+      if tar -xzf "$tmp/sdk.tar.gz" -C "$DN.novo" --no-same-owner; then
+        rm -rf "$DN.velho"
+        [ -e "$DN" ] && mv "$DN" "$DN.velho"
+        mv "$DN.novo" "$DN"
+        rm -rf "$DN.velho"
+        ok "dotnet $dver"
+      else
+        falhou "dotnet (nao consegui extrair)"; rm -rf "$DN.novo"
+      fi
+    else
+      falhou "dotnet (download ou SHA-512 nao conferiu)"
+    fi
+  else
+    falhou "dotnet (sem acesso a $meta)"
+  fi
+  rm -rf "$tmp"
+fi
+liga_bin "$DN/dotnet"
+if [ -x "$DN/dotnet" ] && [ -f "$KIT/bin/nt8-compilar.py" ]; then
+  # baixa (como o usuario do agente) o pacote de referencia do .NET Framework 4.8 que o NinjaScript usa
+  if como_usuario "AGENTE_HX_EXTRAS_DIR='$EXTRAS' python3 '$KIT/bin/nt8-compilar.py' --preparar" > "$LOGX/nt8-preparo.log" 2>&1; then
+    ok "nt8-compilar pronto (referencias do .NET Framework 4.8 no cache)"
+  else
+    falhou "nt8-compilar (preparo)"; fim_log "$LOGX/nt8-preparo.log"
+  fi
+fi
+
+# ------------------------------------------------------------------ ambiente das ferramentas extras
+passo "Configuracao do REA e do .NET"
 {
-  echo "# Agente HX - ambiente do REA (gerado por instalar-extras.sh; o kit carrega este arquivo)"
+  echo "# Agente HX - ambiente das ferramentas extras (gerado por instalar-extras.sh; o kit carrega este arquivo)"
   echo "REA_MCP_INPUT_SCHEMA_PROFILE=compact"
   echo "REA_MCP_OUTPUT_SCHEMA_PROFILE=off"
   jh="$(find /usr/lib/jvm -maxdepth 1 -name 'java-21-openjdk-*' 2>/dev/null | sort | head -n1)"
@@ -174,6 +376,12 @@ passo "Configuracao do REA"
   [ -e "$EXTRAS/ghidra/atual" ] && echo "GHIDRA_INSTALL_DIR=$(readlink -f "$EXTRAS/ghidra/atual")"
   jj="$(find "$EXTRAS/jadx" -maxdepth 1 -name 'jadx*.jar' 2>/dev/null | sort | tail -n1)"
   [ -n "$jj" ] && echo "REA_JADX_MCP_JAR=$jj"
+  if [ -x "$EXTRAS/dotnet/dotnet" ]; then
+    echo "DOTNET_ROOT=$EXTRAS/dotnet"
+    echo "DOTNET_CLI_TELEMETRY_OPTOUT=1"
+    echo "DOTNET_NOLOGO=1"
+    echo "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1"
+  fi
 } > "$EXTRAS/rea.env"
 sed -n '2,$p' "$EXTRAS/rea.env" | sed 's/^/   /'
 

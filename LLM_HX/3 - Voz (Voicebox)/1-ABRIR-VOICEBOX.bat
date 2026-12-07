@@ -1,4 +1,4 @@
 @echo off
-REM Abre o Voicebox garantindo que ele use os modelos de C:\LLM\Voz\models (criado pelo Claude)
-set "VOICEBOX_MODELS_DIR=C:\LLM\Voz\models"
-start "" "C:\LLM\Voz\models\voicebox.exe"
+REM Reserva a GPU compartilhada antes de abrir a instalacao existente.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\9 - Sistema (nao mexer)\run-gpu-app.ps1" -Application voice
+if errorlevel 1 pause

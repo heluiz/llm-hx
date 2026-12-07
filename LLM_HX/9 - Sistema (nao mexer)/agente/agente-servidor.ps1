@@ -8,6 +8,7 @@ param(
     [switch] $Simular     # so mostra o comando que seria usado e sai (diagnostico)
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
+. (Join-Path $PSScriptRoot '..\gpu-lease.ps1')
 $cfg = Get-AgConfig
 
 $serverExe = Join-Path (Join-Path $AgRoot 'llama.cpp') 'llama-server.exe'
@@ -65,7 +66,9 @@ if ($model.Tuned) {
     if ($model.Tuned.fitTarget) { $tunedArgs += @('--fit-target', "$($model.Tuned.fitTarget)") }
     if ($model.Tuned.ubatch)    { $tunedArgs += @('-ub', "$($model.Tuned.ubatch)") }
     if ($model.Tuned.threads)   { $threadCount = "$($model.Tuned.threads)" }
-    if ($model.Tuned.loadMode)  { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
+    # Cache dos especialistas na placa (medido pelo OTIMIZAR; o fitTarget salvo ja reserva o espaco dele).
+    if ($model.Tuned.moeCacheMiB -and ([int]$model.Tuned.moeCacheMiB -gt 0)) { $tunedArgs += @('--moe-cache-mib', "$([int]$model.Tuned.moeCacheMiB)") }
+    if ($model.Tuned.loadMode -and ($model.Preset -ne 'qwen4')) { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
 }
 # RAM para guardar conversas ja lidas (o llama.cpp usaria 8 GB). Com 32 GB e o modelo de 21 GB, 2 GB bastam
 # e o resto fica para o modelo, a distro e o NinjaTrader.
@@ -81,7 +84,6 @@ $baseArgs = @(
     '--host', '127.0.0.1', '--port', "$port",
     '-c', "$ctx",                                   # contexto grande: agente le arquivos e saidas de comandos
     '--fit', 'on',
-    '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0',
     '--parallel', '1',
     '--cache-ram', "$cacheRamMiB",
     '--threads', $threadCount,
@@ -89,6 +91,16 @@ $baseArgs = @(
     '--log-file', $srvLog
 )
 $baseArgs += $tunedArgs
+if ($model.Preset -eq 'qwen4') {
+    # Qwen4: tabela de n-gramas no SSD (lida aos pedacos); cache de contexto e MTP conforme o OTIMIZAR.
+    $baseArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')   # sem -ot: com ele o --fit desiste (veja tune.ps1)
+    if ($model.Tuned -and $model.Tuned.kvq8) { $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
+    $mtpN = 1
+    if ($model.Tuned -and ($null -ne $model.Tuned.mtp)) { $mtpN = [int]$model.Tuned.mtp }
+    if ($mtpN -gt 0) { $baseArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
+} else {
+    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+}
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
 
@@ -122,6 +134,9 @@ if (-not $createdNew) {
     Write-Host 'Ja tem uma janela do 1-LIGAR-SERVIDOR aberta. Use aquela (ou feche-a antes de abrir outra).' -ForegroundColor Yellow
     exit 1
 }
+$hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer'
+$srvProc = $null
+try {
 $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)"
 $procs = Get-AgLlamaProcs $port
 foreach ($leftover in $procs.Agent) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }   # sobra de uma janela antiga
@@ -157,12 +172,10 @@ function Write-Status([string]$Text, [string]$Color = 'Gray') {
 }
 
 # ---------- vigia
-$srvProc = $null
 $lastState = ''
 $readyShown = $false
 $crashTimes = New-Object System.Collections.ArrayList
 $cooldownUntil = [datetime]::MinValue
-try {
     while ($true) {
         $now = Get-Date
         $reason = ''
@@ -215,6 +228,7 @@ try {
                 $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru `
                     -RedirectStandardOutput $outFile -RedirectStandardError $errFile
                 try { $null = $srvProc.Handle } catch { }
+                Set-HxGpuChild $hxGpuLease $srvProc.Id
                 try { $srvProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }   # NinjaTrader na frente
                 $readyShown = $false
             }
@@ -246,5 +260,10 @@ try {
         Start-Sleep -Seconds $waitSec
     }
 } finally {
-    if (($null -ne $srvProc) -and (-not $srvProc.HasExited)) { Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue }
+    try {
+        if (($null -ne $srvProc) -and (-not $srvProc.HasExited)) {
+            Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue
+            [void]$srvProc.WaitForExit(5000)
+        }
+    } finally { Close-HxGpuLease $hxGpuLease }
 }

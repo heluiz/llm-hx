@@ -1,26 +1,36 @@
 #!/usr/bin/env bash
-# Agente HX - modo conversa: abre o OpenCode ou o Claude Code em modo chat, dentro de um projeto,
-# usando o modelo do seu llama-server. Voce digita os pedidos e acompanha cada passo.
-#   agente-conversar.sh <projeto> [--agente opencode|claude] [--porta 8090]
+# Agente HX - modo conversa: abre o OpenCode, o Claude Code ou o Qwen Code em modo chat, dentro de um
+# projeto, usando o modelo do seu llama-server. Voce digita os pedidos e acompanha cada passo.
+#   agente-conversar.sh <projeto> [--agente opencode|claude|qwen] [--porta 8090]
+#                                 [--web 0|1] [--serena 0|1] [--dcp 0|1]
+# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
 # O projeto "rascunho" e criado na hora se nao existir (pasta livre para testes).
 set -uo pipefail
 AQUI="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"   # resolve o atalho de /usr/local/bin
 # shellcheck source=../lib/comum.sh
 . "$AQUI/../lib/comum.sh"
+# shellcheck source=../lib/agentes.sh
+. "$AQUI/../lib/agentes.sh"
 
 PROJETO=""
 AGENTE="opencode"
 PORTA=8090
+USA_WEB=0
+USA_SERENA=0
+USA_DCP=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --agente) AGENTE="${2:-}"; shift 2 || shift ;;
     --porta) PORTA="${2:-}"; shift 2 || shift ;;
-    -h|--help) sed -n '2,5p' "$0"; exit 0 ;;
+    --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
+    --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
+    --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     -*) erro "opcao desconhecida: $1"; exit 2 ;;
     *) PROJETO="$1"; shift ;;
   esac
 done
-case "$AGENTE" in opencode|claude) ;; *) erro "agente deve ser opencode ou claude"; exit 2 ;; esac
+case "$AGENTE" in opencode|claude|qwen) ;; *) erro "agente deve ser opencode, claude ou qwen"; exit 2 ;; esac
 [[ "$PORTA" =~ ^[0-9]+$ ]] || { erro "porta invalida: $PORTA"; exit 2; }
 nome_valido "$PROJETO" || { erro "nome de projeto invalido: '$PROJETO'"; exit 2; }
 command -v "$AGENTE" >/dev/null 2>&1 || { erro "$AGENTE nao instalado (rode 0-INSTALAR-AGENTE)"; exit 2; }
@@ -42,6 +52,7 @@ mkdir -p .agente
 [ -d .git ] || git init -q -b main
 if [ -s .gitignore ] && [ -n "$(tail -c1 .gitignore)" ]; then printf '\n' >> .gitignore; fi
 grep -qxF '.agente/' .gitignore 2>/dev/null || printf '.agente/\n' >> .gitignore
+gitignore_extras
 
 # Uma conversa por projeto, e nunca junto com o agente sozinho (os dois mexeriam nos mesmos arquivos).
 # Primeiro pega a propria trava, depois olha a do loop (o loop faz o contrario): nunca rodam juntos.
@@ -68,6 +79,7 @@ MODELO="$(curl -sf -m 10 "$URL/v1/models" 2>/dev/null | jq -r '.data[0].id // em
 CTX="$(curl -sf -m 10 "$URL/props" 2>/dev/null | jq -r '.default_generation_settings.n_ctx // empty' 2>/dev/null)"
 [ -n "$MODELO" ] || MODELO="local"
 [[ "$CTX" =~ ^[0-9]+$ ]] || CTX=65536
+SAIDA="$(saida_padrao "$MODELO")"
 
 # Agente sozinho rodando em outro projeto? (olha as travas dos loops, nao o nome dos processos)
 outros=""
@@ -101,18 +113,28 @@ if [ $USA_REA -eq 1 ]; then EXTRAS_TXT="REA (MCP ligado: gasta ~60 mil tokens de
 elif command -v rea >/dev/null 2>&1; then EXTRAS_TXT="REA (comando rea no terminal)"; fi
 [ -e "$HOME/.claude/skills/ponytail/SKILL.md" ] && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }Ponytail"
 command -v pyright-langserver >/dev/null 2>&1 && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }Pyright"
+# Serena, busca na web e DCP: so o que foi pedido E esta instalado
+if [ "$USA_WEB" = 1 ] && ! tem_buscaweb; then aviso "busca na web: nao instalada ainda (rode o ATUALIZAR-SCRIPTS)"; USA_WEB=0; fi
+if [ "$USA_SERENA" = 1 ] && ! tem_serena; then aviso "Serena: nao instalado ainda (rode o ATUALIZAR-SCRIPTS)"; USA_SERENA=0; fi
+if [ "$AGENTE" != opencode ] || ! tem_dcp; then USA_DCP=0; fi
+MCP_JSON="$(mcp_servidores "$USA_SERENA" "$USA_WEB" "$AGENTE")"
+[ "$USA_SERENA" = 1 ] && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }Serena"
+[ "$USA_WEB" = 1 ] && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }busca na web"
+[ "$USA_DCP" = 1 ] && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }DCP"
+command -v nt8-compilar >/dev/null 2>&1 && [ -d "$AGENTE_HX_EXTRAS_DIR/nt8/custom" ] && EXTRAS_TXT="${EXTRAS_TXT:+$EXTRAS_TXT, }nt8-compilar"
 
 echo
 echo "Projeto: $PROJETO  ($P)"
 echo "Modelo : $MODELO (contexto $CTX tokens) | agente: $AGENTE"
 [ -n "$EXTRAS_TXT" ] && echo "Extras : $EXTRAS_TXT"
-echo "Esc interrompe a resposta | Ctrl+D sai da conversa (no Claude Code tambem /exit)"
+echo "Esc interrompe a resposta | Ctrl+D sai da conversa (no Claude Code tambem /exit; no Qwen Code /quit)"
 sleep "${AGENTE_HX_PAUSA_SEG:-3}"
 
+[ "$USA_SERENA" = 1 ] && serena_redetectar
 trap 'true' INT   # Ctrl+C e da conversa; este script so espera ela acabar
 if [ "$AGENTE" = opencode ]; then
   CFG="$ESTADO_DIR/opencode-conversa.json"
-  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$CTX" --argjson rea "$USA_REA" --argjson reaenv "$REA_ENV" '{
+  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$CTX" --argjson output "$SAIDA" --argjson rea "$USA_REA" --argjson reaenv "$REA_ENV" '{
     "$schema": "https://opencode.ai/config.json",
     model: ("llamacpp/" + $m),
     small_model: ("llamacpp/" + $m),
@@ -125,7 +147,7 @@ if [ "$AGENTE" = opencode ]; then
         name: "llama-server (Predator)",
         options: { baseURL: $url, apiKey: "local", timeout: 1800000 },
         models: { ($m): { name: $m, tool_call: true, reasoning: false,
-                          limit: { context: $ctx, output: 8192 } } }
+                          limit: { context: $ctx, output: $output } } }
       }
     },
     permission: {
@@ -140,9 +162,20 @@ if [ "$AGENTE" = opencode ]; then
       question: "allow"
     }
   } + (if $rea == 1 then {mcp: {rea: {type: "local", command: ["rea", "mcp"], enabled: true,
-                                       environment: $reaenv}}} else {} end)' > "$CFG"
+                                       environment: $reaenv}}} else {} end)' \
+    | oc_modelo "$MODELO" | oc_mcp "$MCP_JSON" conversa \
+    | if [ "$USA_DCP" = 1 ]; then oc_dcp; else cat; fi > "$CFG"
   OPENCODE_CONFIG="$CFG" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
     opencode "$P" 8>&-
+  rc=$?
+elif [ "$AGENTE" = qwen ]; then
+  # Qwen Code: tudo num arquivo de configuracao proprio (modelo local, sem telemetria, sem atualizar sozinho).
+  # auto-edit: edita arquivos sem perguntar; comandos no terminal pedem a sua confirmacao.
+  QCFG="$ESTADO_DIR/qwen-conversa.json"
+  config_qwen "$QCFG" conversa "$MCP_JSON"
+  env -u OPENAI_API_KEY -u OPENAI_BASE_URL -u OPENAI_MODEL \
+    QWEN_CODE_SYSTEM_SETTINGS_PATH="$QCFG" AGENTE_HX_LLAMA_KEY="local" QWEN_STREAM_MAX_LIFETIME_MS=0 \
+    qwen --approval-mode auto-edit --model "$MODELO" 8>&-
   rc=$?
 else
   # Pula a tela de boas-vindas (tema/login) e a pergunta "confia nesta pasta?": aqui ele so fala com o modelo local.
@@ -154,20 +187,28 @@ else
   fi
   rm -f "$tmp"
   MCP_ARGS=()
-  if [ $USA_REA -eq 1 ]; then
+  PERMITIDAS=()
+  ESCONDIDAS=(WebSearch)
+  if [ $USA_REA -eq 1 ] || [ "$MCP_JSON" != "{}" ]; then
     MCPF="$ESTADO_DIR/mcp-conversa.json"
-    jq -n --argjson reaenv "$REA_ENV" '{mcpServers: {rea: {type: "stdio", command: "rea", args: ["mcp"], env: $reaenv}}}' > "$MCPF"
+    claude_mcp "$MCP_JSON" | jq --argjson rea "$USA_REA" --argjson reaenv "$REA_ENV" \
+      'if $rea == 1 then .mcpServers.rea = {type: "stdio", command: "rea", args: ["mcp"], env: $reaenv} else . end' > "$MCPF"
     MCP_ARGS=(--mcp-config "$MCPF")
+    if [ "$USA_WEB" = 1 ]; then
+      PERMITIDAS+=(mcp__buscaweb__searxng_web_search)
+      mapfile -t -O "${#ESCONDIDAS[@]}" ESCONDIDAS < <(claude_mcp_escondidas)
+    fi
   fi
+  [ ${#PERMITIDAS[@]} -gt 0 ] && MCP_ARGS+=(--allowedTools "${PERMITIDAS[@]}")
   env -u ANTHROPIC_API_KEY \
     ANTHROPIC_BASE_URL="$URL" ANTHROPIC_AUTH_TOKEN="local-sem-chave" \
     ANTHROPIC_MODEL="$MODELO" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODELO" \
     ANTHROPIC_DEFAULT_OPUS_MODEL="$MODELO" ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODELO" \
-    CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CTX" CLAUDE_CODE_MAX_OUTPUT_TOKENS=8192 \
+    CLAUDE_CODE_MAX_CONTEXT_TOKENS="$CTX" CLAUDE_CODE_MAX_OUTPUT_TOKENS="$SAIDA" \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 \
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 \
     API_TIMEOUT_MS=1800000 BASH_DEFAULT_TIMEOUT_MS=600000 BASH_MAX_TIMEOUT_MS=1800000 MAX_MCP_OUTPUT_TOKENS=8000 \
-    claude --model "$MODELO" --permission-mode acceptEdits --disallowedTools "WebSearch" "${MCP_ARGS[@]}" 8>&-
+    claude --model "$MODELO" --permission-mode acceptEdits "${MCP_ARGS[@]}" --disallowedTools "${ESCONDIDAS[@]}" 8>&-
   rc=$?
 fi
 trap - INT

@@ -1,3 +1,4 @@
 @echo off
-REM Abre o ComfyUI salvando as imagens em C:\LLM\Imagem\Resultados
-call "C:\LLM\Imagem\ComfyUI_windows_portable\run_nvidia_gpu_HX.bat"
+REM Reserva a GPU compartilhada antes de abrir a instalacao existente.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\9 - Sistema (nao mexer)\run-gpu-app.ps1" -Application image
+if errorlevel 1 pause

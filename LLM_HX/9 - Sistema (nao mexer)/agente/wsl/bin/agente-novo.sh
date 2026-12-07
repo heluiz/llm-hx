@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Agente HX - cria um projeto novo a partir do modelo.
-#   agente-novo.sh <nome> [--exemplo]
+#   agente-novo.sh <nome> [--exemplo | --ninjatrader]
 # --exemplo: ja vem com SPEC/PLAN de uma calculadora de risco/retorno (bom para testar o loop).
+# --ninjatrader: projeto de NinjaScript (NinjaTrader 8); o verificar.sh compila com o nt8-compilar.
 set -euo pipefail
 AQUI="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"   # resolve o atalho de /usr/local/bin
 # shellcheck source=../lib/comum.sh
@@ -9,7 +10,13 @@ AQUI="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"   # resolv
 
 NOME="${1:-}"
 EXEMPLO=0
-[ "${2:-}" = "--exemplo" ] && EXEMPLO=1
+NT8=0
+case "${2:-}" in
+  --exemplo) EXEMPLO=1 ;;
+  --ninjatrader) NT8=1 ;;
+  "") ;;
+  *) erro "opcao desconhecida: $2 (use --exemplo ou --ninjatrader)"; exit 2 ;;
+esac
 if ! nome_valido "$NOME"; then
   erro "nome invalido: '$NOME' (use minusculas, numeros e hifen; ex.: meu-app)"
   exit 2
@@ -19,6 +26,7 @@ if [ -e "$DEST" ]; then erro "ja existe um projeto com esse nome: $DEST"; exit 2
 
 MODELO="$AGENTE_HX_DIR/modelo-projeto"
 [ $EXEMPLO -eq 1 ] && MODELO="$AGENTE_HX_DIR/exemplo-projeto"
+[ $NT8 -eq 1 ] && MODELO="$AGENTE_HX_DIR/modelo-ninjascript"
 [ -d "$MODELO" ] || { erro "modelo nao encontrado: $MODELO"; exit 2; }
 
 mkdir -p "$PROJETOS_DIR"
@@ -38,6 +46,10 @@ git -c user.name="Agente HX" -c user.email="agente@local" -c commit.gpgsign=fals
 info "projeto criado: $DEST"
 if [ $EXEMPLO -eq 1 ]; then
   echo "Exemplo pronto: pode rodar o agente direto (3-RODAR-AGENTE)."
+elif [ $NT8 -eq 1 ]; then
+  echo "Projeto NinjaScript: edite SPEC.md (o que o script faz) e PLAN.md (tarefas) antes de rodar o agente."
+  echo "O verificar.sh compila com o nt8-compilar, junto com a copia do seu Custom do NinjaTrader."
+  echo "Quando ficar pronto, copie os .cs para Documentos\\NinjaTrader 8\\bin\\Custom (mesmas pastas) e compile no NinjaTrader (F5)."
 else
   echo "Agora edite SPEC.md (o que construir) e PLAN.md (lista de tarefas) antes de rodar o agente."
 fi
