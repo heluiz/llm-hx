@@ -101,6 +101,12 @@ Leitura (sem generalizar além destas 3 tarefas pequenas):
   (94% da entrada em cache), US$ 0,35 estimado. D com o Codex — 0/3: o Codex recusou as chamadas às
   ferramentas do LLM-HX por exigirem aprovação (nada foi delegado: 0 token local). Corrigido com a
   pré-aprovação das ferramentas do servidor `hx`; refazer o D com o Codex.
+- Terceira rodada (23h05), D com o Codex depois da pré-aprovação das ferramentas: 3/3, 356,1 s,
+  3.257.013 / 5.516 tokens (97% da entrada em cache), 280.772 tokens locais, US$ 0,59 estimado. Funciona,
+  mas é o cenário mais caro: contra o D com o Claude, 5,4× o tempo, 5,8× a entrada da nuvem e 6× os tokens
+  locais; contra o Codex sozinho (A), 2,2× a entrada e 3,3× o tempo. Hipótese principal (a confirmar): o
+  orquestrador fica perguntando “já acabou?” (`hx_wait`) e cada pergunta relê o contexto inteiro — daí a
+  proposta de o orquestrador parar enquanto os agentes trabalham e ser retomado quando as tarefas terminam.
 - A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
   coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
 

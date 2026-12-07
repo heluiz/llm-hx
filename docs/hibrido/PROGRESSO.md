@@ -12,7 +12,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | 4. Núcleo (orquestradores, agentes, memória, roteamento, MCP) | ✅ concluída | `wsl/hx/hx/` |
 | 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
 | 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
-| 7. Benchmarks | 🟡 quase | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): B, C e D válidos, 12/12 nos testes ocultos; **refazer o A** (Codex recusou os comandos por pedir aprovação humana) e medir o D com o Codex |
+| 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
 | 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
 ## Critérios de aceitação
@@ -20,7 +20,7 @@ Branch: `hibrido-orquestracao` (a `main` não foi alterada). Última atualizaç�
 | # | Critério | Situação |
 |---|---|---|
 | 1 | Abrir o LLM-HX | ✅ aberto no Predator (06/12/2026): instalação na distro, painel e ponte do Windows funcionando |
-| 2 | Escolher Codex ou Claude Code como orquestrador | ✅ Claude Code orquestrou de verdade no Predator; Codex instalado e logado, execução real **pendente** |
+| 2 | Escolher Codex ou Claude Code como orquestrador | ✅ os dois orquestraram de verdade no Predator (benchmark D: 3/3 cada); o Codex gasta bem mais tokens e tempo |
 | 3 | Escolher o modelo local executor | ✅ aba Modelos/Agentes; testado com Qwen3.5-2B |
 | 4 | Solicitar um projeto | ✅ chat, API e MCP |
 | 5 | Observar a delegação real para agentes locais | ✅ teste ao vivo via MCP (cria → espera → resultado → aprova) e orquestrador local |
