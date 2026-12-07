@@ -107,6 +107,20 @@ Leitura (sem generalizar além destas 3 tarefas pequenas):
   locais; contra o Codex sozinho (A), 2,2× a entrada e 3,3× o tempo. Hipótese principal (a confirmar): o
   orquestrador fica perguntando “já acabou?” (`hx_wait`) e cada pergunta relê o contexto inteiro — daí a
   proposta de o orquestrador parar enquanto os agentes trabalham e ser retomado quando as tarefas terminam.
+- Quarta rodada (23h50), depois do PR #8 (menos idas e voltas do orquestrador), só o D:
+
+  | D | Testes ocultos | Tempo médio | Nuvem (entrada / saída) | Tokens locais | Custo |
+  |---|---|---|---|---|---|
+  | Claude orquestra — antes | 3/3 | 65,4 s | 562.362 / 5.783 | 46.546 | US$ 0,6579 (informado) |
+  | Claude orquestra — depois | 3/3 | 55,4 s | 329.697 / 4.026 | 47.806 | US$ 0,6015 (informado) |
+  | Codex orquestra — antes | 3/3 | 356,1 s | 3.257.013 / 5.516 | 280.772 | US$ 0,5885 (estimado) |
+  | Codex orquestra — depois | 3/3 | 153,9 s | 1.223.488 / 3.246 | 311.367 | US$ 0,2886 (estimado) |
+
+  Claude: −41% de entrada, −30% de saída, −15% de tempo e −9% de custo (o que caiu foi sobretudo a releitura
+  em cache, que já era barata). Contra o Claude sozinho (B): −54% de entrada e −49% de custo, em 2× o tempo.
+  Codex: −62% de entrada, −57% de tempo e −51% de custo estimado; agora sai mais barato que o Codex sozinho
+  (A: −16% de entrada, −18% de custo) e leva 1,4× o tempo. O Codex continua pedindo bem mais trabalho local
+  que o Claude (6,5×). Uma rodada só, com tarefas pequenas: a variação entre rodadas pode ser grande.
 - A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
   coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
 

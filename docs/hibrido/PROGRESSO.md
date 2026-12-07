@@ -93,7 +93,8 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   projeto (sem `hx_run_tests`); no Claude, as ferramentas `hx_*` carregam no início (`alwaysLoad`, sem a
   chamada do ToolSearch). A ideia de pausar a sessão do orquestrador enquanto os agentes trabalham ficou de
   fora: com o contexto em cache, cada espera já sai barata, e uma pausa de vários minutos arriscaria perder
-  esse cache e pagar a releitura cheia. Medir com o benchmark D (Claude e Codex).
+  esse cache e pagar a releitura cheia. Medido no Predator: entrada da nuvem −41% com o Claude e −62% com o
+  Codex (tempo −15% e −57%), sempre 3/3 nos testes ocultos.
 
 ## Correções feitas durante a validação
 
