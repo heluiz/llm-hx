@@ -27,17 +27,20 @@ from .store import DONE, FINAL_STATES, REVIEW
 
 ORCHESTRATOR_GUIDE = """Você é o ORQUESTRADOR do LLM-HX: planeja, delega e revisa. Quem executa são os agentes
 locais (modelos na máquina do usuário), por meio das ferramentas hx_*.
-Economize tokens: não peça arquivos inteiros; use hx_task_result (resumo + diff --stat + fim dos testes)
-e hx_get_diff só para revisar mudanças importantes.
+Cada chamada de ferramenta é uma ida e volta cara (relê todo o contexto): faça o mínimo de chamadas.
 Fluxo:
-1. hx_resume_project para ver o estado (projeto novo: hx_create_project).
-2. Quebre o pedido em tarefas pequenas, verificáveis e com critérios de aceite (hx_create_tasks, com
-   dependências). Comece pela tarefa que cria os testes/verificar.sh quando fizer sentido.
-3. Acompanhe com hx_wait (até 120 s por chamada; repita enquanto houver tarefas em andamento).
-4. Revise cada tarefa em 'revisao' e aprove ou peça correção objetiva (hx_review_task).
+1. O estado do projeto já vem na mensagem. Só chame hx_resume_project se precisar dos arquivos da raiz
+   ou de um estado mais novo (projeto novo, sem pasta: hx_create_project).
+2. Quebre o pedido no MENOR número de tarefas verificáveis, com critérios de aceite, e crie-as já esperando:
+   hx_create_tasks com wait_s=240. A resposta traz o resultado das que terminarem (resumo, arquivos,
+   diff --stat e o fim dos testes). Comece pela tarefa que cria os testes/verificar.sh quando fizer sentido.
+3. Ainda há tarefas em andamento? hx_wait (até 240 s) — ele também devolve os resultados. Não chame
+   hx_task_result para tarefas que já vieram com resultado; hx_get_diff só para revisar algo importante.
+4. Revise cada tarefa em 'revisao' e aprove ou peça correção objetiva (hx_review_task). Ao aprovar a última
+   tarefa aberta, a resposta já traz os testes do projeto: não rode hx_run_tests de novo.
 5. Tarefa 'bloqueada': reescreva menor, dê instruções mais precisas (hx_retry_task) ou corrija você mesmo
    com hx_apply_patch (último recurso). Nunca crie subtarefas em cadeia sem fim.
-6. No final rode hx_run_tests e responda com um resumo do que foi entregue.
+6. Termine com um resumo curto do que foi entregue.
 Não peça ao usuário para rodar comandos. Use somente as ferramentas hx_*."""
 
 
@@ -79,6 +82,18 @@ class HxTools:
                 "testes": None if not v else ("passou" if v.get("passed") else "falhou") if v.get("ran") else "sem testes",
                 "erro": (t.get("error") or "")[:240]}
 
+    def _compact(self, t: dict) -> dict:
+        """Resultado curto de uma tarefa que saiu de execução (vem junto da espera, sem outra chamada)."""
+        p = self._project(t["project_id"])
+        r = _result(t)
+        v = r.get("verification") or {}
+        out = {**self._brief(t), "resumo": self._cloud_text(r.get("summary", ""), p, 1500),
+               "arquivos": r.get("files", [])[:30], "diff_stat": self._cloud_text(r.get("diff_stat", ""), p, 1500)}
+        if v:
+            out["verificacao"] = {"comando": v.get("command"), "passou": v.get("passed"),
+                                  "fim_da_saida": self._cloud_text("\n".join(str(v.get("output", "")).splitlines()[-12:]), p, 1200)}
+        return out
+
     # ------------------------------------------------------------------ consulta
     async def list_agents(self) -> dict:
         return {"agentes": [{"id": a["id"], "nome": a["name"], "especialidade": a["specialty"],
@@ -100,6 +115,10 @@ class HxTools:
             for t in snap["tarefas"]:
                 t["resumo"] = "[retido localmente]"
                 t["erro"] = "[retido localmente]" if t["erro"] else ""
+        try:
+            snap["arquivos_raiz"] = (await self.list_files(p["id"], ".", 1)).get("arquivos", "")
+        except Exception:  # noqa: BLE001 - a lista é um extra; o estado vale sem ela
+            snap["arquivos_raiz"] = ""
         return snap
 
     async def task_status(self, task_id: str = "", project: str = "") -> dict:
@@ -125,7 +144,8 @@ class HxTools:
             flags = [settled(t) for t in tasks]
             if (mode == "all" and all(flags)) or (mode != "all" and any(flags)) or time.monotonic() >= end:
                 return {"tempo_esgotado": not ((mode == "all" and all(flags)) or (mode != "all" and any(flags))),
-                        "tarefas": [self._brief(t) for t in tasks]}
+                        "tarefas": [self._brief(t) for t in tasks],
+                        "resultados": [self._compact(t) for t, ok in zip(tasks, flags) if ok]}
             await asyncio.sleep(1.0)
 
     async def task_result(self, task_id: str) -> dict:
@@ -197,7 +217,7 @@ class HxTools:
         return {"id": p["id"], "nome": p["name"], "classificacao": p["classification"]}
 
     async def create_tasks(self, project: str, tasks: list[dict[str, Any]], by: str = "orquestrador",
-                           parent_id: str = "") -> dict:
+                           parent_id: str = "", wait_s: int = 0) -> dict:
         p = self._project(project)
         if not tasks:
             raise ValueError("lista de tarefas vazia")
@@ -229,10 +249,20 @@ class HxTools:
                     keys[str(spec["key"])] = t["id"]
                 created.append({"key": spec.get("key"), "id": t["id"], "titulo": t["title"], "status": t["status"]})
             pending = nxt
-        return {"criadas": created}
+        out: dict[str, Any] = {"criadas": created}
+        if int(wait_s or 0) > 0:  # já espera aqui: poupa uma ida e volta do orquestrador
+            out["espera"] = await self.wait([c["id"] for c in created], int(wait_s), mode="all")
+        return out
 
     async def review_task(self, task_id: str, approve: bool, feedback: str = "", by: str = "orquestrador") -> dict:
-        return self._brief(self.engine.review(task_id, bool(approve), feedback, by))
+        t = self.engine.review(task_id, bool(approve), feedback, by)
+        out = self._brief(t)
+        if approve:
+            abertas = [x for x in self.store.list_tasks(t["project_id"]) if x["status"] not in FINAL_STATES]
+            out["tarefas_abertas"] = len(abertas)
+            if not abertas:  # era a última: os testes do projeto vêm junto (poupa o hx_run_tests)
+                out["testes_do_projeto"] = await self.run_tests(t["project_id"])
+        return out
 
     async def cancel_task(self, task_id: str, reason: str = "", by: str = "orquestrador") -> dict:
         return self._brief(self.engine.cancel(task_id, reason or "cancelada pelo orquestrador", by))

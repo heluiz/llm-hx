@@ -34,7 +34,7 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 89 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
+- `pytest`: 92 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
   Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
@@ -85,6 +85,15 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   (`-c mcp_servers.hx.default_tools_approval_mode=approve`, chave documentada do Codex), as ferramentas
   anunciam se leem, escrevem ou podem apagar (anotações MCP), e um Codex que não consegue usar nenhuma
   ferramenta agora termina com erro visível.
+
+- Menos idas e voltas do orquestrador (depois do benchmark): cada chamada de ferramenta relê todo o
+  contexto, então o fluxo ficou mais curto. O estado do projeto vai junto do pedido (sem
+  `hx_resume_project`); `hx_create_tasks` aceita `wait_s` e já espera; `hx_wait` devolve o resultado das
+  tarefas que terminaram (sem `hx_task_result`); aprovar a última tarefa aberta já roda os testes do
+  projeto (sem `hx_run_tests`); no Claude, as ferramentas `hx_*` carregam no início (`alwaysLoad`, sem a
+  chamada do ToolSearch). A ideia de pausar a sessão do orquestrador enquanto os agentes trabalham ficou de
+  fora: com o contexto em cache, cada espera já sai barata, e uma pausa de vários minutos arriscaria perder
+  esse cache e pagar a releitura cheia. Medir com o benchmark D (Claude e Codex).
 
 ## Correções feitas durante a validação
 

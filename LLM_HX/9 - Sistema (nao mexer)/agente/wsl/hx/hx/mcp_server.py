@@ -55,21 +55,23 @@ def build_mcp(tools: HxTools) -> MCPServer:
     async def hx_create_project(name: str, description: str = "", classification: str = "interno") -> dict[str, Any]:
         return await _g(tools.create_project(name, description, classification, by=ACTOR))
 
-    @mcp.tool(annotations=_LEITURA, description="Estado compacto de um projeto (tarefas, decisões, uso) para planejar ou retomar.")
+    @mcp.tool(annotations=_LEITURA, description="Estado compacto de um projeto (tarefas, decisões, uso e arquivos da raiz) para planejar ou retomar.")
     async def hx_resume_project(project: str) -> dict[str, Any]:
         return await _g(tools.resume_project(project))
 
     @mcp.tool(annotations=_ESCRITA, description="Cria tarefas para os agentes locais. Cada item: title, spec, acceptance, key, "
                           "depends_on (chaves ou ids), specialty, priority (1=urgente..9), complexity (1..5), "
-                          "files_scope, agent.")
-    async def hx_create_tasks(project: str, tasks: list[dict[str, Any]]) -> dict[str, Any]:
-        return await _g(tools.create_tasks(project, tasks, by=ACTOR))
+                          "files_scope, agent. Com wait_s (até 240) já espera as tarefas e devolve o resultado "
+                          "das que terminarem, na mesma chamada.")
+    async def hx_create_tasks(project: str, tasks: list[dict[str, Any]], wait_s: int = 0) -> dict[str, Any]:
+        return await _g(tools.create_tasks(project, tasks, by=ACTOR, wait_s=wait_s))
 
     @mcp.tool(annotations=_LEITURA, description="Status de uma tarefa (task_id) ou de todas as tarefas de um projeto (project).")
     async def hx_task_status(task_id: str = "", project: str = "") -> dict[str, Any]:
         return await _g(tools.task_status(task_id, project))
 
-    @mcp.tool(annotations=_LEITURA, description="Espera tarefas saírem de execução (mode any|all), no máximo 240 s por chamada.")
+    @mcp.tool(annotations=_LEITURA, description="Espera tarefas saírem de execução (mode any|all), no máximo 240 s por chamada, e devolve o "
+                                                       "resultado compacto das que terminaram (resumo, arquivos, diff --stat, fim dos testes).")
     async def hx_wait(task_ids: list[str], timeout_s: int = 90, mode: str = "any") -> dict[str, Any]:
         return await _g(tools.wait(task_ids, timeout_s, mode))
 
@@ -81,7 +83,8 @@ def build_mcp(tools: HxTools) -> MCPServer:
     async def hx_get_diff(task_id: str, max_chars: int = 20000) -> dict[str, Any]:
         return await _g(tools.get_diff(task_id, max_chars))
 
-    @mcp.tool(annotations=_ESCRITA, description="Aprova a entrega (approve=true) ou pede correção com retorno objetivo.")
+    @mcp.tool(annotations=_ESCRITA, description="Aprova a entrega (approve=true) ou pede correção com retorno objetivo. Ao aprovar a "
+                                                        "última tarefa aberta, devolve também os testes do projeto.")
     async def hx_review_task(task_id: str, approve: bool, feedback: str = "") -> dict[str, Any]:
         return await _g(tools.review_task(task_id, approve, feedback, by=ACTOR))
 

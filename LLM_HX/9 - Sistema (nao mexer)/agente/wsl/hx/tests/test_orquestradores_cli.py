@@ -171,3 +171,10 @@ def test_custo_informado_pela_cli_nao_vira_estimado():
     (a1, a2) = gravados
     assert a1[6] == 0.5 and a1[7] is False   # custo da CLI, marcado como informado
     assert a2[7] is True and a2[6] == round((200 * 3.0 + 800 * 0.3 + 10 * 15.0) / 1e6, 6)  # estimado pela tabela
+
+
+def test_claude_carrega_as_ferramentas_hx_sem_toolsearch():
+    argv, files = ClaudeCodeOrchestrator(FakeRunner(0, []), "http://x/mcp", "t").build("", 40)
+    cfg = json.loads(files["mcp.json"])
+    assert cfg["mcpServers"]["hx"]["alwaysLoad"] is True
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__hx"

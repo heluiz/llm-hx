@@ -34,7 +34,8 @@ class ClaudeCodeOrchestrator(Orchestrator):
         return await self.runner.available("claude")
 
     def build(self, session_id: str, max_turns: int) -> tuple[list[str], dict[str, str]]:
-        mcp_cfg = {"mcpServers": {"hx": {"type": "http", "url": self.mcp_url,
+        # alwaysLoad: as ferramentas hx_* entram já no início, sem a ida e volta extra do ToolSearch
+        mcp_cfg = {"mcpServers": {"hx": {"type": "http", "url": self.mcp_url, "alwaysLoad": True,
                                          "headers": {"Authorization": f"Bearer {self.token}"}}}}
         argv = ["claude", "-p", "--output-format", "stream-json", "--verbose",
                 "--mcp-config", "@@RUNDIR@@/mcp.json", "--strict-mcp-config",
