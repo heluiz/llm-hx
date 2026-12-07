@@ -168,7 +168,15 @@ class LocalOrchestrator(Orchestrator):
                 t = engine.store.get_task(tid)
                 if not t:
                     continue
-                if t["status"] == REVIEW:
+                if t["status"] == REVIEW and not engine.store.list_runs(tid, 1):
+                    # nenhum agente executou (por exemplo, uma tarefa escalada): aprovar daria por feito o que
+                    # ninguém fez. Ela volta para os agentes locais; se insistir, a revisão bloqueia depois de 3
+                    # recusas e a pendência fica visível no Kanban
+                    engine.review(tid, False, "Nenhum agente executou esta tarefa e não há orquestrador na nuvem "
+                                  "neste ciclo: faça-a com os agentes locais.", by="orquestrador:local")
+                    emit(f"devolvida aos agentes locais (ninguém tinha executado): {t['title']}")
+                    pending = True
+                elif t["status"] == REVIEW:
                     res = await self.tools.task_result(tid)
                     v = res.get("verificacao") or {}
                     if v.get("passou") is False and tid not in retried:

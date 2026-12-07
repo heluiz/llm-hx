@@ -112,6 +112,24 @@ async def test_ciclo_completo_commit_e_revisao_do_orquestrador(env):
     assert rev["status"] == DONE and rev["review_status"] == "aprovada"
 
 
+async def test_so_tarefa_de_orquestrador_da_nuvem_e_escalada(env):
+    eng, store, _ = env
+    eng.cloud_available = lambda: True  # Claude Code ou Codex conectados
+    # complexidade 5 com raciocínio: o roteador devolve ao orquestrador da nuvem, sem executar
+    p1 = await eng.create_project("nuvem", "")
+    t1 = eng.submit(p1["id"], "Depurar a soma [cenario:sucesso]", "", created_by="orquestrador:mcp",
+                    specialty="programacao", complexity=5)
+    d1 = await eng.wait(t1["id"], timeout=60)
+    assert d1["status"] == REVIEW and d1["review_status"] == "escalada" and not store.list_runs(t1["id"])
+    # a mesma tarefa vinda do orquestrador local não tem ninguém na nuvem esperando: roda nos agentes
+    p2 = await eng.create_project("local", "")
+    t2 = eng.submit(p2["id"], "Depurar a soma [cenario:sucesso]", "", created_by="orquestrador:local",
+                    specialty="programacao", complexity=5)
+    d2 = await eng.wait(t2["id"], timeout=60)
+    assert store.list_runs(t2["id"]) and d2["review_status"] != "escalada", d2.get("error")
+    assert json.loads(d2["result"])["verification"]["passed"] is True
+
+
 async def test_falha_vira_retorno_e_segunda_tentativa_passa(env, cfg):
     eng, store, fake = env
     p = await eng.create_project("corrige", "")

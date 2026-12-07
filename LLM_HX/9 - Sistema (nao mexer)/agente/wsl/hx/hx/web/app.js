@@ -467,8 +467,11 @@ async function renderBench() {
       : `<tr><td><b>${esc(r.cenario)}</b> ${esc(r.nome)}</td><td>0</td><td colspan="7" class="muted">não executado</td></tr>`)).join('');
   $('#rep-bench-runs').innerHTML = '<tr><th>quando</th><th>cenário</th><th>tarefa</th><th>orquestrador</th><th>modelo local</th><th>ocultos</th><th>s</th><th>nuvem</th><th>local</th><th>estado</th></tr>' +
     rep.resultados.slice(0, 40).map((r) => `<tr><td>${ago(r.ts)}</td><td>${esc(r.scenario)}</td><td class="mono small">${esc(r.task)}</td><td>${esc(r.orchestrator)}</td><td class="mono small">${esc(r.executor_model || '–')}</td>
-      <td>${r.passed ? '<span class="ok">passou</span>' : '<span class="bad">falhou</span>'}</td><td>${r.seconds}</td><td>${fmt(r.cloud_input + r.cloud_output)}</td><td>${fmt(r.local_input + r.local_output)}</td><td>${esc(r.status)}</td></tr>`).join('');
+      <td>${r.passed ? '<span class="ok">passou</span>' : '<span class="bad">falhou</span>'}</td><td>${r.seconds}</td><td>${fmt(r.cloud_input + r.cloud_output)}</td><td>${fmt(r.local_input + r.local_output)}</td><td title="${esc(benchTasksTip(r))}">${esc(r.status)}${(r.notes && r.notes.tarefas) ? ' <span class="small muted">ⓘ</span>' : ''}</td></tr>`).join('');
 }
+// o que aconteceu com cada tarefa da rodada (C e D), mostrado ao passar o mouse no estado
+const benchTasksTip = (r) => ((r.notes && r.notes.tarefas) || []).map((t) =>
+  `${t.titulo} — ${t.status}${t.tentativas ? ` (${t.tentativas} tent.)` : ''}${t.erro ? `: ${t.erro}` : ''}`).join('\n');
 const benchStart = (body) => POST('/api/bench/run', { ...body, tarefas: [$('#bench-grupo').value] }).then((d) => {
   if (d && d.__status && d.__status >= 400) { toast(d.erro, true); return; }
   toast('benchmark iniciado (veja os logs)'); renderBench();

@@ -145,6 +145,35 @@ Leitura (sem generalizar além destas 3 tarefas pequenas):
 - A entrada da nuvem inclui a releitura do contexto em cache; o relatório passou a mostrar essa parte numa
   coluna própria e a usar a rodada mais recente de cada tarefa (refazer um cenário substitui o anterior).
 
+### Tarefas grandes no Predator (07/12/2026, madrugada)
+
+Mesma máquina, com o Qwen3.6-35B-A3B como modelo local e o D orquestrado pelo Claude Code. A janela do
+script não chegou a salvar o `.md` desta rodada; os valores vêm da aba Relatórios do painel:
+
+| Cenário | Testes ocultos | Tempo médio | Nuvem (entrada / saída) | Tokens locais | Custo da nuvem |
+|---|---|---|---|---|---|
+| A — Codex sozinho | 3/3 | 161,9 s | 1.817.716 / 14.672 | 0 | US$ 0,4563 (estimado pela tabela) |
+| B — Claude Code sozinho | 3/3 | 66 s | 1.266.325 / 19.286 | 0 | US$ 1,6890 (informado pelo CLI) |
+| C — Somente modelos locais | 0/3 | 959,8 s | 0 / 0 | 981.210 | US$ 0 |
+| D — Claude orquestra, local executa | 3/3 | 519,7 s | 852.793 / 15.850 | 564.124 | US$ 1,1506 (informado pelo CLI) |
+
+Leitura (uma rodada só):
+- D contra B: mesma nota, −33% de entrada da nuvem, −18% de saída e −32% de custo, mas 7,9× o tempo.
+  Por tarefa, em tokens da nuvem: g1 −34%, g2 −28%, g3 −38%.
+- A hipótese de que o D ganharia mais nas tarefas grandes não se confirmou: nas pequenas a economia foi
+  maior em proporção (−54% de entrada, −49% de custo, 2× o tempo). Em números absolutos, a entrada
+  economizada foi parecida (413 mil tokens nas grandes, 381 mil nas pequenas): o que cresceu com o tamanho foi
+  a revisão do Claude, que lê e confere mais código.
+- O modelo local sozinho tirou 0/3; o mesmo modelo, com o Claude planejando e revisando, passou 3/3.
+- **O C/g3 não vale**: terminou em 16 s, com 1.331 tokens locais (só o planejamento) e nenhum agente
+  executou. O caminho que explica esse sinal: uma tarefa do orquestrador local podia ser escalada para a
+  nuvem (o Claude conectado faz a nuvem parecer disponível) e o orquestrador local aprovava a tarefa escalada
+  sem ninguém ter trabalhado. Corrigido: as tarefas do orquestrador local não são mais escaladas, o
+  orquestrador local não aprova tarefa que nenhum agente executou, e o benchmark marca "sem execução" e guarda
+  o que aconteceu com cada tarefa (aparece ao passar o mouse no estado, na aba Relatórios). C/g1 (385 s) e
+  C/g2 (41 min, três tentativas) foram falhas de verdade do modelo local.
+- O custo do A é estimado pela tabela de preços (o Codex não informa custo): não compare direto com B e D.
+
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
 Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon

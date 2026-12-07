@@ -398,6 +398,19 @@ class Engine:
             self._workers[t["id"]] = asyncio.create_task(self._work(t["id"]), name=f"hx-task-{t['id']}")
             busy_projects.add(t["project_id"])
 
+    def _escalation_allowed(self, task: dict[str, Any]) -> bool:
+        """Escalar devolve a tarefa ao orquestrador da nuvem. Quando quem orquestra é o modelo local (o
+        cenário "só local", ou a contingência sem nuvem), não há ninguém na nuvem esperando a tarefa: ela
+        segue nos agentes locais, mesmo com o Claude Code ou o Codex conectados. Subtarefas herdam."""
+        t: dict[str, Any] = task
+        for _ in range(8):
+            if str(t.get("created_by") or "").startswith("orquestrador:local"):
+                return False
+            if not t.get("parent_id"):
+                break
+            t = self.store.get_task(t["parent_id"]) or {}
+        return bool(self.cloud_available())
+
     # ------------------------------------------------------------------ execução
     async def _work(self, task_id: str) -> None:
         cancel = self._cancel.setdefault(task_id, asyncio.Event())
@@ -427,7 +440,7 @@ class Engine:
                     agent = (self.store.get_agent(task["assigned_agent"]) if task.get("assigned_agent") else None)
                     cls = self.router.classify(task, project)
                     agent = agent or agent_for_specialty(self.store, cls["specialty"])
-                    route = self.router.decide(task, project, agent, attempt, self.cloud_available())
+                    route = self.router.decide(task, project, agent, attempt, self._escalation_allowed(task))
                     self.store.update_task(task_id, attempts=attempt, assigned_agent=route.agent_id,
                                            route=json.dumps(route.as_dict(), ensure_ascii=False),
                                            specialty=route.specialty, complexity=route.complexity,
