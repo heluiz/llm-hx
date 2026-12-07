@@ -3,19 +3,25 @@
 Cada tarefa tem o mesmo pedido para todos os cenários, os arquivos iniciais e TESTES OCULTOS:
 eles só entram na pasta depois que o cenário termina (em _hx_bench/), para ninguém ajustar o
 código aos testes nem apagá-los. Tudo usa só Python + pytest (já instalados na distro).
+
+Dois grupos: as 3 tarefas PEQUENAS (t1–t3, o conjunto de sempre e o padrão) e as 3 GRANDES
+(g1–g3, em suite_grandes.py), em que o trabalho dos agentes locais pesa mais.
 """
 
 from __future__ import annotations
+
+from .suite_grandes import TASKS_GRANDES
 
 CHECK_DIR = "_hx_bench"
 HIDDEN_CMD = f"python3 -m pytest -q -p no:cacheprovider {CHECK_DIR}"
 VISIBLE_CMD = f"python3 -m pytest -q -p no:cacheprovider --ignore={CHECK_DIR}"
 
-TASKS: list[dict] = [
+TASKS_PEQUENAS: list[dict] = [
     {
         "id": "t1-texto",
         "titulo": "Função nova com testes (simples)",
         "nivel": "simples",
+        "grupo": "pequena",
         "pedido": (
             "Crie o módulo texto.py com duas funções: (1) slugify(s) que converte um texto em slug: "
             "tudo minúsculo, sem acentos (á→a, ç→c, ã→a...), qualquer sequência de caracteres que não seja "
@@ -38,6 +44,7 @@ TASKS: list[dict] = [
         "id": "t2-carrinho",
         "titulo": "Correção de bugs sem mexer nos testes (média)",
         "nivel": "media",
+        "grupo": "pequena",
         "pedido": (
             "Os testes de test_carrinho.py estão falhando. Corrija carrinho.py para que todos passem, sem alterar "
             "os testes. Regras do negócio: o subtotal considera a quantidade de cada item; o cupom DESC10 dá 10% de "
@@ -94,6 +101,7 @@ TASKS: list[dict] = [
         "id": "t3-tarefas",
         "titulo": "Recurso novo em CLI com persistência e documentação (média/alta)",
         "nivel": "alta",
+        "grupo": "pequena",
         "pedido": (
             "Adicione ao tarefas.py: (1) a opção --concluir ID, que marca a tarefa como feita e imprime "
             "'concluida #ID' (se o ID não existir, imprime 'tarefa #ID não encontrada' na saída de erro e retorna "
@@ -169,13 +177,53 @@ TASKS: list[dict] = [
 ]
 
 
+TASKS: list[dict] = TASKS_PEQUENAS + TASKS_GRANDES
+
+# o que se digita para escolher um grupo (-Tarefas grandes, --tarefas pequenas); "todas" junta os dois
+GRUPOS = {"pequenas": "pequena", "pequena": "pequena", "grandes": "grande", "grande": "grande"}
+TODAS = ("todas", "todos")
+PADRAO = "pequenas"
+NOMES_GRUPOS = {"pequena": "Tarefas pequenas", "grande": "Tarefas grandes", "outra": "Outras tarefas"}
+
+
 def get(task_id: str) -> dict:
     for t in TASKS:
         if t["id"] == task_id:
             return t
-    raise KeyError(f"tarefa de benchmark desconhecida: {task_id}")
+    raise KeyError(f"tarefa de benchmark desconhecida: {task_id} (use pequenas, grandes, todas ou o id de uma tarefa)")
+
+
+def grupo_de(task_id: str) -> str:
+    for t in TASKS:
+        if t["id"] == task_id:
+            return t["grupo"]
+    return "outra"
+
+
+def ids_do_grupo(grupo: str) -> list[str]:
+    return [t["id"] for t in TASKS if t["grupo"] == grupo]
+
+
+def select(spec: list[str] | str | None) -> list[dict]:
+    """Ids e/ou grupos (pequenas, grandes, todas), na ordem pedida e sem repetir. Vazio = as pequenas."""
+    if isinstance(spec, str):
+        spec = spec.split(",")
+    itens = [str(x).strip() for x in (spec or []) if str(x).strip()]
+    escolhidas: list[dict] = []
+    for item in itens or [PADRAO]:
+        chave = item.lower()
+        if chave in TODAS:
+            grupo = TASKS
+        elif chave in GRUPOS:
+            grupo = [t for t in TASKS if t["grupo"] == GRUPOS[chave]]
+        else:
+            grupo = [get(item)]
+        for t in grupo:
+            if all(t["id"] != e["id"] for e in escolhidas):
+                escolhidas.append(t)
+    return escolhidas
 
 
 def public(task: dict) -> dict:
     """O que os scripts dos cenários A/B recebem (sem os testes ocultos)."""
-    return {k: task[k] for k in ("id", "titulo", "nivel", "pedido", "arquivos")}
+    return {k: task[k] for k in ("id", "titulo", "nivel", "grupo", "pedido", "arquivos")}

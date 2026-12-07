@@ -89,13 +89,17 @@ As peças:
 ---------------------------------------------------------------------
  MEDIR (BENCHMARKS)
 ---------------------------------------------------------------------
- "5-BENCHMARK-A-B-C-D" roda as mesmas 3 tarefas em 4 cenários:
+ "5-BENCHMARK-A-B-C-D" roda as mesmas tarefas em 4 cenários:
    A = Codex sozinho          B = Claude Code sozinho
    C = só modelos locais      D = nuvem orquestra, local executa
  e mostra tempo, tokens da nuvem e locais, custo e se passou nos
  testes ocultos. A, B e D gastam da sua assinatura. Precisa do LLM-HX
  aberto e do modelo ligado. O relatório também aparece na aba
- Relatórios. Para rodar só alguns:
+ Relatórios, com uma tabela para cada grupo de tarefas.
+ Por padrão roda as 3 tarefas pequenas. As 3 grandes (vários
+ arquivos, mais lógica; o trabalho dos agentes locais pesa mais):
+   5-BENCHMARK-A-B-C-D.bat -Tarefas grandes -TimeoutMin 60
+ Para rodar só alguns:
    5-BENCHMARK-A-B-C-D.bat -Cenarios B,D -Tarefas t1-texto
 
 

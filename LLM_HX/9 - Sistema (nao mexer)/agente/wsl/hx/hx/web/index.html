@@ -151,8 +151,14 @@
       <h3>Benchmarks (cenários A–D)</h3>
       <div class="card">
         <p class="small muted">A (Codex sozinho) e B (Claude Code sozinho) rodam no Windows pelo atalho <b>5-BENCHMARK</b>.
-          C e D rodam aqui. Todos são avaliados pelos mesmos testes ocultos; tokens e tempos são medidos.</p>
+          C e D rodam aqui. Todos são avaliados pelos mesmos testes ocultos; tokens e tempos são medidos.
+          Nas tarefas grandes o trabalho dos agentes locais pesa mais (no Windows: <b>-Tarefas grandes</b>).</p>
         <div class="row">
+          <select id="bench-grupo" title="Tarefas do benchmark">
+            <option value="pequenas">3 tarefas pequenas</option>
+            <option value="grandes">3 tarefas grandes</option>
+            <option value="todas">as 6 tarefas</option>
+          </select>
           <button class="btn" id="bench-c">Rodar C (só local)</button>
           <button class="btn" id="bench-d-claude">Rodar D (Claude Code → local)</button>
           <button class="btn" id="bench-d-codex">Rodar D (Codex → local)</button>

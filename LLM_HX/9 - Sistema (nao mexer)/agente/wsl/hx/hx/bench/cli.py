@@ -1,6 +1,7 @@
 """hx bench — roda os cenários C e D pela plataforma (que precisa estar aberta) e mostra o relatório.
 
-    hx bench                                   C e D (D com Claude Code), as 3 tarefas
+    hx bench                                   C e D (D com Claude Code), as 3 tarefas pequenas
+    hx bench --tarefas grandes --timeout 3600  as 3 tarefas grandes (o trabalho local pesa mais)
     hx bench --cenarios C --tarefas t1-texto   só o cenário local, uma tarefa
     hx bench --cenarios D --orquestrador codex
     hx bench --relatorio                       só imprime o relatório do que já foi medido
@@ -30,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="hx bench", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cenarios", default="C,D", help="C, D ou C,D")
     p.add_argument("--orquestrador", default="claude", help="orquestrador do cenário D: claude | codex | opencode")
-    p.add_argument("--tarefas", default="", help="ids separados por vírgula (padrão: todas)")
+    p.add_argument("--tarefas", default="",
+                   help="pequenas (padrão), grandes, todas ou ids separados por vírgula")
     p.add_argument("--timeout", type=float, default=2400, help="segundos por tarefa (padrão 2400)")
     p.add_argument("--relatorio", action="store_true", help="só mostra o relatório")
     p.add_argument("--json", action="store_true", help="relatório completo em JSON")

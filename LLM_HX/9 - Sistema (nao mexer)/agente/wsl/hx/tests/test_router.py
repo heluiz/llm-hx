@@ -14,6 +14,8 @@ from hx.engine.router import guess_specialty
     ("Configure o pipeline de CI/CD com GitHub Actions e Docker", "devops"),
     ("Corrija o bug em soma.py e rode os testes", "programacao"),
     ("Crie soma.py e test_soma.py com pytest", "programacao"),
+    ("Os testes estão falhando: encontre e corrija os erros no pacote loja/ e rode os testes", "programacao"),
+    ("Acrescente o método renovar e crie testes para ele", "programacao"),
 ])
 def test_especialidade(texto, esperado):
     assert guess_specialty(texto, texto) == esperado

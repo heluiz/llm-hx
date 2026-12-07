@@ -6,13 +6,14 @@
 # A e B trabalham numa pasta temporaria em %LOCALAPPDATA%\LLM-HX\bench, com as permissoes de
 # edicao do proprio CLI. A nota de qualidade de TODOS os cenarios vem dos mesmos testes ocultos,
 # rodados dentro da distro pela plataforma (mesmo Python para todos).
+# -Tarefas: pequenas (padrao, t1-t3), grandes (g1-g3, o trabalho local pesa mais), todas, ou ids.
 # Compativel com Windows PowerShell 5.1. Mantenha este arquivo so com ASCII.
 param(
     [string[]] $Cenarios = @('A', 'B', 'C', 'D'),
     [string[]] $Tarefas = @(),
     [string]   $Orquestrador = 'claude',
     [int]      $Port = 8077,
-    [int]      $MaxTurnos = 40,
+    [int]      $MaxTurnos = 100,
     [int]      $TimeoutMin = 40
 )
 $ErrorActionPreference = 'Stop'
@@ -37,6 +38,34 @@ function Invoke-Hx([string]$Method, [string]$Path, $Body = $null, [int]$TimeoutS
     $resp = Invoke-WebRequest @params
     $text = [System.Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray())
     return ($text | ConvertFrom-Json)
+}
+
+function Get-HxErrorText($ErrRecord) {
+    # a plataforma responde {"erro": "..."}; o PowerShell 5.1 e o 7 guardam o corpo em lugares diferentes
+    $text = ''
+    if ($ErrRecord.ErrorDetails -and $ErrRecord.ErrorDetails.Message) { $text = "$($ErrRecord.ErrorDetails.Message)" }
+    elseif ($ErrRecord.Exception.Response -is [System.Net.HttpWebResponse]) {
+        try { $text = (New-Object System.IO.StreamReader($ErrRecord.Exception.Response.GetResponseStream())).ReadToEnd() } catch { $text = '' }
+    }
+    if ($text) { try { return "$(($text | ConvertFrom-Json).erro)" } catch { return $text } }
+    return $ErrRecord.Exception.Message
+}
+
+function Get-BenchTasks([string[]]$Sel) {
+    # quem resolve a selecao (grupos e ids) e a plataforma: o mesmo codigo do "hx bench" e do painel
+    $query = [uri]::EscapeDataString(($Sel -join ','))
+    try { $suite = Invoke-Hx 'GET' "/api/bench/suite?selecao=$query" }
+    catch {
+        $err = $_
+        $code = 0
+        if ($err.Exception.Response) { try { $code = [int]$err.Exception.Response.StatusCode } catch { $code = 0 } }
+        if ($code -eq 400) { throw "Selecao de tarefas invalida ($($Sel -join ',')): $(Get-HxErrorText $err)" }
+        throw $err
+    }
+    if (-not $suite.PSObject.Properties['selecao']) {
+        throw 'A plataforma aberta ainda e a versao anterior (sem as tarefas grandes). Abra o 1-ABRIR-LLM-HX (ele atualiza e reinicia a plataforma) e rode o benchmark de novo.'
+    }
+    return @($suite.tarefas)
 }
 
 function Get-HwInfo {
@@ -167,9 +196,9 @@ function Invoke-Main {
     Write-Host '=== LLM-HX: benchmarks (A Codex | B Claude Code | C local | D nuvem->local) ===' -ForegroundColor Cyan
     $script:Hdr = @{ Authorization = "Bearer $(Get-ApiToken)" }
     try { $null = Invoke-Hx 'GET' '/api/health' } catch { throw "A plataforma nao respondeu na porta $Port. Abra o LLM-HX (1-ABRIR-LLM-HX) primeiro." }
-    $suite = Invoke-Hx 'GET' '/api/bench/suite'
-    $tasks = @($suite.tarefas | Where-Object { $Tarefas.Count -eq 0 -or $Tarefas -contains $_.id })
+    $tasks = @(Get-BenchTasks $Tarefas)
     if ($tasks.Count -eq 0) { throw 'Nenhuma tarefa de benchmark selecionada.' }
+    Write-Host ("Tarefas: {0}" -f (($tasks | ForEach-Object { $_.id }) -join ', '))
     $script:Hw = Get-HwInfo
     $script:Py = Get-PythonInfo
     Write-Host ("Maquina: {0} | {1} GB | GPU: {2}" -f $script:Hw.cpu, $script:Hw.ram_gb, ($script:Hw.gpus -join '; '))

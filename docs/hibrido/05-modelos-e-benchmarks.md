@@ -40,15 +40,33 @@ fora (ver ADR-004).
 | C | modelo local (planejador JSON) | agentes locais | plataforma (WSL) |
 | D | Claude Code ou Codex via MCP | agentes locais | plataforma (WSL) + CLI no Windows pela ponte |
 
-**Tarefas** (iguais para todos, em `hx/bench/suite.py`):
+**Tarefas** (iguais para todos, em `hx/bench/suite.py`), em dois grupos que o relatório mostra separados:
+
+*Pequenas* (o padrão, as mesmas da primeira rodada):
 
 1. `t1-texto` — função nova com testes (slugify + contagem de palavras).
 2. `t2-carrinho` — corrigir bugs sem alterar os testes (regras de negócio descritas no pedido).
 3. `t3-tarefas` — recurso novo numa CLI com persistência em JSON + README + testes.
 
+*Grandes* (`hx/bench/suite_grandes.py`; vários arquivos e mais lógica, para o trabalho delegado aos agentes
+locais pesar mais do que o custo fixo de orquestrar):
+
+4. `g1-estoque` — pacote `estoque/` com 4 módulos a partir de uma especificação: validações, saída sem
+   saldo, pedido "tudo ou nada" (o estoque volta ao estado anterior se um item falhar), desconto acima de
+   500 e CSV com erro apontando a linha. 10 testes ocultos.
+5. `g2-calculadora` — avaliador de expressões **sem eval** (analisador próprio): precedência e
+   associatividade do Python (`-2**2`, `2**-1`), variáveis, funções, erros com a posição do caractere e
+   linha de comando com código de saída. 20 testes ocultos.
+6. `g3-biblioteca` — código existente com 4 bugs e 5 testes falhando: achar e corrigir sem mudar as regras
+   escritas nos comentários, depois acrescentar renovação e relatório de atrasos. 5 testes ocultos.
+
 **Nota de qualidade:** testes **ocultos**, colocados na pasta `_hx_bench/` só depois que o cenário termina,
-rodados na mesma distro e com o mesmo Python para todos. As soluções de referência passam em 100% dos
-ocultos e o estado inicial falha (conferido).
+rodados na mesma distro e com o mesmo Python para todos. A suíte automatizada confere, para as 6 tarefas,
+que o estado inicial falha e que uma solução de referência (`tests/gabaritos_bench.py`) passa nos ocultos e
+nos visíveis (`tests/test_bench_tarefas.py`). Nas grandes, os ocultos também foram conferidos contra 16
+erros plausíveis (sem desfazer o pedido, desconto em 500, lista fora de ordem, `**` à esquerda, `eval`
+escondido, renovação contada de hoje...): todos reprovam. Foi assim que apareceu (e foi corrigido) um oculto
+fraco, que deixava passar `abaixo_do_minimo` sem ordenar porque os dados já vinham em ordem.
 
 **Métricas registradas por execução:** tempo de parede; tokens da nuvem (entrada/saída/cache) **medidos**
 — Claude pelo `usage` do resultado do CLI, Codex pela soma dos `turn.completed`; tokens locais **medidos**
@@ -59,8 +77,11 @@ intervenções humanas (aprovações pedidas); hardware (CPU, RAM, GPU, modelos 
 **Como rodar**
 
 - Tudo: `5 - Plataforma Hibrida\5-BENCHMARK-A-B-C-D.bat` (com o LLM-HX aberto e o modelo ligado).
+- Tarefas grandes: `5-BENCHMARK-A-B-C-D.bat -Tarefas grandes -TimeoutMin 60` (`-Tarefas` aceita `pequenas`,
+  o padrão, `grandes`, `todas` ou ids). O Claude Code sozinho (B) tem até 100 turnos (`-MaxTurnos`).
 - Só alguns: `5-BENCHMARK-A-B-C-D.bat -Cenarios B,D -Tarefas t1-texto`.
-- Só C/D pela distro: `hx bench --cenarios C,D --orquestrador claude` (ou os botões da aba **Relatórios**).
+- Só C/D pela distro: `hx bench --cenarios C,D --orquestrador claude --tarefas grandes` (ou os botões da aba
+  **Relatórios**, com a escolha do grupo ao lado).
 - Relatório: aba Relatórios, `hx bench --relatorio`, e um `.md` salvo em `%LOCALAPPDATA%\LLM-HX\bench`.
 
 **Cuidados para comparar de forma justa**
