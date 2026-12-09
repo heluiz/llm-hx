@@ -93,8 +93,14 @@ de abrir uma página.
    gpt-oss-20b-heretic     destravado (merge experimental): o menos
                            previsível; para testes, não para trabalho
                            sério no agente (atalho 8)
+   qwen4-35b-a3b           OFICIAL - Qwen 4 (dez/2026): o mais forte nos
+                           testes de agente; pensa antes de responder
+                           (atalho 9)
+   qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas,
+                           mas erra mais ao chamar ferramentas; melhor
+                           no chat (atalho 10)
 
- Os quatro últimos também baixam com o INSTALAR-ATUALIZAR. Antes
+ Os seis últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
  baixados", sem número; depois de baixados, ganham número sozinhos.
 

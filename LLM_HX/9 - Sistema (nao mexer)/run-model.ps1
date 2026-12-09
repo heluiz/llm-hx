@@ -4,7 +4,7 @@
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
 param(
     [Parameter(Mandatory = $true)] [string] $Dir,   # pasta do modelo dentro de C:\LLM\models
-    [ValidateSet('qwen', 'qwen4', 'gemma', 'coder', 'gptoss')] [string] $Preset = 'qwen',
+    [ValidateSet('qwen', 'qwen4', 'qwen4h', 'gemma', 'coder', 'gptoss')] [string] $Preset = 'qwen',   # qwen4h = Qwen4 Heretic
     [int] $Ctx = 32768,
     [switch] $Vision,
     [int] $Port = 8080
@@ -26,6 +26,10 @@ $modelFile = Get-ChildItem -Path $modelDir -Filter '*.gguf' |
     Sort-Object Length -Descending | Select-Object -First 1
 if (-not $modelFile) { throw "Nenhum modelo completo em $modelDir. Rode 0-INSTALAR.bat de novo." }
 $mmprojFile = Get-ChildItem -Path $modelDir -Filter '*mmproj*.gguf' | Select-Object -First 1
+# Adaptador LoRA opcional do Qwen4 Heretic (V2, 1.3 MB): tira as recusas que sobravam no raciocinio e em outros
+# idiomas. Para nao usar, apague ou renomeie o arquivo *-V2-DenseOnly.gguf da pasta do modelo.
+$loraFile = Get-ChildItem -Path $modelDir -Filter '*-V2-DenseOnly.gguf' | Select-Object -First 1
+$isQwen4 = ($Preset -like 'qwen4*')   # qwen4 e qwen4h carregam do mesmo jeito
 
 # Porta ocupada = outro modelo ja aberto.
 $portBusy = $null
@@ -49,7 +53,7 @@ if (Test-Path $tunedFile) {
         if ($null -ne $tunedCfg.kvq8) { $tunedKvQ8 = [bool]$tunedCfg.kvq8 }
         # Cache dos especialistas mais usados na placa (medido pelo OTIMIZAR; o fitTarget salvo ja reserva o espaco dele).
         if ($tunedCfg.moeCacheMiB -and ([int]$tunedCfg.moeCacheMiB -gt 0)) { $tunedArgs += @('--moe-cache-mib', "$([int]$tunedCfg.moeCacheMiB)") }
-        if ($tunedCfg.loadMode -and ($Preset -ne 'qwen4')) {
+        if ($tunedCfg.loadMode -and (-not $isQwen4)) {
             # Modo "RAM" so se houver memoria livre agora (ex.: NinjaTrader aberto pode consumir); senao usa mmap.
             $needMiB = [int]$tunedCfg.ramMiB + 2048
             $freeMiB = $null
@@ -80,13 +84,15 @@ $llamaArgs = @(
     '--log-file', (Join-Path $logDir "$Dir.log")    # copia do log em LLM_HX\logs (para diagnostico)
 )
 $llamaArgs += $tunedArgs
-if ($Preset -eq 'qwen4') {
+if ($isQwen4) {
     # Qwen4: a tabela de n-gramas (11,5 GB) fica no SSD e e lida aos pedacos - nada dela vai para a RAM fixa nem para a placa.
     $llamaArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')   # sem -ot: com ele o --fit desiste (veja tune.ps1)
     # Cache de contexto: o do Qwen4 ja e pequeno; q8_0 so se o OTIMIZAR achar mais rapido.
     if ($tunedKvQ8) { $llamaArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
     # MTP (o modelo adianta tokens e confere): padrao 1 token extra; o OTIMIZAR mede sem, 1 e 2.
+    # O Heretic vem sem a cabeca MTP no arquivo (e o autor recomenda sem MTP em 8 GB): padrao desligado.
     $mtpN = 1
+    if ($Preset -eq 'qwen4h') { $mtpN = 0 }
     if ($tunedMtp -ge 0) { $mtpN = $tunedMtp }
     if ($mtpN -gt 0) { $llamaArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
 } else {
@@ -103,6 +109,9 @@ if ($Preset -eq 'gemma') {
 } elseif ($Preset -eq 'qwen4') {
     # Qwen4 com raciocinio (recomendado pela Qwen): temperatura 1.0, top-p 0.95, top-k 20
     $llamaArgs += @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
+} elseif ($Preset -eq 'qwen4h') {
+    # Qwen4 Heretic: amostragem recomendada pelo autor (synthetic0x) junto com o adaptador V2
+    $llamaArgs += @('--temp', '0.7', '--top-p', '0.85', '--top-k', '20', '--min-p', '0.05')
 } else {
     $llamaArgs += @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
 }
@@ -114,7 +123,12 @@ if ($Vision) {
         Write-Host 'Aviso: projetor de visao (mmproj) nao encontrado; iniciando so com texto.' -ForegroundColor Yellow
     }
 }
-if ($Vision -and ($Preset -eq 'qwen4') -and $mmprojFile) {
+if ($loraFile) {
+    # So o nome do arquivo: o llama-server roda dentro da pasta do modelo, porque o formato ARQUIVO:ESCALA
+    # nao aceita o "C:" de um caminho completo.
+    $llamaArgs += @('--lora-scaled', "$($loraFile.Name):1.5")
+}
+if ($Vision -and $isQwen4 -and $mmprojFile) {
     # Video: o llama.cpp usa o ffmpeg e o ffprobe do PATH para tirar os quadros do video.
     if ((Get-Command 'ffmpeg' -ErrorAction SilentlyContinue) -and (Get-Command 'ffprobe' -ErrorAction SilentlyContinue)) {
         Write-Host 'Le texto, imagens e video.' -ForegroundColor Cyan
@@ -128,6 +142,7 @@ try {
 $sizeGb = [math]::Round($modelFile.Length / 1GB, 1)
 Write-Host "Modelo : $($modelFile.Name)  ($sizeGb GB)" -ForegroundColor Cyan
 Write-Host "Config : $tunedNote" -ForegroundColor Cyan
+if ($loraFile) { Write-Host "LoRA   : $($loraFile.Name) (escala 1.5, menos recusas)" -ForegroundColor Cyan }
 Write-Host "Chat   : http://127.0.0.1:$Port   (API compativel com OpenAI: http://127.0.0.1:$Port/v1)" -ForegroundColor Cyan
 Write-Host 'O navegador abre sozinho quando o modelo terminar de carregar.' -ForegroundColor Cyan
 Write-Host "Feche esta janela para descarregar o modelo e liberar RAM/VRAM.`n" -ForegroundColor Yellow
@@ -154,7 +169,12 @@ try {
 
 # llama-server escreve o log no stderr; isso nao e erro.
 $ErrorActionPreference = 'Continue'
-& $serverExe @llamaArgs
+if ($loraFile) {
+    Push-Location -LiteralPath $modelDir
+    try { & $serverExe @llamaArgs } finally { Pop-Location }
+} else {
+    & $serverExe @llamaArgs
+}
 $serverExit = $LASTEXITCODE
 if ($serverExit -ne 0) {
     Write-Host ''

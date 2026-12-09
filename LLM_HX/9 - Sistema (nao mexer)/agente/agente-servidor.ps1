@@ -68,7 +68,7 @@ if ($model.Tuned) {
     if ($model.Tuned.threads)   { $threadCount = "$($model.Tuned.threads)" }
     # Cache dos especialistas na placa (medido pelo OTIMIZAR; o fitTarget salvo ja reserva o espaco dele).
     if ($model.Tuned.moeCacheMiB -and ([int]$model.Tuned.moeCacheMiB -gt 0)) { $tunedArgs += @('--moe-cache-mib', "$([int]$model.Tuned.moeCacheMiB)") }
-    if ($model.Tuned.loadMode -and ($model.Preset -ne 'qwen4')) { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
+    if ($model.Tuned.loadMode -and ($model.Preset -notlike 'qwen4*')) { $tunedLoadMode = "$($model.Tuned.loadMode)"; $ramNeedMiB = [int]$model.Tuned.ramMiB + 2048 }
 }
 # RAM para guardar conversas ja lidas (o llama.cpp usaria 8 GB). Com 32 GB e o modelo de 21 GB, 2 GB bastam
 # e o resto fica para o modelo, a distro e o NinjaTrader.
@@ -91,17 +91,19 @@ $baseArgs = @(
     '--log-file', $srvLog
 )
 $baseArgs += $tunedArgs
-if ($model.Preset -eq 'qwen4') {
+if ($model.Preset -like 'qwen4*') {   # qwen4 e qwen4h (Heretic)
     # Qwen4: tabela de n-gramas no SSD (lida aos pedacos); cache de contexto e MTP conforme o OTIMIZAR.
     $baseArgs += @('--load-mode', 'mmap', '--lazy-mode', 'on')   # sem -ot: com ele o --fit desiste (veja tune.ps1)
     if ($model.Tuned -and $model.Tuned.kvq8) { $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0') }
     $mtpN = 1
+    if ($model.Preset -eq 'qwen4h') { $mtpN = 0 }   # Heretic: sem cabeca MTP no arquivo
     if ($model.Tuned -and ($null -ne $model.Tuned.mtp)) { $mtpN = [int]$model.Tuned.mtp }
     if ($mtpN -gt 0) { $baseArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
 } else {
     $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
 }
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
+$baseArgs += (Get-AgLoraArgs $model)   # adaptador LoRA, se houver (o servidor roda na pasta do modelo)
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
 
 $tplPaths = Get-AgTemplatePaths $model
@@ -121,6 +123,7 @@ function Get-StartArgs {
 if ($Simular) {
     Write-Host "Modelo  : $($model.Dir)  ($($model.SizeGb) GB)"
     Write-Host "Comando : `"$serverExe`" $(ConvertTo-AgArgString (Get-StartArgs))"
+    Write-Host "Pasta   : $($model.File.DirectoryName)"
     Write-Host "Molde   : $tplState (corrigido = aceita as mensagens de sistema do OpenCode e do Claude Code)"
     Write-Host ("Agora   : pausa do pregao = {0}; pausado por voce = {1}" -f (Test-AgPregao $cfg (Get-Date)), (Test-Path $AgPauseFlag))
     exit 0
@@ -225,7 +228,7 @@ $cooldownUntil = [datetime]::MinValue
                 if ((Test-Path $srvLog) -and ((Get-Item $srvLog).Length -gt 0)) {
                     Move-Item -LiteralPath $srvLog -Destination ($srvLog -replace '\.log$', '.anterior.log') -Force -ErrorAction SilentlyContinue
                 }
-                $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru `
+                $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru -WorkingDirectory $model.File.DirectoryName `
                     -RedirectStandardOutput $outFile -RedirectStandardError $errFile
                 try { $null = $srvProc.Handle } catch { }
                 Set-HxGpuChild $hxGpuLease $srvProc.Id

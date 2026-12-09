@@ -19,6 +19,8 @@ from .client import ChatClient, ModelError
 # Conhecimento prévio (antes de qualquer medição). Notas de 0 a 1 são só ponto de
 # partida: o histórico real de sucesso/falha substitui estes valores com o uso.
 _PRIORS: list[tuple[re.Pattern[str], dict[str, Any]]] = [
+    (re.compile(r"qwen4[-_.]?35b.*(heretic|abliterat|uncensored)", re.I),
+     {"family": "Qwen4 35B-A3B Heretic (sem censura)", "tools": 0.75, "code": 0.8, "reason": 0.75}),
     (re.compile(r"qwen4[-_.]?35b", re.I), {"family": "Qwen4 35B-A3B (MoE)", "tools": 0.85, "code": 0.85, "reason": 0.8}),
     (re.compile(r"qwen4[-_.]?27b", re.I), {"family": "Qwen4 27B", "tools": 0.85, "code": 0.85, "reason": 0.8}),
     (re.compile(r"qwen3\.[5-9][-_.]?35b|qwen36|qwen38", re.I), {"family": "Qwen3.x 35B-A3B (MoE)", "tools": 0.8, "code": 0.8, "reason": 0.75}),
