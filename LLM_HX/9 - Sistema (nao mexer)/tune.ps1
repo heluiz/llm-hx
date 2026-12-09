@@ -50,7 +50,8 @@ $modelList = @(
     @{ Dir = 'qwen3-coder-30b-a3b-heretic'; Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'gpt-oss-20b';                 Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'gpt-oss-20b-heretic';         Kind = 'moe'; Ctx = 32768 },
-    @{ Dir = 'qwen4-35b-a3b';               Kind = 'moe'; Ctx = 32768; Qwen4 = $true }
+    @{ Dir = 'qwen4-35b-a3b';               Kind = 'moe'; Ctx = 32768; Qwen4 = $true },
+    @{ Dir = 'qwen4-35b-a3b-heretic';       Kind = 'moe'; Ctx = 32768; Qwen4 = $true; NoMtp = $true }
 )
 $allModelCount = $modelList.Count
 if ($Only) {
@@ -143,7 +144,10 @@ function Measure-Config($Info, $ModelFile, [int]$FitMiB, [int]$Ubatch, [int]$Thr
         $srvArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
     }
     if ($MoeCache -gt 0) { $srvArgs += @('--moe-cache-mib', "$MoeCache") }
-    $srvProc = Start-Process -FilePath $serverExe -ArgumentList ($srvArgs -join ' ') -NoNewWindow -PassThru `
+    # Adaptador LoRA do Heretic, se houver: so o nome do arquivo (o servidor roda dentro da pasta do modelo).
+    $loraFile = Get-ChildItem -LiteralPath $ModelFile.DirectoryName -Filter '*-V2-DenseOnly.gguf' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($loraFile) { $srvArgs += @('--lora-scaled', "$($loraFile.Name):1.5") }
+    $srvProc = Start-Process -FilePath $serverExe -ArgumentList ($srvArgs -join ' ') -NoNewWindow -PassThru -WorkingDirectory $ModelFile.DirectoryName `
         -RedirectStandardOutput (Join-Path $logDir 'console-out.txt') -RedirectStandardError (Join-Path $logDir 'console-err.txt')
     try {
         if (-not (Wait-Ready $srvProc)) {
@@ -245,7 +249,9 @@ foreach ($info in $modelList) {
             $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads '' 0 $true
             [void]$results.Add($cand)
             if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }
-            foreach ($mtpTry in @(1, 2)) {
+            $mtpTries = @(1, 2)
+            if ($info.NoMtp) { $mtpTries = @() }   # Heretic: sem cabeca MTP no arquivo
+            foreach ($mtpTry in $mtpTries) {
                 $cand = Measure-Config $info $modelFile $winner.Fit $winner.Ub $winner.Threads '' $mtpTry $winner.KvQ8
                 [void]$results.Add($cand)
                 if ($cand.Ok -and ($cand.ScoreRaw -lt ($winner.ScoreRaw * 0.97))) { $winner = $cand }

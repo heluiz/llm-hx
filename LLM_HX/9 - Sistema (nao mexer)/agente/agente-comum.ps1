@@ -111,7 +111,7 @@ function Get-AgModelInfo([string]$DirName) {
     }
     elseif ($DirName -match '^qwen4') {
         $preset = 'qwen4'
-        if ($modificado) { $nota = 'Qwen 4 modificado (abliterated): erra mais nas ferramentas que o oficial' }
+        if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas, mas erra mais nas ferramentas que o oficial' }
         else { $nota = 'Qwen 4 oficial (dez/2026): o mais forte nos testes de agente; em avaliacao neste PC' }
     }
     elseif ($DirName -match 'coder') {
@@ -228,7 +228,17 @@ function Get-AgSamplingArgs([string]$PresetName) {
     if ($PresetName -eq 'coder') { return @('--temp', '0.7', '--top-p', '0.8', '--top-k', '20', '--repeat-penalty', '1.05') }
     if ($PresetName -eq 'gptoss') { return @('--temp', '1.0', '--top-p', '1.0', '--top-k', '0') }
     if ($PresetName -eq 'qwen4') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0') }
+    if ($PresetName -eq 'qwen4h') { return @('--temp', '0.7', '--top-p', '0.85', '--top-k', '20', '--min-p', '0.05') }
     return @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
+}
+
+# Adaptador LoRA opcional na pasta do modelo (Qwen4 Heretic V2, 1.3 MB). Vai so o nome do arquivo: o servidor
+# roda dentro da pasta do modelo, porque o formato ARQUIVO:ESCALA nao aceita o "C:" de um caminho completo.
+function Get-AgLoraArgs($ModelObj) {
+    $loraFile = Get-ChildItem -LiteralPath $ModelObj.File.DirectoryName -Filter '*-V2-DenseOnly.gguf' -File -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($loraFile) { return @('--lora-scaled', "$($loraFile.Name):1.5") }
+    return @()
 }
 
 # Monta a linha de argumentos com aspas onde precisa (Start-Process do PS 5.1 nao poe aspas sozinho).

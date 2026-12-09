@@ -154,7 +154,14 @@ $plan = @(
     # Vem em 2 arquivos: o modelo (~23.7 GB) e a tabela de n-gramas (~11.5 GB), que fica no SSD e e lida aos pedacos.
     # Leitor de imagens: ~0.9 GB. Precisa do llama.cpp b12973 ou mais novo (este instalador ja baixa o mais recente).
     @{ Repo = 'unsloth/Qwen4-35B-A3B-GGUF'; Dir = 'qwen4-35b-a3b';
-       Want = @('UD-Q4_K_M-00001-of-00002\.gguf$', 'UD-Q4_K_M-00002-of-00002\.gguf$', '^mmproj-F16\.gguf$') }
+       Want = @('UD-Q4_K_M-00001-of-00002\.gguf$', 'UD-Q4_K_M-00002-of-00002\.gguf$', '^mmproj-F16\.gguf$') },
+    # Qwen4-35B-A3B HERETIC (synthetic0x, dez/2026): o mesmo Qwen4 com as recusas removidas (abliteration, sem censura).
+    # SMX4_L = 4 bits ajustado ao hardware: ~19.5 GB de RAM em uso (menos que o Q4_K_M) e mais fiel ao original.
+    # O arquivo tem ~41.3 GB porque leva a tabela de n-gramas dentro; ela fica no SSD e e lida aos pedacos.
+    # + leitor de imagens (~0.9 GB) e o adaptador V2 (1.3 MB), que tira as recusas que sobravam no raciocinio e em
+    # outros idiomas. Vem sem a cabeca MTP. Erra mais nas ferramentas do agente que o oficial: melhor no chat (atalho 10).
+    @{ Repo = 'synthetic0x/Qwen4-35B-A3B-Heretic-GGUF'; Dir = 'qwen4-35b-a3b-heretic';
+       Want = @('Heretic-SMX4_L\.gguf$', '^mmproj-Qwen4-35B-A3B-Heretic-BF16\.gguf$', 'Heretic-V2-DenseOnly\.gguf$') }
 )
 
 $problems = 0
