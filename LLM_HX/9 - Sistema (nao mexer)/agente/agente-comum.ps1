@@ -232,6 +232,14 @@ function Get-AgSamplingArgs([string]$PresetName) {
     return @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
 }
 
+# Leitor de imagens (mmproj) do modelo para o servidor do agente. Padrao: ligado quando a pasta do modelo tem
+# o arquivo (le fotos e prints dos anexos); "visao": "desligada" no config.json desliga (economiza ~1 GB de RAM).
+function Get-AgMmproj($ModelObj, $CfgObj) {
+    if ((Get-AgCfgValue $CfgObj 'visao' 'auto') -eq 'desligada') { return $null }
+    return (Get-ChildItem -LiteralPath $ModelObj.File.DirectoryName -Filter '*mmproj*.gguf' -File -ErrorAction SilentlyContinue |
+        Sort-Object Name | Select-Object -First 1)
+}
+
 # Adaptador LoRA opcional na pasta do modelo (Qwen4 Heretic V2, 1.3 MB). Vai so o nome do arquivo: o servidor
 # roda dentro da pasta do modelo, porque o formato ARQUIVO:ESCALA nao aceita o "C:" de um caminho completo.
 function Get-AgLoraArgs($ModelObj) {

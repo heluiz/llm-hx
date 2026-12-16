@@ -30,18 +30,24 @@ MODEL_ID = "fake-coder"
 
 
 class FakeModel:
-    def __init__(self, scenarios: dict[str, Scenario]):
+    def __init__(self, scenarios: dict[str, Scenario], model_id: str = MODEL_ID, vision: bool = False,
+                 reasoning: str = ""):
         self.scenarios = scenarios
         self.requests: list[dict[str, Any]] = []
         self.server: uvicorn.Server | None = None
         self.port = 0
         self.reject_response_format = False  # simula servidor sem saída estruturada
+        self.model_id = model_id
+        self.vision = vision  # simula o llama-server com o leitor de imagens (mmproj)
+        self.reasoning = reasoning  # devolve este raciocínio (reasoning_content) em cada resposta
 
     # ------------------------------------------------------------------ respostas
     def _answer(self, body: dict[str, Any]) -> dict[str, Any]:
         self.requests.append(body)
         msgs = body.get("messages") or []
         prompt = next((m.get("content") or "" for m in msgs if m.get("role") == "user"), "")
+        if isinstance(prompt, list):  # pedido com imagem: o texto vem numa das partes
+            prompt = " ".join(p.get("text", "") for p in prompt if isinstance(p, dict))
         m = re.search(r"\[cenario:([\w-]+)\]", prompt)
         name = m.group(1) if m else "padrao"
         step = sum(1 for x in msgs if x.get("role") == "assistant")
@@ -54,12 +60,17 @@ class FakeModel:
                 "id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
                 "function": {"name": action[1], "arguments": json.dumps(action[2], ensure_ascii=False)}}]}
             finish = "tool_calls"
+        elif action[0] == "cortada":  # resposta cortada no limite de tokens (pensou demais)
+            message = {"role": "assistant", "content": ""}
+            finish = "length"
         else:
             message = {"role": "assistant", "content": action[1]}
             finish = "stop"
+        if self.reasoning and action[0] != "cortada":
+            message["reasoning_content"] = f"{self.reasoning} (passo {step})"
         prompt_tokens = len(json.dumps(msgs, ensure_ascii=False)) // 4
         return {"id": f"chatcmpl-{uuid.uuid4().hex[:8]}", "object": "chat.completion", "created": int(time.time()),
-                "model": MODEL_ID, "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+                "model": self.model_id, "choices": [{"index": 0, "message": message, "finish_reason": finish}],
                 "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 25,
                           "total_tokens": prompt_tokens + 25}, "_delay": delay}
 
@@ -68,10 +79,11 @@ class FakeModel:
             return JSONResponse({"status": "ok"})
 
         async def models(_: Request) -> JSONResponse:
-            return JSONResponse({"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]})
+            return JSONResponse({"object": "list", "data": [{"id": self.model_id, "object": "model"}]})
 
         async def props(_: Request) -> JSONResponse:
-            return JSONResponse({"default_generation_settings": {"n_ctx": 32768}, "build_info": "fake"})
+            return JSONResponse({"default_generation_settings": {"n_ctx": 32768}, "build_info": "fake",
+                                 "modalities": {"vision": self.vision, "audio": False}})
 
         async def chat(request: Request) -> JSONResponse:
             body = await request.json()

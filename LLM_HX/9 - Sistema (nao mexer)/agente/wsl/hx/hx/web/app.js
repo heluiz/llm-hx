@@ -11,7 +11,7 @@ const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString('pt-BR');
 
 let TOKEN = '';
 const S = { view: 'chat', project: localStorage.getItem('hx_project') || '', pickFirst: localStorage.getItem('hx_project') === null,
-  projects: [], tasks: [], agents: [], models: [],
+  projects: [], tasks: [], agents: [], models: [], pending: [],
   avail: {}, roles: {}, events: [], metrics: [], status: {}, ws: null, wsRetry: 0, refreshTimer: null };
 
 const STATES = { executando: 'executando', pendente: 'pendente', pronta: 'pronta', revisao: 'revisão', concluida: 'concluída',
@@ -35,6 +35,17 @@ async function api(method, path, body) {
   return data;
 }
 const GET = (p) => api('GET', p); const POST = (p, b = {}) => api('POST', p, b); const PUT = (p, b = {}) => api('PUT', p, b);
+const DEL = (p) => api('DELETE', p);
+// Envio de arquivo cru (application/octet-stream) com o nome na URL: sem multipart.
+async function uploadRaw(path, file) {
+  const r = await fetch(`${path}${path.includes('?') ? '&' : '?'}name=${encodeURIComponent(file.name)}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/octet-stream' }, body: file });
+  if (r.status === 401) { sessionStorage.removeItem('hx_token'); showLogin(); throw new Error('token inválido'); }
+  let data = null; try { data = await r.json(); } catch (e) { data = null; }
+  if (!r.ok) throw new Error(`${file.name}: ${(data && data.erro) || 'HTTP ' + r.status}`);
+  return data;
+}
+const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 const safe = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
 
 function showLogin() { $('#login').classList.remove('hidden'); $('#login-token').focus(); }
@@ -162,10 +173,51 @@ function appendLog(box, ev, max, filtered = false) {
 }
 
 // ------------------------------------------------------------------ CHAT
+const KIND_ICON = { imagem: '🖼', texto: '📄', binario: '⚙', documento: '📑', compactado: '🗜', video: '🎞', audio: '🔊', dados: '🗄' };
+function renderAttachments(list) {
+  const bar = $('#chat-attachments');
+  bar.classList.toggle('hidden', !list.length);
+  bar.innerHTML = list.length ? '<span class="label">anexos do projeto</span>' + list.map((a) => `<span class="chip" title="${esc(a.detail || a.kind)} · sha256 ${esc(String(a.sha256).slice(0, 16))}…">${KIND_ICON[a.kind] || '📎'} ${esc(a.name)} <small>${fmtBytes(a.size || 0)}</small> <a data-del-att="${esc(a.id)}" data-name="${esc(a.name)}" title="remover do projeto">✕</a></span>`).join('') : '';
+}
+function renderPending() {
+  const box = $('#chat-pending');
+  box.classList.toggle('hidden', !S.pending.length);
+  if (!S.pending.length) { box.innerHTML = ''; return; }
+  const hint = S.project ? 'vão junto da próxima mensagem (sem mensagem: só entram no projeto)' : 'vão junto da mensagem (o projeto novo já nasce com eles)';
+  box.innerHTML = '<span class="label">para enviar</span>' + S.pending.map((f, i) => `<span class="chip">📎 ${esc(f.name)} <small>${fmtBytes(f.size)}</small> <a data-unpend="${i}" title="tirar">✕</a></span>`).join('') + `<span class="small">${hint}</span>`;
+}
+function addPending(files) { for (const f of files) if (f) S.pending.push(f); renderPending(); }
+$('#chat-files').addEventListener('change', (e) => { addPending([...e.target.files]); e.target.value = ''; });
+$('#chat-pending').addEventListener('click', (e) => { const a = e.target.closest('[data-unpend]'); if (!a) return; S.pending.splice(Number(a.dataset.unpend), 1); renderPending(); });
+$('#chat-attachments').addEventListener('click', safe(async (e) => {
+  const a = e.target.closest('[data-del-att]'); if (!a || !S.project) return;
+  if (!confirm(`Remover o anexo ${a.dataset.name} do projeto?`)) return;
+  await DEL(`/api/projects/${encodeURIComponent(S.project)}/attachments/${encodeURIComponent(a.dataset.delAtt)}`);
+  toast('anexo removido'); renderView();
+}));
+// arrastar arquivos para o chat
+for (const el of [$('#chat-log'), $('#chat-form')]) {
+  el.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.classList.add('drop'); } });
+  el.addEventListener('dragleave', () => el.classList.remove('drop'));
+  el.addEventListener('drop', (e) => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); el.classList.remove('drop'); addPending([...e.dataTransfer.files]); });
+}
+// colar um print (Ctrl+V) no campo da mensagem
+$('#chat-input').addEventListener('paste', (e) => {
+  const items = [...((e.clipboardData && e.clipboardData.items) || [])].filter((it) => it.kind === 'file');
+  const files = items.map((it) => it.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  e.preventDefault();
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  addPending(files.map((f, i) => (f.name && f.name !== 'image.png') ? f
+    : new File([f], `print-${stamp}${i ? '-' + i : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+});
+
 RENDER.chat = async () => {
   const box = $('#chat-log');
-  if (!S.project) { box.innerHTML = '<div class="msg sys">Nenhum projeto selecionado: escreva o pedido e um projeto novo será criado.</div>'; return; }
+  renderPending();
+  if (!S.project) { renderAttachments([]); box.innerHTML = '<div class="msg sys">Nenhum projeto selecionado: escreva o pedido e um projeto novo será criado.</div>'; return; }
   const det = await GET(`/api/projects/${encodeURIComponent(S.project)}`);
+  renderAttachments(det.anexos || []);
   const runs = (det.orchestrator_runs || []).slice().reverse();
   const evs = await GET(`/api/events?project=${encodeURIComponent(S.project)}&limit=400`);
   const html = [];
@@ -191,13 +243,25 @@ $('#chat-log').addEventListener('click', safe(async (e) => {
 }));
 $('#chat-form').addEventListener('submit', safe(async (e) => {
   e.preventDefault();
-  const msg = $('#chat-input').value.trim(); if (!msg) return;
-  const body = { message: msg, project_id: S.project || null, orchestrator: $('#chat-orch').value || null };
+  const msg = $('#chat-input').value.trim();
+  if (!msg && !S.pending.length) return;
+  if (!msg) {  // só arquivos: entram no projeto atual, sem pedido ao orquestrador
+    if (!S.project) { toast('escreva o pedido: o projeto novo é criado junto com os anexos', true); return; }
+    while (S.pending.length) {
+      const f = S.pending[0]; toast(`enviando ${f.name}…`);
+      await uploadRaw(`/api/projects/${encodeURIComponent(S.project)}/attachments`, f);
+      S.pending.shift(); renderPending();
+    }
+    toast('anexado ao projeto'); renderView(); return;
+  }
+  const ids = [];
+  for (const f of S.pending) { toast(`enviando ${f.name}…`); ids.push((await uploadRaw('/api/uploads', f)).id); }
+  const body = { message: msg, project_id: S.project || null, orchestrator: $('#chat-orch').value || null, attachments: ids };
   if (!S.project) { body.project_name = $('#chat-project-name').value.trim() || null; body.classification = $('#chat-class').value; }
   const r = await POST('/api/chat', body);
-  $('#chat-input').value = '';
+  $('#chat-input').value = ''; S.pending = []; renderPending();
   if (r.project_id) { S.project = r.project_id; localStorage.setItem('hx_project', S.project); }
-  toast('enviado: ' + (r.chain || []).join(' → '));
+  toast('enviado: ' + (r.chain || []).join(' → ') + (r.anexos && r.anexos.length ? ` · ${r.anexos.length} anexo(s)` : ''));
   await refreshCore(); renderView();
 }));
 
@@ -312,13 +376,13 @@ RENDER.models = async () => {
     <div class="kv"><span>estado</span><span>${s.ok ? '<span class="dot ativo"></span>online' : '<span class="dot falha"></span>offline'}</span>
     <span>url</span><span class="mono">${esc(s.base_url)}</span><span>tipo</span><span>${esc(s.kind)}${s.router_mode ? ' (roteador)' : ''}</span>
     <span>latência</span><span>${fmt(s.latency_ms)} ms</span></div></div>`).join('') || '<div class="card">nenhum servidor configurado</div>';
-  $('#models-table').innerHTML = '<tr><th>modelo</th><th>servidor</th><th>estado</th><th>contexto</th><th>família</th><th>sucesso</th><th>tok/s</th><th></th></tr>' +
+  $('#models-table').innerHTML = '<tr><th>modelo</th><th>servidor</th><th>estado</th><th>contexto</th><th>visão</th><th>família</th><th>sucesso</th><th>tok/s</th><th></th></tr>' +
     (d.models || []).map((m) => `<tr><td class="mono">${esc(m.id)}</td><td>${esc(m.endpoint)}</td><td>${esc(m.status)}</td><td>${fmt(m.context)}</td>
-    <td>${esc((m.prior || {}).family)}</td><td>${m.perf && m.perf.success != null ? (m.perf.success * 100).toFixed(0) + '%' : '–'}</td><td>${m.perf && m.perf.tok_s ? m.perf.tok_s.toFixed(1) : '–'}</td>
+    <td title="o servidor carregou o leitor de imagens (mmproj)">${m.vision ? '✓ imagens' : '–'}</td><td>${esc((m.prior || {}).family)}</td><td>${m.perf && m.perf.success != null ? (m.perf.success * 100).toFixed(0) + '%' : '–'}</td><td>${m.perf && m.perf.tok_s ? m.perf.tok_s.toFixed(1) : '–'}</td>
     <td><button class="btn small" data-load="${esc(m.id)}">carregar</button> <button class="btn small" data-unload="${esc(m.id)}">descarregar</button></td></tr>`).join('');
   const cat = d.catalog || [];
-  $('#catalog-table').innerHTML = cat.length ? '<tr><th>pasta</th><th>arquivo</th><th>tamanho</th><th></th></tr>' + cat.map((m) => `<tr><td>${esc(m.dir)}</td><td class="mono">${esc(m.file || '')}</td>
-    <td>${m.size_gb ? m.size_gb.toFixed(1) + ' GB' : '–'}</td><td><button class="btn small" data-load="${esc(m.dir)}">usar este</button></td></tr>`).join('') :
+  $('#catalog-table').innerHTML = cat.length ? '<tr><th>pasta</th><th>arquivo</th><th>tamanho</th><th>visão</th><th></th></tr>' + cat.map((m) => `<tr><td>${esc(m.dir)}</td><td class="mono">${esc(m.file || '')}</td>
+    <td>${m.size_gb ? m.size_gb.toFixed(1) + ' GB' : '–'}</td><td>${m.vision ? '✓' : '–'}</td><td><button class="btn small" data-load="${esc(m.dir)}">usar este</button></td></tr>`).join('') :
     '<tr><td class="small">Sem catálogo: abra a plataforma pelo atalho do Windows para a ponte enviar a lista de C:\\LLM\\models.</td></tr>';
 };
 $('#view-models').addEventListener('click', safe(async (e) => {

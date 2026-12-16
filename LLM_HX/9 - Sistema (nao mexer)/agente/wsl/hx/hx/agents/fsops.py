@@ -16,11 +16,16 @@ Só usa a biblioteca padrão (roda com o python3 do sistema, sem o venv da plata
 
 from __future__ import annotations
 
+import base64
 import fnmatch
+import hashlib
+import io
 import json
 import os
 import re
+import struct
 import sys
+import zipfile
 from pathlib import Path
 
 MARK = "@@HXFS@@"
@@ -245,8 +250,347 @@ def op_detect_tests(j: Jail) -> dict:
     return {"command": ""}
 
 
+# ------------------------------------------------------------------ anexos do usuário
+# A plataforma grava os anexos na pasta do projeto COMO O AGENTE (como tudo aqui), mas o agente só lê:
+# a jaula das ferramentas dele trata anexos/ como somente leitura. Imagens e binários são abertos
+# aqui, como o agente, porque o arquivo pode ser hostil (amostra de malware, imagem malformada):
+# um decodificador explorado atinge o usuário do agente, nunca a plataforma.
+_PART = ".hxparcial"
+_IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"),
+                (b"GIF89a", "image/gif"), (b"BM", "image/bmp"))
+
+
+def _sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _under(j: Jail, rel: str, under: str) -> str:
+    """Caminho relativo normalizado que precisa ficar dentro de <under>/ (sem seguir links)."""
+    raw = str(rel or "").replace("\\", "/").strip().lstrip("/")
+    parts = [x for x in raw.split("/") if x not in ("", ".")]
+    if not parts or ".." in parts:
+        raise Denied(f"caminho inválido: {rel}")
+    norm = "/".join(parts)
+    base = (under or "").strip("/")
+    if base and not norm.startswith(base + "/"):
+        raise Denied(f"só dentro de {base}/: {rel}")
+    parent = j.resolve("/".join(parts[:-1]) or ".")
+    if base and j.rel(parent) != base and not j.rel(parent).startswith(base + "/"):
+        raise Denied(f"a pasta {base}/ não pode ser um link para outro lugar")
+    return norm
+
+
+def op_put(j: Jail, path: str, b64: str, part: int = 0, final: bool = True, under: str = "",
+           max_bytes: int = 200_000_000) -> dict:
+    """Grava bytes (base64) em partes: part=0 cria, as seguintes acrescentam; final=True põe o arquivo no
+    lugar de uma vez (os.replace troca um link simbólico em vez de segui-lo). O temporário é aberto com
+    O_NOFOLLOW: um link plantado no lugar dele faz a gravação falhar."""
+    norm = _under(j, path, under)
+    # a pasta é conferida (dentro do projeto, fora de .git/.hx/.agente); o nome final NÃO é seguido:
+    # se o agente plantou um link no lugar do anexo, o os.replace troca o link pelo arquivo
+    parent = j.resolve(os.path.dirname(norm) or ".")
+    target = parent / os.path.basename(norm)
+    rel = j.rel(parent)
+    rel = f"{rel}/{target.name}" if rel not in ("", ".") else target.name
+    for prot in j.protected:
+        if rel == prot.rstrip("/") or rel.startswith(prot):
+            raise Denied(f"pasta protegida: {prot}")
+    data = base64.b64decode(b64 or "", validate=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name("." + target.name + _PART)
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if int(part or 0) == 0 else os.O_APPEND)
+    fd = os.open(tmp, flags | getattr(os, "O_NOFOLLOW", 0), 0o644)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    size = os.lstat(tmp).st_size
+    if size > int(max_bytes):
+        os.unlink(tmp)
+        return {"text": f"erro: arquivo maior que o limite ({max_bytes} B)", "written": False}
+    if not final:
+        return {"written": False, "partial": size}
+    if target.is_dir() and not target.is_symlink():
+        os.unlink(tmp)
+        return {"text": f"erro: '{norm}' é uma pasta", "written": False}
+    os.chmod(tmp, 0o644)  # referência: nunca executável
+    os.replace(tmp, target)
+    return {"written": True, "rel": norm, "size": size, "sha256": _sha256_file(target)}
+
+
+def op_hashes(j: Jail, paths: list[str], under: str = "") -> dict:
+    """Tamanho e SHA-256 de cada arquivo (None se faltar, for pasta ou for um link simbólico)."""
+    out: dict[str, dict | None] = {}
+    for rel in paths or []:
+        try:
+            norm = _under(j, rel, under)
+            p = j.resolve(norm)
+        except Denied:
+            out[rel] = None
+            continue
+        raw = j.root / norm
+        if os.path.islink(raw) or not p.is_file():
+            out[rel] = None
+            continue
+        out[rel] = {"size": p.stat().st_size, "sha256": _sha256_file(p)}
+    return {"items": out}
+
+
+def op_remove(j: Jail, path: str, under: str) -> dict:
+    """Remove um arquivo (ou o link simbólico, sem segui-lo) dentro de <under>/."""
+    if not (under or "").strip("/"):
+        raise Denied("remover exige a pasta de origem")
+    norm = _under(j, path, under)
+    raw = j.root / norm
+    if os.path.islink(raw):
+        os.unlink(raw)
+        return {"removed": True}
+    p = j.resolve(norm)
+    if p.is_file():
+        p.unlink()
+        return {"removed": True}
+    return {"removed": False}
+
+
+def _sniff_image(head: bytes) -> str:
+    for magic, mime in _IMAGE_MAGIC:
+        if head.startswith(magic):
+            return mime
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def _image_size(head: bytes, mime: str) -> tuple[int, int] | None:
+    try:
+        if mime == "image/png" and head[12:16] == b"IHDR":
+            return struct.unpack(">II", head[16:24])
+        if mime == "image/gif":
+            return struct.unpack("<HH", head[6:10])
+    except struct.error:
+        return None
+    return None
+
+
+def op_image(j: Jail, path: str, max_side: int = 1280, max_bytes: int = 3_800_000) -> dict:
+    """Imagem pronta para o modelo: reduzida (lado maior <= max_side), girada pelo EXIF e sem os
+    metadados (GPS da foto não sai daqui). Sem o Pillow, manda a original se for pequena."""
+    p = j.resolve(path)
+    if not p.is_file():
+        return {"error": f"arquivo '{path}' não existe"}
+    with p.open("rb") as fh:
+        head = fh.read(64)
+    mime = _sniff_image(head)
+    if not mime:
+        return {"error": f"'{path}' não é uma imagem (png, jpg, gif, webp ou bmp)"}
+    size = p.stat().st_size
+    max_side = max(256, min(int(max_side or 1280), 4096))
+    try:
+        from PIL import Image, ImageOps  # python3-pil (vem com os extras do agente)
+    except ImportError:
+        Image = None  # noqa: N806
+    if Image is None:
+        if mime == "image/bmp" or size > int(max_bytes):
+            return {"error": f"imagem de {size} B: sem o Pillow (python3-pil) não dá para reduzir/converter"}
+        wh = _image_size(head, mime)
+        return {"mime": mime, "b64": base64.b64encode(p.read_bytes()).decode("ascii"), "resized": False,
+                "width": wh[0] if wh else None, "height": wh[1] if wh else None, "bytes": size}
+    Image.MAX_IMAGE_PIXELS = 90_000_000  # acima disso o Pillow recusa (bomba de descompressão)
+    try:
+        with Image.open(p) as src:
+            src.seek(0)  # GIF animado: primeiro quadro
+            im = ImageOps.exif_transpose(src)
+            w0, h0 = im.size
+            alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+            lossless = alpha or mime in ("image/png", "image/gif", "image/bmp")
+            side = max_side
+            for _ in range(4):
+                cur = im.copy()
+                if max(cur.size) > side:
+                    cur.thumbnail((side, side))
+                buf = io.BytesIO()
+                if lossless:
+                    cur.convert("RGBA" if alpha else "RGB").save(buf, "PNG")
+                    out_mime = "image/png"
+                    if buf.tell() > int(max_bytes) and not alpha:
+                        buf = io.BytesIO()
+                        cur.convert("RGB").save(buf, "JPEG", quality=90)
+                        out_mime = "image/jpeg"
+                else:
+                    cur.convert("RGB").save(buf, "JPEG", quality=88)
+                    out_mime = "image/jpeg"
+                if buf.tell() <= int(max_bytes):
+                    return {"mime": out_mime, "b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                            "width": cur.size[0], "height": cur.size[1], "resized": cur.size != (w0, h0),
+                            "original": [w0, h0], "bytes": buf.tell()}
+                side = int(side * 0.75)
+    except Exception as exc:  # noqa: BLE001 - imagem malformada: vira mensagem para o modelo
+        return {"error": f"não consegui abrir a imagem: {exc}"[:300]}
+    return {"error": "imagem grande demais mesmo reduzida"}
+
+
+_ELF_MACHINE = {3: "x86", 8: "MIPS", 20: "PowerPC", 21: "PowerPC64", 40: "ARM", 62: "x86-64", 183: "AArch64",
+                243: "RISC-V", 258: "LoongArch"}
+_PE_MACHINE = {0x14C: "x86", 0x8664: "x86-64", 0xAA64: "ARM64", 0x1C0: "ARM", 0x1C4: "ARMv7 (Thumb-2)"}
+
+
+def _elf(head: bytes) -> str:
+    bits = {1: "32 bits", 2: "64 bits"}.get(head[4], "?")
+    order = "<" if head[5] == 1 else ">"
+    etype, machine = struct.unpack(order + "HH", head[16:20])
+    kind = {1: "objeto relocável", 2: "executável", 3: "biblioteca/PIE (ET_DYN)", 4: "core dump"}.get(etype, f"tipo {etype}")
+    return f"ELF {bits}, {'little' if order == '<' else 'big'}-endian, {kind}, {_ELF_MACHINE.get(machine, f'máquina {machine}')}"
+
+
+def _pe(data: bytes) -> str:
+    try:
+        off = struct.unpack("<I", data[0x3C:0x40])[0]
+        if data[off:off + 4] != b"PE\0\0":
+            return "MZ (DOS) sem cabeçalho PE nos primeiros bytes"
+        machine, _nsec, _ts, _sym, _nsym, opt_size, chars = struct.unpack("<HHIIIHH", data[off + 4:off + 24])
+        opt = off + 24
+        magic = struct.unpack("<H", data[opt:opt + 2])[0]
+        plus = magic == 0x20B
+        sub = struct.unpack("<H", data[opt + 68:opt + 70])[0] if len(data) >= opt + 70 else 0
+        dd = opt + (112 if plus else 96)
+        clr = struct.unpack("<II", data[dd + 14 * 8:dd + 14 * 8 + 8]) if len(data) >= dd + 15 * 8 else (0, 0)
+        parts = ["PE32+" if plus else "PE32", _PE_MACHINE.get(machine, f"máquina 0x{machine:x}"),
+                 "DLL" if chars & 0x2000 else "executável",
+                 {2: "janela (GUI)", 3: "console", 1: "nativo/driver"}.get(sub, f"subsistema {sub}")]
+        if clr[1]:
+            parts.append(".NET (código gerenciado: dá para descompilar)")
+        return "Windows " + ", ".join(parts)
+    except (struct.error, IndexError):
+        return "MZ/PE com cabeçalho incompleto"
+
+
+def _identify(p: Path, head: bytes) -> tuple[str, str]:
+    mime = _sniff_image(head)
+    if mime:
+        return "imagem", mime
+    if head.startswith(b"\x7fELF") and len(head) >= 20:
+        return "binario", _elf(head)
+    if head.startswith(b"MZ"):
+        return "binario", _pe(head)
+    if head[:4] in (b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe"):
+        return "binario", "Mach-O (macOS/iOS)"
+    if head.startswith(b"\xca\xfe\xba\xbe") and len(head) >= 8:
+        n = struct.unpack(">I", head[4:8])[0]
+        return ("binario", f"Mach-O universal ({n} arquiteturas)") if n < 30 else ("binario", "classe Java (.class)")
+    if head.startswith(b"dex\n"):
+        return "binario", "Android DEX (bytecode Dalvik)"
+    if head.startswith(b"\0asm"):
+        return "binario", "WebAssembly"
+    if head.startswith(b"%PDF-"):
+        return "documento", "PDF"
+    if head.startswith(b"SQLite format 3\0"):
+        return "dados", "banco SQLite"
+    if head.startswith(b"PK\x03\x04") or head.startswith(b"PK\x05\x06"):
+        return "compactado", "ZIP"
+    for magic, name in ((b"\x1f\x8b", "gzip"), (b"\xfd7zXZ\0", "xz"), (b"7z\xbc\xaf\x27\x1c", "7-Zip"),
+                        (b"Rar!\x1a\x07", "RAR"), (b"BZh", "bzip2")):
+        if head.startswith(magic):
+            return "compactado", name
+    if head[4:8] == b"ftyp":
+        return "video", "MP4/MOV"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return "video", "Matroska/WebM"
+    if head[:4] == b"RIFF" and head[8:12] in (b"WAVE", b"AVI "):
+        return ("audio", "WAV") if head[8:12] == b"WAVE" else ("video", "AVI")
+    if head.startswith((b"ID3", b"OggS", b"fLaC")) or head[:2] in (b"\xff\xfb", b"\xff\xf3"):
+        return "audio", "áudio (MP3/OGG/FLAC)"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "texto", "texto UTF-16"
+    if b"\0" not in head:
+        try:
+            with p.open("rb") as fh:
+                sample = fh.read(65536)
+            sample.decode("utf-8")
+            return "texto", "texto UTF-8"
+        except UnicodeDecodeError as exc:
+            if exc.start > len(sample) - 4:  # caractere cortado no fim da amostra
+                return "texto", "texto UTF-8"
+            return "texto", "texto (não UTF-8)"
+    return "binario", "dados binários (formato não reconhecido)"
+
+
+def _hexdump(data: bytes) -> str:
+    lines = []
+    for i in range(0, len(data), 16):
+        row = data[i:i + 16]
+        hexs = " ".join(f"{b:02x}" for b in row)
+        txt = "".join(chr(b) if 32 <= b < 127 else "." for b in row)
+        lines.append(f"{i:08x}  {hexs:<47}  |{txt}|")
+    return "\n".join(lines)
+
+
+_ASCII = re.compile(rb"[\x20-\x7e]{6,}")
+_UTF16 = re.compile(rb"(?:[\x20-\x7e]\x00){6,}")
+
+
+def _strings(p: Path, max_n: int = 120, max_scan: int = 8_000_000) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    with p.open("rb") as fh:
+        data = fh.read(max_scan)
+    for rx, enc in ((_ASCII, "ascii"), (_UTF16, "utf-16-le")):
+        for m in rx.finditer(data):
+            s = m.group(0).decode(enc, errors="replace")[:200]
+            if s in seen:
+                continue
+            seen.add(s)
+            out.append(s)
+            if len(out) >= max_n:
+                return out
+    return out
+
+
+def op_inspect(j: Jail, path: str, max_strings: int = 120, preview_chars: int = 4000) -> dict:
+    """Ficha do arquivo para planejar sem executar nada: tipo (arquitetura de ELF/PE, .NET, APK...),
+    SHA-256, começo em hexadecimal e textos legíveis (strings), ou a prévia de um arquivo de texto."""
+    p = j.resolve(path)
+    if not p.is_file():
+        return {"error": f"arquivo '{path}' não existe"}
+    with p.open("rb") as fh:
+        head = fh.read(4096)
+    kind, detail = _identify(p, head)
+    out: dict = {"tamanho": p.stat().st_size, "sha256": _sha256_file(p), "tipo": kind, "detalhe": detail}
+    if kind == "texto":
+        enc = "utf-16" if detail == "texto UTF-16" else "utf-8"
+        with p.open("rb") as fh:
+            raw = fh.read(max(1000, int(preview_chars)) * 4)
+        text = raw.decode(enc, errors="replace")
+        out["previa"] = text[: int(preview_chars)]
+        out["cortado"] = len(text) > int(preview_chars) or p.stat().st_size > len(raw)
+        return out
+    out["hexdump"] = _hexdump(head[:256])
+    if kind == "compactado" and detail == "ZIP":
+        try:
+            with zipfile.ZipFile(p) as zf:
+                infos = zf.infolist()
+                names = {i.filename for i in infos}
+            if "AndroidManifest.xml" in names and any(n.endswith(".dex") for n in names):
+                out["detalhe"] = "APK (app Android)"
+            elif "META-INF/MANIFEST.MF" in names:
+                out["detalhe"] = "JAR (Java)"
+            elif "[Content_Types].xml" in names:
+                kinds = {"word/": "DOCX (Word)", "xl/": "XLSX (Excel)", "ppt/": "PPTX (PowerPoint)"}
+                out["detalhe"] = next((v for k, v in kinds.items() if any(n.startswith(k) for n in names)), "Office")
+            out["conteudo"] = [f"{i.filename} ({i.file_size} B)" for i in infos[:200]]
+            if len(infos) > 200:
+                out["conteudo"].append(f"...mais {len(infos) - 200} itens")
+        except (zipfile.BadZipFile, OSError, ValueError) as exc:
+            out["conteudo_erro"] = str(exc)[:200]
+    if kind in ("binario", "compactado", "dados", "documento"):
+        out["strings"] = _strings(p, max(10, min(int(max_strings), 400)))
+    return out
+
+
 OPS = {"list": op_list, "read": op_read, "cat": op_cat, "write": op_write, "edit": op_edit,
-       "search": op_search, "stat": op_stat, "detect_tests": op_detect_tests}
+       "search": op_search, "stat": op_stat, "detect_tests": op_detect_tests, "put": op_put, "hashes": op_hashes,
+       "remove": op_remove, "image": op_image, "inspect": op_inspect}
 
 
 def handle(root: str, req: dict) -> dict:
@@ -263,7 +607,7 @@ def handle(root: str, req: dict) -> dict:
         return {"ok": False, "denied": True, "error": str(exc)}
     except TypeError as exc:
         return {"ok": False, "error": f"argumentos inválidos: {exc}"}
-    except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
+    except (OSError, UnicodeError, ValueError, RuntimeError, struct.error) as exc:
         return {"ok": False, "error": str(exc)}
 
 

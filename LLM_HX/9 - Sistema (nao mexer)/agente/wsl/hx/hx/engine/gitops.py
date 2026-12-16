@@ -18,7 +18,9 @@ from pathlib import Path
 from ..agents.sandbox import Sandbox
 from ..agents.workspace import Workspace
 
-GITIGNORE_LINES = [".hx/", ".agente/", "__pycache__/", "*.pyc", ".pytest_cache/", "node_modules/", ".venv/"]
+# anexos/: arquivos de referência do usuário (binários, fotos) ficam fora do histórico; por estarem
+# ignorados, o "git clean" que desfaz uma tentativa também não os apaga
+GITIGNORE_LINES = [".hx/", ".agente/", "__pycache__/", "*.pyc", ".pytest_cache/", "node_modules/", ".venv/", "anexos/"]
 _SANDBOX: Sandbox | None = None
 _FLAGS = ["-c", "core.quotepath=off", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
           "-c", "user.name=LLM-HX", "-c", "user.email=hx@local", "-c", "core.hooksPath=/dev/null",

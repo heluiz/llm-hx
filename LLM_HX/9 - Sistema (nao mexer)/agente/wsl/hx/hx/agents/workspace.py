@@ -10,6 +10,7 @@ No modo same-user (desenvolvimento/testes) as mesmas funções rodam no próprio
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,23 @@ class Workspace:
                             max_bytes=max_bytes, only_if_missing=only_if_missing)
         if not r.get("ok"):
             raise PermissionError(r.get("error")) if r.get("denied") else OSError(r.get("error"))
+        return r
+
+    async def put_bytes(self, path: str, data: bytes, under: str, chunk: int = 8 << 20,
+                        max_bytes: int = 200_000_000) -> dict:
+        """Grava um arquivo binário em partes (o pedido vai em JSON pela entrada do fsops)."""
+        r: dict = {}
+        total = len(data)
+        starts = list(range(0, total, chunk)) or [0]
+        for i, off in enumerate(starts):
+            piece = data[off:off + chunk]
+            final = i == len(starts) - 1
+            r = await self.call("put", path=path, b64=base64.b64encode(piece).decode("ascii"), part=i, final=final,
+                                under=under, max_bytes=max_bytes)
+            if not r.get("ok"):
+                raise PermissionError(r.get("error")) if r.get("denied") else OSError(r.get("error"))
+            if final and not r.get("written"):
+                raise OSError(str(r.get("text") or "não gravou"))
         return r
 
     async def stat(self, *paths: str) -> dict[str, str | None]:

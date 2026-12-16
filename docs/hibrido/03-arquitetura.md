@@ -79,7 +79,9 @@ verificáveis, os agentes locais fazem, e ele revisa o resultado resumido (diff 
 (até 240 s, `any`/`all` — o padrão assíncrono evita o tempo-limite das ferramentas), `hx_task_result`,
 `hx_get_diff`, `hx_review_task` (aprovar ou devolver com retorno), `hx_cancel_task`, `hx_retry_task`,
 `hx_run_tests`, `hx_list_files`, `hx_read_file`, `hx_apply_patch` (ajuste pequeno do próprio orquestrador,
-com ponto de restauração), `hx_memory_search`, `hx_memory_add`, `hx_resources`, `hx_request_review`.
+com ponto de restauração), `hx_memory_search`, `hx_memory_add`, `hx_resources`, `hx_request_review`,
+`hx_list_attachments` e `hx_read_attachment` (anexos do usuário: imagem chega como imagem; binário, com a
+ficha de tipo/arquitetura/strings, sem executar).
 
 ## 3.5 O ciclo autônomo (os 15 passos pedidos)
 
@@ -110,6 +112,9 @@ apagados por tarefa (acima disso é desfeito). Tudo em `config.toml` (`[limits]`
   orquestrador é retomada (`--resume` / `codex exec resume`) quando possível.
 - O orquestrador **local** (o próprio modelo do llama.cpp planejando em JSON) é a contingência final:
   o trabalho continua mesmo sem nuvem.
+- Com um **Qwen4** ligado, o orquestrador **local com ferramentas** (`local-ferramentas`) roda o mesmo laço
+  de ferramentas `hx_*` que o Claude usa, no modelo local (planeja, delega, revisa, pede correção). Ele conta
+  como local: não habilita a escalada de tarefas para a nuvem.
 
 ## 3.7 Memória e retomada
 
@@ -134,6 +139,13 @@ apagados por tarefa (acima disso é desfeito). Tudo em `config.toml` (`[limits]`
 - **Sem servidor de modelo, as tarefas esperam na fila sem gastar tentativas** (pausa do pregão,
   PAUSADO ou janela fechada) e seguem sozinhas quando o servidor volta.
 - Métricas ao vivo de CPU/RAM/GPU/VRAM (Windows pela ponte; Linux por psutil/nvidia-smi).
+- **Perfil por família de modelo** (`llm/profiles.py`): variáveis de raciocínio que cada molde aceita (o do
+  Qwen4 valida `reasoning_effort` e a coerência com `enable_thinking`), amostragem recomendada, espaço de
+  resposta e devolução do `reasoning_content`. **Visão:** o registro lê `modalities.vision` do `/props`; o
+  servidor do agente carrega o `mmproj` na CPU quando o modelo tem um.
+- **Anexos do usuário:** cópia mestra na pasta de dados, cópia de trabalho em `anexos/` (só leitura para o
+  agente, conferida por SHA-256 antes de cada tarefa, fora do git); imagens e binários só são abertos como o
+  agente (`fsops`). Detalhes em `06-operacao.md` (6.5).
 
 ## 3.9 Computação distribuída (preparada, desligada)
 

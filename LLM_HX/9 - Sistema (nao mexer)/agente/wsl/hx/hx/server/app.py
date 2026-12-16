@@ -28,6 +28,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .. import __version__
 from ..agents.registry import SPECIALTIES, agent_states
+from ..attachments import AttachmentError
 from ..config import Config
 from ..engine import gitops
 from ..engine.engine import Engine, LimitError
@@ -239,7 +240,66 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         except ValueError as exc:
             return err(str(exc), 404)
         return ok({**snap, "tasks": [_task_view(t) for t in S.list_tasks(snap["projeto"]["id"])],
-                   "orchestrator_runs": S.list_orch_runs(snap["projeto"]["id"], 30)})
+                   "orchestrator_runs": S.list_orch_runs(snap["projeto"]["id"], 30),
+                   "anexos": E.attachments.list(snap["projeto"]["id"])})
+
+    # ------------------------------------------------------------------ anexos (arquivos de referência)
+    async def _raw_upload(request: Request) -> tuple[str, bytes] | JSONResponse:
+        """Corpo cru (application/octet-stream) + ?name=...: sem multipart, sem dependência a mais."""
+        limit = cfg.limits.max_attachment_bytes
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared = 0
+        if declared > limit:
+            return err(f"arquivo grande demais (limite {limit // (1024 * 1024)} MB)", 413)
+        name = str(request.query_params.get("name") or "").strip()
+        if not name:
+            return err("informe o nome do arquivo (?name=)")
+        data = await request.body()
+        if len(data) > limit:
+            return err(f"arquivo grande demais (limite {limit // (1024 * 1024)} MB)", 413)
+        return name, data
+
+    async def uploads(request: Request):
+        got = await _raw_upload(request)
+        if isinstance(got, JSONResponse):
+            return got
+        try:
+            meta = E.attachments.stage(*got)
+        except AttachmentError as exc:
+            return err(str(exc), 413 if "grande" in str(exc) else 400)
+        return ok(meta, 201)
+
+    async def project_attachments(request: Request):
+        p = S.get_project(request.path_params["pid"])
+        if not p:
+            return err("projeto não encontrado", 404)
+        if request.method == "GET":
+            return ok(E.attachments.list(p["id"]))
+        try:
+            if (request.headers.get("content-type") or "").startswith("application/json"):
+                b = await body(request)
+                rec = await E.attachments.attach_upload(p, str(b.get("upload_id") or ""), "usuario")
+            else:
+                got = await _raw_upload(request)
+                if isinstance(got, JSONResponse):
+                    return got
+                rec = await E.attachments.add(p, got[0], got[1], "usuario")
+        except AttachmentError as exc:
+            return err(str(exc), 413 if "grande" in str(exc) else 400)
+        except (OSError, PermissionError) as exc:
+            return err(f"não consegui gravar o anexo na pasta do projeto: {exc}", 500)
+        return ok(rec, 201)
+
+    async def project_attachment_delete(request: Request):
+        p = S.get_project(request.path_params["pid"])
+        if not p:
+            return err("projeto não encontrado", 404)
+        try:
+            return ok(await E.attachments.remove(p, request.path_params["aid"], "usuario"))
+        except AttachmentError as exc:
+            return err(str(exc), 404)
 
     async def tasks(request: Request):
         if request.method == "POST":
@@ -339,13 +399,23 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             return err("mensagem vazia")
         if E.state == "parado":
             return err("a plataforma está em parada de emergência: retome antes", 409)
+        uploads = [str(x) for x in (b.get("attachments") or []) if x][:20]
+        attached: list[str] = []
         try:
-            res = await plat.orch.start(msg, b.get("project_id") or None, b.get("orchestrator") or None,
+            project_id = b.get("project_id") or None
+            if uploads:
+                # os anexos entram no projeto ANTES do pedido: o orquestrador já os vê no estado inicial
+                project = await plat.orch.ensure_project(msg, project_id, b.get("project_name") or None,
+                                                         str(b.get("classification") or "interno"))
+                project_id = project["id"]
+                for uid in uploads:
+                    attached.append((await E.attachments.attach_upload(project, uid, "usuario"))["name"])
+            res = await plat.orch.start(msg, project_id, b.get("orchestrator") or None,
                                         new_project_name=b.get("project_name") or None,
                                         classification=str(b.get("classification") or "interno"))
-        except (ValueError, PermissionError) as exc:
+        except (ValueError, PermissionError, OSError) as exc:
             return err(str(exc))
-        return ok(res, 202)
+        return ok({**res, "anexos": attached}, 202)
 
     async def orch_runs(request: Request):
         return ok(S.list_orch_runs(request.query_params.get("project") or None, 50))
@@ -622,6 +692,9 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         Route("/api/health", health), Route("/api/status", status),
         Route("/api/projects", projects, methods=["GET", "POST"]),
         Route("/api/projects/{pid}", project_detail), Route("/api/projects/{pid}/git", project_git),
+        Route("/api/projects/{pid}/attachments", project_attachments, methods=["GET", "POST"]),
+        Route("/api/projects/{pid}/attachments/{aid}", project_attachment_delete, methods=["DELETE"]),
+        Route("/api/uploads", uploads, methods=["POST"]),
         Route("/api/tasks", tasks, methods=["GET", "POST"]), Route("/api/tasks/{tid}", task_detail),
         Route("/api/tasks/{tid}/diff", task_diff), Route("/api/tasks/{tid}/{action}", task_action, methods=["POST"]),
         Route("/api/agents", agents), Route("/api/agents/{aid}", agent_update, methods=["PUT"]),

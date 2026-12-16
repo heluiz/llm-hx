@@ -55,7 +55,7 @@ if ($Dir) {
     $model = $models[$pickNum - 1]
 }
 
-# ---------- argumentos (mesma base do run-model.ps1, com contexto do agente e sem visao)
+# ---------- argumentos (mesma base do run-model.ps1, com contexto do agente; visao se o modelo tiver o leitor)
 $port = [int]$cfg.porta
 $ctx  = [int]$cfg.contexto
 $threadCount = '8'
@@ -104,6 +104,14 @@ if ($model.Preset -like 'qwen4*') {   # qwen4 e qwen4h (Heretic)
 }
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
 $baseArgs += (Get-AgLoraArgs $model)   # adaptador LoRA, se houver (o servidor roda na pasta do modelo)
+# Visao (fotos e prints anexados as tarefas): o leitor de imagens fica na CPU (--no-mmproj-offload) e nao gasta
+# a VRAM do modelo; cada imagem usa no maximo visaoMaxTokens tokens (foto grande nao estoura o contexto).
+$mmprojFile = Get-AgMmproj $model $cfg
+$imgTokens = Get-AgCfgValue $cfg 'visaoMaxTokens' '1536'
+if ($mmprojFile) {
+    $baseArgs += @('--mmproj', $mmprojFile.FullName, '--no-mmproj-offload')
+    if ($imgTokens -match '^\d+$') { $baseArgs += @('--image-max-tokens', $imgTokens) }
+}
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
 
 $tplPaths = Get-AgTemplatePaths $model
@@ -124,6 +132,9 @@ if ($Simular) {
     Write-Host "Modelo  : $($model.Dir)  ($($model.SizeGb) GB)"
     Write-Host "Comando : `"$serverExe`" $(ConvertTo-AgArgString (Get-StartArgs))"
     Write-Host "Pasta   : $($model.File.DirectoryName)"
+    $visaoTxt = 'desligada (modelo sem leitor de imagens ou "visao": "desligada" no config.json)'
+    if ($mmprojFile) { $visaoTxt = "$($mmprojFile.Name) na CPU, ate $imgTokens tokens por imagem" }
+    Write-Host "Visao   : $visaoTxt"
     Write-Host "Molde   : $tplState (corrigido = aceita as mensagens de sistema do OpenCode e do Claude Code)"
     Write-Host ("Agora   : pausa do pregao = {0}; pausado por voce = {1}" -f (Test-AgPregao $cfg (Get-Date)), (Test-Path $AgPauseFlag))
     exit 0
@@ -162,6 +173,7 @@ try {
 $pausa = $cfg.pausaPregao
 Write-Host ''
 Write-Host "Modelo  : $($model.Dir)  ($($model.SizeGb) GB)  |  contexto $ctx tokens  |  porta $port" -ForegroundColor Cyan
+if ($mmprojFile) { Write-Host 'Visao   : le imagens (fotos e prints anexados; o leitor fica na CPU)' -ForegroundColor Cyan }
 if ($pausa -and $pausa.ativa) {
     Write-Host "Pregao  : desliga sozinho em $($pausa.dias), das $($pausa.inicio) as $($pausa.fim) (mude em 9 - Sistema\agente\config.json)" -ForegroundColor Cyan
 }

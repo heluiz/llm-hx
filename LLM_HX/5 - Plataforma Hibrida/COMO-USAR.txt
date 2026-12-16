@@ -61,6 +61,54 @@ As peças:
 
 
 ---------------------------------------------------------------------
+ ANEXOS: FOTOS, PRINTS E ARQUIVOS DE REFERÊNCIA
+---------------------------------------------------------------------
+ Para o projeto se basear ou comparar com alguma coisa ("faça a tela
+ igual a este print", "compare com este arquivo", "faça engenharia
+ reversa deste programa"):
+   - botão "Anexar arquivos" no Chat, ou arraste os arquivos para o
+     chat, ou cole um print com Ctrl+V no campo da mensagem;
+   - os arquivos vão junto da mensagem (projeto novo já nasce com
+     eles). Sem mensagem, só entram no projeto escolhido.
+ Ficam na pasta anexos\ do projeto, só leitura para os agentes (se
+ um agente apagar ou mudar, a plataforma restaura), e fora do git.
+ Cite o nome do arquivo no pedido: a tarefa que fala dele recebe a
+ imagem junto. Limite: 100 MB por arquivo, 40 por projeto.
+ Quem vê o quê:
+   - o Claude Code e o Codex olham o anexo pela ferramenta
+     hx_read_attachment: imagem chega como imagem; binário chega com
+     a ficha (tipo, arquitetura, .NET/APK, SHA-256, strings), sem
+     executar nada;
+   - os agentes locais leem os arquivos; com um modelo que enxerga
+     (Qwen4, Qwen3.6 oficial...) também veem as imagens e podem
+     comparar com um print do que geraram (ferramenta view_image);
+   - binário é analisado com file/strings e o REA (engenharia
+     reversa), nunca executado.
+ Projeto "sensível" ou "secreto": o conteúdo dos anexos não vai para
+ a nuvem (só o nome e o tamanho).
+
+
+---------------------------------------------------------------------
+ QWEN4 (OFICIAL OU HERETIC)
+---------------------------------------------------------------------
+ Ligue o modelo do agente com o qwen4-35b-a3b (oficial, o melhor nas
+ ferramentas) ou o qwen4-35b-a3b-heretic (sem censura) no
+ "4 - Agente\1-LIGAR-SERVIDOR" ou na aba Modelos -> "usar este".
+ O servidor já sobe com o leitor de imagens (aba Modelos: coluna
+ "visão").
+   - Orquestrado pelo Claude Code ou pelo Codex: escolha no Chat. Eles
+     sabem qual modelo está ligado e mandam tarefas do tamanho certo.
+   - Sozinho (sem nuvem): no Chat escolha "Modelo local com
+     ferramentas (Qwen4)": o próprio Qwen4 planeja, delega, revisa e
+     pede correções, como o Claude faria. O "Modelo local" (plano
+     fixo) continua valendo para os outros modelos.
+ A plataforma já usa o raciocínio do jeito que o Qwen4 pede (esforço
+ "low" nas tarefas simples e "high" nas difíceis ou repetidas), com a
+ amostragem recomendada e o raciocínio de cada passo devolvido ao
+ modelo. Ajustes -> raciocínio "nunca" desliga.
+
+
+---------------------------------------------------------------------
  SEGURANÇA E AUTONOMIA
 ---------------------------------------------------------------------
  supervisionado (padrão)  os agentes trabalham sozinhos no projeto e

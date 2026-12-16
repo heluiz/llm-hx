@@ -57,6 +57,8 @@ class Limits:
     max_output_chars: int = 12_000
     max_file_bytes: int = 400_000
     max_deleted_files_per_task: int = 20
+    max_attachment_bytes: int = 100 * 1024 * 1024  # anexo do usuário (foto, binário, documento)
+    max_attachments_per_project: int = 40
 
 
 @dataclass

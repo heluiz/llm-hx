@@ -49,10 +49,11 @@ class ModelInfo:
     context: int = 0
     prior: dict[str, Any] = field(default_factory=dict)
     perf: dict[str, Any] = field(default_factory=dict)
+    vision: bool = False  # o servidor carregou o leitor de imagens (mmproj): aceita imagens
 
     def as_dict(self) -> dict[str, Any]:
         return {"id": self.id, "endpoint": self.endpoint, "status": self.status, "context": self.context,
-                "prior": self.prior, "perf": self.perf}
+                "prior": self.prior, "perf": self.perf, "vision": self.vision}
 
 
 HostAction = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -69,15 +70,16 @@ class ModelRegistry:
         self.health: dict[str, dict[str, Any]] = {}
         self.host_action: HostAction | None = None  # ligado pela ponte com o Windows
         self._ready = (False, 0.0)
+        self._refreshed = 0.0
         for ep in cfg.endpoints:
             self._add_endpoint(ep)
 
     async def ready(self, max_age: float = 10.0) -> bool:
         """Algum servidor de modelo responde agora? (cache curto; usado pelo agendador para não
         gastar tentativas quando o servidor está desligado — ex.: pausa do pregão ou PAUSADO)"""
-        ok, ts = self._ready
+        prev_ok, ts = self._ready
         if time.monotonic() - ts < max_age:
-            return ok
+            return prev_ok
         ok = False
         for ep in self.cfg.endpoints:
             if not ep.enabled or ep.name not in self.clients:
@@ -89,8 +91,11 @@ class ModelRegistry:
             except Exception:  # noqa: BLE001
                 continue
         self._ready = (ok, time.monotonic())
-        if ok and not self.models:
-            try:  # o servidor voltou (ou subiu depois da plataforma): carrega a lista de modelos
+        # o servidor voltou (ou subiu depois da plataforma, ou trocou de modelo pelo 1-LIGAR-SERVIDOR): relê a
+        # lista. Sem isso o motor seguia com o nome e o perfil do modelo anterior — e as variáveis de raciocínio
+        # de um Qwen 3.x derrubam o molde do Qwen4. Com o servidor no ar, relê também a cada minuto.
+        if ok and (not self.models or not prev_ok or time.monotonic() - self._refreshed > 60):
+            try:
                 await self.refresh()
             except Exception:  # noqa: BLE001
                 pass
@@ -120,12 +125,15 @@ class ModelRegistry:
                                     "base_url": ep.base_url, "checked_at": time.time()}
             if ok:
                 ctx = 0
+                vision = False
+                vision_by_model: dict[str, bool] = {}
                 router_status: dict[str, str] = {}
                 if ep.kind == "llamacpp":
                     try:
                         props = await cli.get_json("/props")
                         ctx = int((props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx") or 0)
                         info["build"] = props.get("build_info", "")
+                        vision = bool((props.get("modalities") or {}).get("vision"))
                     except Exception:  # noqa: BLE001 — /props não existe em modo roteador
                         pass
                     try:
@@ -136,6 +144,9 @@ class ModelRegistry:
                                 st = st.get("value")
                             if st:
                                 router_status[m.get("id", "")] = str(st)
+                            mods = (m.get("architecture") or {}).get("input_modalities")
+                            if isinstance(mods, list):
+                                vision_by_model[m.get("id", "")] = "image" in mods
                         info["router_mode"] = bool(router_status)
                     except Exception:  # noqa: BLE001
                         pass
@@ -147,9 +158,11 @@ class ModelRegistry:
                 for mid in ids:
                     st = router_status.get(mid, "carregado" if not router_status else "descarregado")
                     st = {"loaded": "carregado", "unloaded": "descarregado", "loading": "carregando"}.get(st, st)
-                    found[mid] = ModelInfo(mid, ep.name, st, ctx, prior_for(mid), self.perf(mid))
+                    found[mid] = ModelInfo(mid, ep.name, st, ctx, prior_for(mid), self.perf(mid),
+                                           vision=vision_by_model.get(mid, vision))
             self.health[ep.name] = info
         self.models = found
+        self._refreshed = time.monotonic()
         return [m.as_dict() for m in found.values()]
 
     def list(self) -> list[dict[str, Any]]:
