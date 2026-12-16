@@ -60,6 +60,12 @@ class FakeModel:
                 "id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
                 "function": {"name": action[1], "arguments": json.dumps(action[2], ensure_ascii=False)}}]}
             finish = "tool_calls"
+        elif action[0] in ("tool_raw", "tool_cortada"):
+            # argumentos crus (JSON quebrado); "tool_cortada" = cortada no limite de tokens
+            message = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                "function": {"name": action[1], "arguments": action[2]}}]}
+            finish = "length" if action[0] == "tool_cortada" else "tool_calls"
         elif action[0] == "cortada":  # resposta cortada no limite de tokens (pensou demais)
             message = {"role": "assistant", "content": ""}
             finish = "length"
@@ -87,6 +93,15 @@ class FakeModel:
 
         async def chat(request: Request) -> JSONResponse:
             body = await request.json()
+            # como o llama-server: relê as chamadas antigas e recusa a conversa se uma tiver JSON quebrado
+            for m in body.get("messages") or []:
+                for tc in m.get("tool_calls") or []:
+                    try:
+                        json.loads((tc.get("function") or {}).get("arguments") or "{}")
+                    except ValueError as exc:
+                        self.requests.append(body)
+                        return JSONResponse({"error": {"code": 500, "message": f"Failed to parse tool call arguments "
+                                                                                f"as JSON: {exc}"}}, status_code=500)
             if self.reject_response_format and "response_format" in body:
                 self.requests.append(body)
                 return JSONResponse({"error": {"message": "response_format não suportado", "code": 400}}, status_code=400)

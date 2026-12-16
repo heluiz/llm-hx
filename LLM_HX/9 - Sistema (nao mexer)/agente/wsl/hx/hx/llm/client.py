@@ -25,6 +25,13 @@ class ToolCall:
     raw_arguments: str = ""
     parse_error: str = ""
 
+    def history_json(self) -> str:
+        """Argumentos para o histórico da conversa: sempre JSON válido. O llama-server relê as chamadas
+        antigas a cada pedido e recusa a conversa inteira (erro 500 em todos os pedidos seguintes) se uma
+        delas tiver JSON quebrado — por exemplo uma chamada cortada no limite de tokens no meio de uma
+        repetição. O texto cru fica só no aviso de erro devolvido ao modelo."""
+        return "{}" if self.parse_error else json.dumps(self.arguments, ensure_ascii=False)
+
 
 @dataclass
 class ChatResult:
@@ -38,6 +45,10 @@ class ChatResult:
     timings: dict[str, Any] = field(default_factory=dict)
     reasoning: str = ""
 
+
+# erro 500 que se repete igual a cada tentativa (pedido inválido, molde): repetir só atrasa
+_DETERMINISTIC_500 = re.compile(r"Failed to parse|parse error|chat template|jinja|raise_exception|"
+                                r"Conflicting thinking|Unexpected reasoning", re.I)
 
 _TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 _FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
@@ -148,7 +159,7 @@ class ChatClient:
         for attempt in range(self.retries + 1):
             try:
                 r = await self._client.post(self.base_url + "/chat/completions", json=payload)
-                if r.status_code >= 500 and attempt < self.retries:
+                if r.status_code >= 500 and attempt < self.retries and not _DETERMINISTIC_500.search(r.text[:2000]):
                     last_exc = ModelError(f"HTTP {r.status_code}: {r.text[:300]}")
                     await asyncio.sleep(2 * (attempt + 1))
                     continue

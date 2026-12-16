@@ -56,6 +56,9 @@ class Engine:
         self.external = {"opencode": ExternalExecutor("opencode", self.sandbox),
                          "claude-local": ExternalExecutor("claude-local", self.sandbox)}
         self.attachments = Attachments(cfg, store, self.sandbox, bus, audit)
+        # motivo de o servidor do modelo estar desligado de propósito (a ponte do Windows sabe); o gerente
+        # dos orquestradores liga isto
+        self.pause_reason: Callable[[], str] = lambda: ""
         self.router = Router(store, registry, {k: v.available() for k, v in self.external.items()})
         self._workers: dict[str, asyncio.Task] = {}
         self._cancel: dict[str, asyncio.Event] = {}
@@ -385,8 +388,9 @@ class Engine:
             if ok:
                 self.bus.publish("modelo", "servidor do modelo local de volta: retomando a fila")
             else:
-                self.bus.publish("modelo", "servidor do modelo local fora do ar (desligado, pausado ou na pausa do "
-                                 "pregão): as tarefas esperam na fila sem gastar tentativas", "warn")
+                why = self.pause_reason() or "desligado, pausado ou na pausa do pregão"
+                self.bus.publish("modelo", f"servidor do modelo local fora do ar ({why}): as tarefas esperam na fila "
+                                 "sem gastar tentativas", "warn")
         return ok
 
     def _promote(self) -> None:

@@ -14,7 +14,7 @@ import re
 import time
 from typing import Any
 
-from ..agents.native import NUDGE_CUT, compact
+from ..agents.native import NUDGE_CUT, NUDGE_CUT_TOOL, compact
 from ..agents.tools import image_part
 from ..llm.client import ChatClient, ModelError
 from ..llm.profiles import model_profile
@@ -100,6 +100,28 @@ def parse_plan(text: str) -> list[dict[str, Any]]:
     return []
 
 
+WAITING_MSG = ("o servidor do modelo local saiu do ar (pausa do pregão, PAUSADO ou janela fechada): "
+               "esperando ele voltar para continuar de onde parou")
+
+
+async def local_available(reg: Any, check: Any = None) -> tuple[bool, str]:
+    """Disponibilidade de um orquestrador que roda no modelo local. Com o servidor desligado de propósito
+    (pausa do pregão, PAUSADO) ele continua "disponível": o pedido espera o servidor voltar, como as tarefas."""
+    up = await reg.ready()
+    try:
+        ep, model = reg.resolve(None)
+    except ModelError as exc:
+        if not up:
+            return True, "servidor do modelo local desligado agora: o pedido espera ele voltar"
+        return False, str(exc)
+    bad = check(model) if check else ""
+    if bad:
+        return False, bad
+    if not up:
+        return True, f"{model}: servidor desligado agora (o pedido espera ele voltar)"
+    return True, f"{model} @ {ep}"
+
+
 class LocalOrchestrator(Orchestrator):
     id = "local"
     name = "Modelo local"
@@ -110,14 +132,7 @@ class LocalOrchestrator(Orchestrator):
         self.max_tasks = max_tasks
 
     async def available(self) -> tuple[bool, str]:
-        reg = self.tools.engine.registry
-        if not reg.models:
-            await reg.refresh()
-        try:
-            ep, model = reg.resolve(None)
-        except ModelError as exc:
-            return False, str(exc)
-        return True, f"{model} @ {ep}"
+        return await local_available(self.tools.engine.registry)
 
     async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
         emit = on_line or (lambda s: None)
@@ -132,7 +147,8 @@ class LocalOrchestrator(Orchestrator):
         emit(f"planejando com {model}…")
         tasks: list[dict[str, Any]] = []
         constrained = True
-        for attempt in range(3):
+        attempt = 0
+        while attempt < 3:
             msgs = [{"role": "user", "content": PLAN.format(max_tasks=self.max_tasks, request=prompt, snapshot=snap)}]
             try:
                 async with reg.slot(ep):
@@ -140,11 +156,22 @@ class LocalOrchestrator(Orchestrator):
                     out = await client.chat(model, msgs, temperature=0.2, max_tokens=4096,
                                             extra=plan_extra(self.max_tasks) if constrained else None)
             except ModelError as exc:
+                if not await reg.ready(max_age=0):
+                    # o servidor sumiu (pausa do pregão às 9h, PAUSADO): não é falta de saída estruturada
+                    emit(WAITING_MSG)
+                    if await reg.wait_ready(cancel):
+                        emit("servidor de volta: planejando")
+                        continue
+                    if cancel is not None and cancel.is_set():
+                        return OrchResult(status="cancelado")
+                    return OrchResult(status="indisponivel", error=str(exc))
                 if constrained and attempt == 0:
                     constrained = False  # servidor sem suporte a esquema/gramática: tenta do jeito simples
                     emit("servidor sem saída estruturada; planejando sem esquema")
+                    attempt += 1
                     continue
                 return OrchResult(status="indisponivel", error=str(exc))
+            attempt += 1
             r.input_tokens += out.prompt_tokens
             r.output_tokens += out.completion_tokens
             tasks = prune_plan(parse_plan(out.content))
@@ -159,10 +186,15 @@ class LocalOrchestrator(Orchestrator):
         emit(f"{len(ids)} tarefa(s) delegada(s) aos agentes locais")
         deadline = time.monotonic() + timeout
         retried: set[str] = set()
+        last = time.monotonic()
         while time.monotonic() < deadline:
             if cancel is not None and cancel.is_set():
                 r.status = "cancelado"
                 return r
+            now = time.monotonic()
+            if not await reg.ready():
+                deadline += now - last  # servidor desligado (pausa do pregão): o tempo parado não conta
+            last = now
             open_ids = [i for i in ids if (engine.store.get_task(i) or {}).get("status") not in FINAL_STATES
                         and (engine.store.get_task(i) or {}).get("status") != REVIEW]
             if open_ids:
@@ -256,11 +288,12 @@ class ToolLoopOrchestrator(Orchestrator):
                 return r
             msgs.append({"role": "assistant", "content": out.content or "",
                          "tool_calls": [{"id": tc.id, "type": "function",
-                                         "function": {"name": tc.name, "arguments": tc.raw_arguments or "{}"}}
+                                         "function": {"name": tc.name, "arguments": tc.history_json()}}
                                         for tc in out.tool_calls]})
             for tc in out.tool_calls:
                 emit(f"→ {tc.name} {json.dumps(tc.arguments, ensure_ascii=False)[:120]}")
-                res = await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}")
+                res = ({"erro": f"{tc.parse_error}: nada executado; mande os argumentos como JSON válido"}
+                       if tc.parse_error else await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}"))
                 msgs.append({"role": "tool", "tool_call_id": tc.id,
                              "content": json.dumps(res, ensure_ascii=False, default=str)[:20000]})
             await asyncio.sleep(0)
@@ -282,16 +315,10 @@ class LocalToolLoopOrchestrator(Orchestrator):
         self.tools = tools
 
     async def available(self) -> tuple[bool, str]:
-        reg = self.tools.engine.registry
-        if not reg.models:
-            await reg.refresh()
-        try:
-            ep, model = reg.resolve(None)
-        except ModelError as exc:
-            return False, str(exc)
-        if not model_profile(model).is_qwen4:
-            return False, f"feito para o Qwen4 (carregado agora: {model}); com outro modelo use o 'Modelo local'"
-        return True, f"{model} @ {ep}"
+        return await local_available(
+            self.tools.engine.registry,
+            lambda m: "" if model_profile(m).is_qwen4 else
+            f"feito para o Qwen4 (carregado agora: {m}); com outro modelo use o 'Modelo local'")
 
     async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
         emit = on_line or (lambda s: None)
@@ -331,11 +358,29 @@ class LocalToolLoopOrchestrator(Orchestrator):
                     out = await client.chat(model, msgs, tools=schemas, temperature=temperature,
                                             max_tokens=max_tokens, extra=extra)
             except ModelError as exc:
+                if not await reg.ready(max_age=0):
+                    # o servidor saiu do ar no meio (pausa do pregão às 9h, PAUSADO): espera e repete o passo
+                    emit(WAITING_MSG)
+                    t_wait = time.monotonic()
+                    if await reg.wait_ready(cancel):
+                        t_end += time.monotonic() - t_wait  # a espera não conta no tempo do orquestrador
+                        emit("servidor de volta: continuando")
+                        continue
+                    r.status = "cancelado" if cancel is not None and cancel.is_set() else "indisponivel"
+                    r.error = str(exc)
+                    return r
                 r.status, r.error = "indisponivel", str(exc)
                 return r
             r.turns += 1
             r.input_tokens += out.prompt_tokens
             r.output_tokens += out.completion_tokens
+            if out.tool_calls and out.finish_reason == "length" and cuts < 2:
+                # chamada cortada no limite (argumento grande ou repetição): nada roda, pede de novo
+                cuts += 1
+                msgs.append({"role": "assistant", "content": out.content or "(chamada de ferramenta cortada)"})
+                msgs.append({"role": "user", "content": NUDGE_CUT_TOOL})
+                emit("chamada de ferramenta cortada no limite de tokens: nada executado, pedindo de novo")
+                continue
             if not out.tool_calls:
                 if out.finish_reason == "length" and cuts < 2:
                     cuts += 1
@@ -347,7 +392,7 @@ class LocalToolLoopOrchestrator(Orchestrator):
                 return r
             cuts = 0
             asst: dict[str, Any] = {"role": "assistant", "content": out.content or "", "tool_calls": [
-                {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.raw_arguments or "{}"}}
+                {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.history_json()}}
                 for tc in out.tool_calls]}
             if prof.reasoning_roundtrip and out.reasoning:
                 asst["reasoning_content"] = out.reasoning  # o Qwen4 mantém o raciocínio entre os passos
@@ -355,7 +400,9 @@ class LocalToolLoopOrchestrator(Orchestrator):
             seen: list[tuple[str, dict[str, Any]]] = []
             for tc in out.tool_calls:
                 emit(f"→ {tc.name} {json.dumps(tc.arguments, ensure_ascii=False)[:120]}")
-                res = await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}", keep_image=vision)
+                res = ({"erro": f"{tc.parse_error}: nada executado; mande os argumentos como JSON válido"}
+                       if tc.parse_error else
+                       await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}", keep_image=vision))
                 img = res.pop("_imagem", None) if isinstance(res, dict) else None
                 if img:
                     seen.append((str(res.get("nome") or "anexo"), image_part(str(img["mime"]), str(img["b64"]))))

@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 16/12/2026 (Qwen4 e anexos do usuário).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 16/12/2026 (Qwen4, anexos do usuário e espera na pausa do pregão).
 
 ## Fases
 
@@ -116,6 +116,24 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   script do Windows também ficou mais robusto: salva o relatório mesmo se perder o acompanhamento de C/D,
   impede o PC de suspender durante a rodada, não deixa um clique na janela pausar o script e avisa sobre a
   pausa do pregão (pula C/D se ela já estiver valendo).
+
+## Pausa do pregão e chamadas cortadas (16/12/2026, à tarde)
+
+Primeiro uso real com o Qwen4 Heretic no Predator: a tarefa do projeto rodou (32 tokens/s, leitor de imagens
+carregado), mas o log mostrou duas falhas, agora corrigidas.
+- **Pausa do pregão:** às 9h o servidor do modelo desliga (`pausaPregao`). Os orquestradores locais caíam
+  como “indisponível” e o pedido passava pela cadeia até falhar. Agora o pedido a um orquestrador local
+  **espera o servidor voltar** (estado `aguardando_modelo`, com o motivo que a ponte manda — “pausa do pregao
+  (volta as 13:30)”, “pausado por voce”) e começa sozinho; se o servidor cai no meio, o orquestrador espera
+  e repete o passo, e o tempo parado não conta no limite. O “Modelo local” não confunde mais servidor
+  desligado com “sem saída estruturada”.
+- **Chamada cortada envenenando a conversa:** o modelo entrou num laço de repetição dentro de um argumento
+  até o limite de 16 384 tokens (8 minutos). A chamada cortada ia para o histórico com JSON quebrado e o
+  llama-server recusava todos os pedidos seguintes da conversa (erro 500). Agora chamada cortada não roda (o
+  modelo é avisado para mandar de novo, mais curta), o histórico só leva JSON válido e erro 500 que se repete
+  igual não é tentado de novo.
+- O modelo de mentira dos testes passou a recusar JSON quebrado no histórico, como o llama-server. Suíte: 124
+  passando, 2 ao vivo pulados.
 
 ## Qwen4 e anexos (16/12/2026)
 

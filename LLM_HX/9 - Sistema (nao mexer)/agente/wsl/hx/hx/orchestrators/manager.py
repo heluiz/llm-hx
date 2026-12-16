@@ -22,6 +22,9 @@ from .base import HostRunner, LocalRunner, OrchResult, Orchestrator
 from .cli import ClaudeCodeOrchestrator, CodexOrchestrator, OpenCodeOrchestrator
 from .local import LocalOrchestrator, LocalToolLoopOrchestrator, ToolLoopOrchestrator
 
+# pedido a um orquestrador local com o servidor do modelo desligado (pausa do pregão, PAUSADO): espera
+WAITING_MODEL = "aguardando_modelo"
+
 ROLE_REVIEW = """Você é o REVISOR do LLM-HX. Revise a entrega da tarefa {task_id} (use hx_task_result e,
 se precisar, hx_get_diff). Confira o pedido, os critérios de aceite e os testes. Termine chamando
 hx_review_task com approve=true, ou approve=false e um retorno objetivo do que corrigir."""
@@ -86,6 +89,7 @@ class OrchestratorManager:
         engine.cloud_available = lambda: any(v.get("available") and v.get("source") != "local"
                                              for v in self._avail_cache[1].values())
         engine.on_emergency.append(self.kill_all)
+        engine.pause_reason = self.pause_reason
         tools.orchestrators = self
 
     def recover(self) -> int:
@@ -94,13 +98,41 @@ class OrchestratorManager:
         mandando outra mensagem (o orquestrador recebe o estado do projeto)."""
         n = 0
         for r in self.store.list_orch_runs(None, 500):
-            if r["status"] == RUNNING:
+            if r["status"] in (RUNNING, WAITING_MODEL):
                 self.store.update_orch_run(r["id"], status="interrompida", finished_at=time.time(),
                                            error="interrompida (reinício da plataforma); mande 'continue' para retomar")
                 self.bus.publish("orquestrador", f"execução {r['id']} interrompida pelo reinício — as tarefas seguem na fila",
                                  "warn", r["project_id"], data={"run": r["id"], "resposta": ""})
                 n += 1
         return n
+
+    def pause_reason(self) -> str:
+        """Por que o servidor do modelo está desligado de propósito, segundo a ponte do Windows
+        ("pausa do pregao (volta as 13:30)", "pausado por voce"...). Vazio se a ponte não sabe."""
+        m = self.bridge.metrics or {}
+        if time.time() - self.bridge.metrics_at > 30:
+            return ""
+        return str(m.get("llama_pausa") or "")
+
+    async def _wait_local_model(self, run_id: str, project: dict, orch_name: str, cancel: asyncio.Event) -> str:
+        """O servidor do modelo está fora do ar: o pedido espera (como as tarefas na fila) em vez de falhar e
+        passar para o próximo da cadeia. Devolve ok | cancelado | tempo."""
+        why = self.pause_reason() or "desligado, pausado ou com a janela 1-LIGAR-SERVIDOR fechada"
+        msg = (f"servidor do modelo local fora do ar ({why}): o pedido para {orch_name} espera e começa "
+               "sozinho quando ele voltar")
+        self.store.update_orch_run(run_id, status=WAITING_MODEL, result=msg)
+        self.bus.publish("orquestrador", msg, "warn", project["id"], data={"run": run_id})
+        ok = await self.engine.registry.wait_ready(
+            cancel, float(self.cfg.extra.get("orchestrator_wait_model_s", 12 * 3600)),
+            float(self.cfg.extra.get("orchestrator_wait_poll_s", 20)))
+        if cancel.is_set():
+            return "cancelado"
+        if not ok:
+            return "tempo"
+        self.store.update_orch_run(run_id, status=RUNNING, result="")
+        self.bus.publish("orquestrador", f"servidor do modelo local de volta: {orch_name} começando", "info",
+                         project["id"], data={"run": run_id})
+        return "ok"
 
     # ------------------------------------------------------------------ escolha
     def roles(self) -> dict[str, str]:
@@ -223,6 +255,14 @@ class OrchestratorManager:
                     self.bus.publish("orcamento", f"orçamento de tokens da nuvem do projeto esgotado: pulando {orch.name}",
                                      "warn", project["id"])
                     continue
+                if orch.source == "local" and not await self.engine.registry.ready(max_age=0):
+                    got = await self._wait_local_model(run_id, project, orch.name, cancel)
+                    if got == "cancelado":
+                        final, used = OrchResult(status="cancelado"), oid
+                        break
+                    if got != "ok":
+                        prev, reason = orch.name, "indisponível: o servidor do modelo local não voltou a tempo"
+                        continue
                 used = oid
                 self.store.update_orch_run(run_id, status=RUNNING)
                 self.store.x("UPDATE orchestrator_runs SET orchestrator=? WHERE id=?", (oid, run_id))

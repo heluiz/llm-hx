@@ -227,6 +227,7 @@ RENDER.chat = async () => {
     const lines = evs.filter((e) => e.kind === 'orquestrador' && e.data && e.data.run === r.id && e.data.resposta === undefined).slice(-12);
     if (lines.length) html.push(`<div class="msg sys mono">${lines.map((e) => esc(e.message)).join('\n')}</div>`);
     if (r.status === 'executando') html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)}</span><span class="dot ativo"></span>trabalhando… <a data-cancel-run="${esc(r.id)}">cancelar</a></div>`);
+    else if (r.status === 'aguardando_modelo') html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)} · esperando o modelo local</span><span class="dot"></span>${esc(r.result || 'esperando o servidor do modelo local voltar')} <a data-cancel-run="${esc(r.id)}">cancelar</a></div>`);
     else html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)} · ${esc(r.status)} · nuvem ${fmt(r.input_tokens)}↑ ${fmt(r.output_tokens)}↓</span>${esc(r.result || r.error || '(sem resposta)')}</div>`);
   }
   box.innerHTML = html.join('');

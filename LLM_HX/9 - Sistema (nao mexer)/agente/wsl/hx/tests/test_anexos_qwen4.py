@@ -240,6 +240,15 @@ def _qwen4_scenarios():
             ("tool", "hx_list_attachments", {"project": "anexos-orq"}),
             ("tool", "hx_read_attachment", {"project": "anexos-orq", "name": "tela.png"}),
             ("text", "Vi a tela; nada a delegar neste teste.")),
+        "jsonquebrado": script(
+            ("tool_raw", "write_file", '{"path": "a.txt", "content": "abc'),
+            ("tool", "write_file", {"path": "a.txt", "content": "abc\n"}),
+            ("tool", "finish", {"summary": "ok", "status": "ok"})),
+        "cortadatool": script(
+            ("tool_cortada", "write_file", '{"path": "lixo.txt", "content": "repete; repete; repete; repete'),
+            ("tool", "write_file", {"path": "b.txt", "content": "curto\n"}),
+            ("tool", "finish", {"summary": "ok", "status": "ok"})),
+        "espera": script(("text", "Pronto: nada a delegar neste teste.")),
     }
 
 
@@ -369,6 +378,92 @@ async def test_orquestrador_local_com_ferramentas_ve_anexo(qenv):
     await eng.registry.refresh()
     ok, why = await orch.available()
     assert not ok and "Qwen4" in why
+
+
+async def test_chamada_com_json_quebrado_nao_envenena_a_conversa(qenv):
+    """O llama-server relê as chamadas antigas: JSON quebrado no histórico derrubava todos os pedidos seguintes
+    (erro 500 três vezes e a tarefa falhava). No histórico vai "{}" e o erro volta ao modelo."""
+    eng, store, fake = qenv
+    p = await eng.create_project("json-quebrado", "teste")
+    t = eng.submit(p["id"], "[cenario:jsonquebrado] escreva a.txt", "x", complexity=1)
+    t = await _wait_status(store, t["id"], (REVIEW, "concluida", "falhou", "bloqueada"))
+    assert t["status"] in (REVIEW, "concluida"), t
+    reqs = [r for r in fake.requests if "[cenario:jsonquebrado]" in json.dumps(r["messages"][1], ensure_ascii=False)]
+    second = reqs[1]["messages"]
+    call = next(m for m in second if m["role"] == "assistant" and m.get("tool_calls"))
+    assert call["tool_calls"][0]["function"]["arguments"] == "{}"
+    tool = next(m for m in second if m["role"] == "tool")
+    assert "Nada foi executado" in tool["content"] and "abc" in tool["content"]
+
+
+async def test_chamada_cortada_no_limite_nao_executa(qenv):
+    eng, store, fake = qenv
+    p = await eng.create_project("cortada-tool", "teste")
+    t = eng.submit(p["id"], "[cenario:cortadatool] escreva b.txt", "x", complexity=1)
+    t = await _wait_status(store, t["id"], (REVIEW, "concluida", "falhou", "bloqueada"))
+    assert t["status"] in (REVIEW, "concluida"), t
+    root = Path(p["path"])
+    assert not (root / "lixo.txt").exists() and (root / "b.txt").read_text() == "curto\n"
+    reqs = [r for r in fake.requests if "[cenario:cortadatool]" in json.dumps(r["messages"][1], ensure_ascii=False)]
+    assert any("NÃO foi executada" in str(m.get("content")) for m in reqs[1]["messages"])
+    assert not any(m.get("tool_calls") for m in reqs[1]["messages"] if m["role"] == "assistant")
+
+
+def test_pedido_ao_orquestrador_local_espera_o_servidor_voltar(cfg):
+    """Pausa do pregão: o servidor do modelo desliga às 9h. O pedido ao orquestrador local espera (com o motivo
+    que a ponte do Windows informa) e começa sozinho quando o servidor volta, sem passar para o próximo."""
+    fake = FakeModel(_qwen4_scenarios(), model_id="qwen4-35b-a3b")
+    url = fake.start()
+    port = fake.port
+    cfg.endpoints = [Endpoint(name="fake", kind="llamacpp", base_url=url)]
+    cfg.extra["orchestrator_wait_poll_s"] = 0.5
+    cfg.port = _free_port()
+    app, plat = create_app(cfg)
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=cfg.port, log_level="warning", lifespan="on"))
+    th = threading.Thread(target=srv.run, daemon=True)
+    th.start()
+    base = f"http://127.0.0.1:{cfg.port}"
+    c = httpx.Client(trust_env=False, timeout=60, headers={"Authorization": f"Bearer {plat.token}"})
+    try:
+        for _ in range(100):
+            try:
+                if c.get(base + "/api/health").status_code == 200:
+                    break
+            except httpx.HTTPError:
+                time.sleep(0.1)
+        assert c.get(base + "/api/models").status_code == 200  # o registro conhece o qwen4 antes da pausa
+        fake.stop()  # 9h: pausa do pregão
+        time.sleep(1.0)
+        plat.orch.bridge.update_metrics({"llama_running": False, "llama_pausa": "pausa do pregao (volta as 13:30)"})
+        r = c.post(base + "/api/chat", json={"message": "[cenario:espera] faça o projeto", "project_name": "pregao-orq",
+                                             "orchestrator": "local-ferramentas"})
+        assert r.status_code == 202, r.text
+        pid = r.json()["project_id"]
+
+        def run_status():
+            runs = c.get(base + f"/api/projects/{pid}").json()["orchestrator_runs"]
+            return runs[0] if runs else {}
+
+        for _ in range(60):
+            if run_status().get("status") == "aguardando_modelo":
+                break
+            time.sleep(0.2)
+        run = run_status()
+        assert run["status"] == "aguardando_modelo" and "pausa do pregao" in run["result"]
+        fake.start(port)  # 13:30: o servidor volta
+        for _ in range(150):
+            if run_status().get("status") == "concluida":
+                break
+            time.sleep(0.2)
+        run = run_status()
+        assert run["status"] == "concluida" and run["orchestrator"] == "local-ferramentas", run
+        msgs = [e["message"] for e in plat.store.list_events(limit=200)]
+        assert not any("passando o projeto para o próximo" in m for m in msgs)
+        assert any("de volta" in m for m in msgs)
+    finally:
+        srv.should_exit = True
+        th.join(timeout=10)
+        fake.stop()
 
 
 # ---------------------------------------------------------------------- API + MCP

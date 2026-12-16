@@ -107,6 +107,13 @@ As peças:
  amostragem recomendada e o raciocínio de cada passo devolvido ao
  modelo. Ajustes -> raciocínio "nunca" desliga.
 
+ Pausa do pregão (seg a sex, 9h às 13h30, no config.json): o servidor
+ do modelo desliga. Um pedido aos orquestradores locais fica
+ "esperando o modelo local" no chat e começa sozinho quando o
+ servidor volta (dá para cancelar). As tarefas também esperam na fila.
+ Para usar o modelo durante a pausa: "ativa": false em "pausaPregao"
+ no config.json e reabra o 1-LIGAR-SERVIDOR.
+
 
 ---------------------------------------------------------------------
  SEGURANÇA E AUTONOMIA

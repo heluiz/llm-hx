@@ -90,6 +90,8 @@ continua sozinha quando o modelo volta. Os orquestradores da nuvem continuam pod
 | Tarefa “bloqueada” | 3 tentativas falharam, revisão rejeitada 3 vezes ou alteração destrutiva | Veja o erro no cartão; *repetir* com uma orientação, ou peça ao orquestrador para replanejar |
 | Pedido de aprovação esperando | Autonomia `supervisionado`/`manual` | Aprove/negue no topo do painel (expira em 15 min = negado) |
 | Painel pede token | Aba nova sem o token | Use o link aberto pelo `1-ABRIR-LLM-HX` ou `hx token` |
+| Entre 9h e 13h30 o orquestrador local “parou (indisponível)” | A **pausa do pregão** (`pausaPregao` no `config.json`, seg–sex) desliga o servidor do modelo | Agora o pedido fica *esperando o modelo local* (com o motivo, que a ponte informa) e começa sozinho quando o servidor volta; dá para cancelar no chat. Para usar durante a pausa: `"ativa": false` e reabrir o `1-LIGAR-SERVIDOR` |
+| Tarefa ou orquestrador cai com “Failed to parse tool call arguments as JSON” | Uma chamada de ferramenta veio cortada no limite de tokens (o modelo entrou em repetição) e o histórico ficou com JSON quebrado | Corrigido: chamada cortada não roda, o modelo é avisado para mandar de novo mais curta, e o histórico só leva JSON válido |
 | O agente diz que não enxerga a imagem anexada | Servidor do modelo sem o leitor de imagens (`mmproj`) ou `"visao": "desligada"` no `config.json` | Aba **Modelos**, coluna *visão*. Religue o `1-LIGAR-SERVIDOR` (ele carrega o `mmproj` da pasta do modelo) |
 | “arquivo grande demais” ao anexar | Limite de 100 MB por arquivo | `max_attachment_bytes` em `[limits]` do `config.toml` |
 
