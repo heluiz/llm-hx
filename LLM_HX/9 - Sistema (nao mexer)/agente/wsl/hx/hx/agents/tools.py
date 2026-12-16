@@ -34,6 +34,7 @@ class ToolContext:
     files_written: set[str] = field(default_factory=set)
     commands_run: int = 0
     memory_search: Callable[[str], list[dict]] | None = None
+    image_max_side: int = 1280  # lado maior das imagens mostradas ao modelo (view_image)
 
 
 def _cut(text: str, limit: int) -> str:
@@ -73,6 +74,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                     {"url": {"type": "string"}}, ["url"]),
     "memory_search": _fn("memory_search", "Consulta a memória do projeto (decisões, erros e soluções anteriores).",
                          {"query": {"type": "string"}}, ["query"]),
+    "view_image": _fn("view_image", "Mostra uma imagem do projeto para você VER (png, jpg, gif, webp, bmp): uma "
+                      "referência da pasta anexos/ ou um print que você gerou para comparar.",
+                      {"path": {"type": "string", "description": "ex.: anexos/tela.png"}}, ["path"]),
     "finish": _fn("finish", "Termina a tarefa. Chame quando terminar OU quando for impossível continuar.",
                   {"summary": {"type": "string", "description": "o que foi feito, arquivos e como testar"},
                    "status": {"type": "string", "enum": ["ok", "falhou"]}}, ["summary"]),
@@ -163,9 +167,33 @@ async def t_memory_search(ctx: ToolContext, query: str) -> str:
     return "\n\n".join(f"[{r.get('kind')}] {r.get('title')}: {str(r.get('content'))[:600]}" for r in rows[:6])
 
 
+def image_part(mime: str, b64: str) -> dict[str, Any]:
+    """Parte de imagem no formato da API da OpenAI (o llama-server aceita data URI)."""
+    return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+
+
+async def t_view_image(ctx: ToolContext, path: str) -> tuple[str, dict[str, Any] | None]:
+    """Lê a imagem COMO O AGENTE (o arquivo pode ser hostil) e já reduzida para o modelo."""
+    if not path:
+        return "erro: informe path", None
+    r = await ctx.ws.call("image", path=path, max_side=ctx.image_max_side)
+    if not r.get("ok"):
+        return ("negado: " if r.get("denied") else "erro: ") + str(r.get("error")), None
+    if r.get("error"):
+        return f"erro: {r['error']}", None
+    size = f"{r.get('width')}x{r.get('height')}" if r.get("width") else "tamanho desconhecido"
+    note = " (reduzida)" if r.get("resized") else ""
+    return f"ok: {path} ({size}{note}) vem na próxima mensagem", image_part(str(r["mime"]), str(r["b64"]))
+
+
+async def _view_image_text(ctx: ToolContext, path: str = "") -> str:
+    return "erro: o modelo carregado agora não enxerga imagens (servidor sem o leitor de imagens/mmproj)"
+
+
 IMPLS: dict[str, Callable[..., Awaitable[str]]] = {
     "list_dir": t_list_dir, "read_file": t_read_file, "write_file": t_write_file, "edit_file": t_edit_file,
     "search": t_search, "run": t_run, "http_get": t_http_get, "memory_search": t_memory_search,
+    "view_image": _view_image_text,  # com visão, o executor trata view_image antes de chegar aqui
 }
 
 

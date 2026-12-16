@@ -52,6 +52,12 @@ quando a assinatura acaba — sem perder nada.
   única regra de sudo (`hx-run`); política de comandos, jaula de arquivos, git como ponto de restauração,
   auditoria encadeada por hash, dependências com hash.
 - Benchmarks A–D (Codex sozinho, Claude Code sozinho, só local, nuvem+local) com métricas medidas.
+- Anexos: fotos, prints e arquivos de referência (inclusive binários para engenharia reversa) mandados pelo
+  chat (botão, arrastar ou Ctrl+V). Ficam em `anexos/` do projeto, só leitura para os agentes; quem tem visão
+  vê as imagens, e o Claude Code e o Codex as recebem pelo MCP (`hx_read_attachment`).
+- Qwen4 (oficial e Heretic) otimizado: raciocínio no formato que o molde dele aceita, amostragem da Qwen,
+  raciocínio devolvido entre os passos, visão, e o orquestrador **Modelo local com ferramentas (Qwen4)** para
+  rodar sem nuvem.
 
 Código em `LLM_HX/9 - Sistema (nao mexer)/agente/wsl/hx`; documentação (diagnóstico, pesquisa e matriz
 comparativa, arquitetura, segurança, decisões, benchmarks, operação e progresso) em `docs/hibrido/`.

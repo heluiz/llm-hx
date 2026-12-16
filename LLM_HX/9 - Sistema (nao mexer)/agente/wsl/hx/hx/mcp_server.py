@@ -11,11 +11,12 @@ o tempo de chamada dos clientes MCP; o fluxo é assíncrono: delegar -> esperar 
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 from .engine.engine import LimitError
 from .tools_api import ORCHESTRATOR_GUIDE, HxTools
@@ -127,5 +128,22 @@ def build_mcp(tools: HxTools) -> MCPServer:
     @mcp.tool(annotations=_ESCRITA, description="Pede uma segunda revisão da tarefa ao orquestrador revisor configurado.")
     async def hx_request_review(task_id: str, reviewer: str = "") -> dict[str, Any]:
         return await _g(tools.request_review(task_id, reviewer, by=ACTOR))
+
+    @mcp.tool(annotations=_LEITURA, description="Lista os anexos que o usuário mandou para o projeto (fotos, prints, "
+                                                "binários, documentos de referência), na pasta anexos/.")
+    async def hx_list_attachments(project: str) -> dict[str, Any]:
+        return await _g(tools.list_attachments(project))
+
+    @mcp.tool(annotations=_LEITURA, description="Mostra um anexo do usuário: imagem vem como imagem (reduzida); texto "
+                                                "vem com a prévia; binário vem com a ficha (tipo, arquitetura, .NET/APK, "
+                                                "SHA-256, começo em hexadecimal e strings), sem executar nada.")
+    async def hx_read_attachment(project: str, name: str) -> list[TextContent | ImageContent]:
+        res = dict(await _g(tools.read_attachment(project, name)))
+        img = res.pop("_imagem", None)
+        blocks: list[TextContent | ImageContent] = [
+            TextContent(type="text", text=json.dumps(res, ensure_ascii=False, indent=1))]
+        if img:
+            blocks.append(ImageContent(type="image", data=img["b64"], mime_type=img["mime"]))
+        return blocks
 
     return mcp

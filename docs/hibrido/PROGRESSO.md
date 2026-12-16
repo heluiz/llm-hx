@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 06/12/2026 (noite, após o primeiro uso no Windows).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 16/12/2026 (Qwen4 e anexos do usuário).
 
 ## Fases
 
@@ -34,8 +34,9 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 ## Verificações automáticas (última rodada)
 
-- `pytest`: 112 testes, todos passando (segurança, fsops, roteador, motor com modelo roteirizado, MCP/API, ponte do
-  Windows e leitura das CLIs orquestradoras, benchmark e os testes ao vivo com o llama-server).
+- `pytest`: 123 testes; 121 passando e os 2 ao vivo pulados no contêiner sem llama-server (segurança, fsops,
+  roteador, motor com modelo roteirizado, MCP/API, ponte do Windows e leitura das CLIs orquestradoras,
+  benchmark, anexos e Qwen4).
 - `pyflakes` limpo; `bandit` sem achados médios/altos; `pip-audit` sem vulnerabilidades conhecidas;
   `node --check` no painel; PowerShell analisado (parser 7.6 + PSScriptAnalyzer, alvo 5.1).
 - Simulação do instalador e do modo isolado no contêiner (usuários `hx`/`agente`, sudo real).
@@ -115,6 +116,31 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
   script do Windows também ficou mais robusto: salva o relatório mesmo se perder o acompanhamento de C/D,
   impede o PC de suspender durante a rodada, não deixa um clique na janela pausar o script e avisa sobre a
   pausa do pregão (pula C/D se ela já estiver valendo).
+
+## Qwen4 e anexos (16/12/2026)
+
+- **Correção:** com o Qwen4, toda tarefa do executor nativo quebrava. O molde do Qwen4 valida as variáveis de
+  raciocínio (`reasoning_effort` só `xhigh|high|low|off`, coerente com `enable_thinking`), e a plataforma
+  mandava `reasoning_effort=medium` (com raciocínio) ou `enable_thinking=false` com `low` (sem): erro 500 nos
+  dois casos. Agora cada família tem um perfil (`llm/profiles.py`).
+- **Otimização para o Qwen4 (oficial e Heretic):** esforço `low`/`high`/`off` por tarefa, amostragem da Qwen
+  (e a do autor no Heretic), `reasoning_content` devolvido ao modelo, até 16 384 tokens de resposta, aviso
+  quando a resposta é cortada, compactação que resume raciocínio antigo e conta imagem como imagem.
+  OpenCode/Claude Code locais com raciocínio intercalado. Plano do orquestrador local com 4 096 tokens.
+- **Orquestrador local com ferramentas (Qwen4):** o próprio Qwen4 orquestra com as ferramentas `hx_*`.
+- **Visão:** o servidor do agente sobe com o `mmproj` na CPU e `--image-max-tokens`; o registro detecta a
+  visão; a ponte informa quais modelos têm o leitor.
+- **Anexos do usuário:** upload no chat (botão, arrastar, colar print), cópia só leitura em `anexos/`,
+  restaurada antes de cada tarefa, imagens para o modelo com visão, `view_image`, ficha de binário (ELF/PE/
+  Mach-O/.NET/APK) e `hx_list_attachments`/`hx_read_attachment` (imagem como imagem para o Claude/Codex).
+- O registro de modelos relê a lista quando o servidor volta e a cada minuto: trocar de modelo pelo
+  `1-LIGAR-SERVIDOR` não deixa mais o motor com o nome (e o perfil) do modelo anterior.
+- Testes: 11 novos (perfis, compactação, troca de modelo, fsops dos anexos com links plantados, inspeção de
+  binários, imagem com e sem Pillow, motor com um Qwen4 de mentira com visão e raciocínio, orquestrador local
+  com ferramentas, API de upload/chat e MCP). Suíte: 121 passando, 2 ao vivo pulados. Painel conferido no
+  navegador (anexar, enviar com o pedido, lista de anexos, coluna visão). Os `.ps1` alterados
+  (`agente-servidor`, `agente-comum`, `hx-host`) foram conferidos por script (chaves, aspas, só ASCII, CRLF);
+  o parser do PowerShell não rodou nesta rodada — o `1-LIGAR-SERVIDOR` com `-Simular` mostra a linha final.
 
 ## Correções feitas durante a validação
 

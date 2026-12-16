@@ -14,7 +14,10 @@ import re
 import time
 from typing import Any
 
+from ..agents.native import NUDGE_CUT, compact
+from ..agents.tools import image_part
 from ..llm.client import ChatClient, ModelError
+from ..llm.profiles import model_profile
 from ..store import DONE, FINAL_STATES, REVIEW
 from ..tools_api import ORCHESTRATOR_GUIDE, HxTools, call_tool, openai_tool_schemas
 from .base import OrchResult, Orchestrator
@@ -28,6 +31,7 @@ Regras:
 - cada tarefa já escreve e roda os testes do que ela faz: não crie tarefa só para rodar testes;
 - "spec" diz exatamente quais arquivos criar/alterar e o comportamento esperado;
 - só para pedidos grandes, num projeto ainda sem testes, a primeira tarefa cria os testes e um verificar.sh;
+- se o estado traz "anexos" (arquivos de referência do usuário), cite na spec o anexos/... que a tarefa deve usar;
 - specialty ∈ programacao, testes, frontend, backend, banco_de_dados, documentacao, devops, ciberseguranca.
 
 Pedido do usuário:
@@ -132,7 +136,8 @@ class LocalOrchestrator(Orchestrator):
             msgs = [{"role": "user", "content": PLAN.format(max_tasks=self.max_tasks, request=prompt, snapshot=snap)}]
             try:
                 async with reg.slot(ep):
-                    out = await client.chat(model, msgs, temperature=0.2, max_tokens=2000,
+                    # 4096: planos com 6 tarefas e specs detalhadas passavam de 2000 tokens (JSON cortado)
+                    out = await client.chat(model, msgs, temperature=0.2, max_tokens=4096,
                                             extra=plan_extra(self.max_tasks) if constrained else None)
             except ModelError as exc:
                 if constrained and attempt == 0:
@@ -258,6 +263,108 @@ class ToolLoopOrchestrator(Orchestrator):
                 res = await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}")
                 msgs.append({"role": "tool", "tool_call_id": tc.id,
                              "content": json.dumps(res, ensure_ascii=False, default=str)[:20000]})
+            await asyncio.sleep(0)
+        r.status, r.error = "erro", f"limite de {max_turns} turnos"
+        return r
+
+
+class LocalToolLoopOrchestrator(Orchestrator):
+    """O modelo LOCAL orquestra com as mesmas ferramentas hx_* do Claude Code e do Codex (laço de chamadas
+    de ferramenta), em vez do plano fixo em JSON do "Modelo local". Feito para o Qwen4, que chama
+    ferramentas bem: ele revisa as entregas, pede correções e replaneja como um orquestrador da nuvem,
+    sem gastar nada de nuvem. Usa a mesma vaga do servidor que os agentes (um pedido por vez)."""
+
+    id = "local-ferramentas"
+    name = "Modelo local com ferramentas (Qwen4)"
+    source = "local"
+
+    def __init__(self, tools: HxTools):
+        self.tools = tools
+
+    async def available(self) -> tuple[bool, str]:
+        reg = self.tools.engine.registry
+        if not reg.models:
+            await reg.refresh()
+        try:
+            ep, model = reg.resolve(None)
+        except ModelError as exc:
+            return False, str(exc)
+        if not model_profile(model).is_qwen4:
+            return False, f"feito para o Qwen4 (carregado agora: {model}); com outro modelo use o 'Modelo local'"
+        return True, f"{model} @ {ep}"
+
+    async def run(self, prompt, *, project, session_id="", cancel=None, on_line=None, timeout=3600, max_turns=60):
+        emit = on_line or (lambda s: None)
+        reg = self.tools.engine.registry
+        try:
+            ep, model = reg.resolve(None)
+        except ModelError as exc:
+            return OrchResult(status="indisponivel", error=str(exc))
+        client = reg.client(ep)
+        prof = model_profile(model)
+        info = reg.models.get(model)
+        context = info.context if info and info.context else 32768
+        vision = bool(info and info.vision)
+        samp = prof.sampling(True, "geral")
+        temperature = float(samp.pop("temperature", 0.6))
+        extra = {"chat_template_kwargs": prof.thinking_kwargs(True, "high"), **samp}
+        max_tokens = prof.max_tokens(True, context)
+        msgs: list[dict[str, Any]] = [
+            {"role": "system", "content": "Você é o ORQUESTRADOR do LLM-HX e roda no modelo local. Siga o guia da "
+                                          "mensagem do usuário; trabalhe só com as ferramentas hx_*."},
+            {"role": "user", "content": prompt}]
+        schemas = openai_tool_schemas()
+        r = OrchResult(status="ok")
+        t_end = time.monotonic() + timeout
+        cuts = 0
+        emit(f"orquestrando com {model} (raciocínio alto, contexto {context})")
+        for _turn in range(max_turns):
+            if cancel is not None and cancel.is_set():
+                r.status = "cancelado"
+                return r
+            if time.monotonic() > t_end:
+                r.status, r.error = "erro", "tempo esgotado"
+                return r
+            compact(msgs, int(context * 0.7), keep_last=6)
+            try:
+                async with reg.slot(ep):
+                    out = await client.chat(model, msgs, tools=schemas, temperature=temperature,
+                                            max_tokens=max_tokens, extra=extra)
+            except ModelError as exc:
+                r.status, r.error = "indisponivel", str(exc)
+                return r
+            r.turns += 1
+            r.input_tokens += out.prompt_tokens
+            r.output_tokens += out.completion_tokens
+            if not out.tool_calls:
+                if out.finish_reason == "length" and cuts < 2:
+                    cuts += 1
+                    msgs.append({"role": "assistant", "content": out.content or "(resposta cortada)"})
+                    msgs.append({"role": "user", "content": NUDGE_CUT})
+                    emit("resposta cortada no limite de tokens: pedindo para pensar menos")
+                    continue
+                r.text = out.content or ""
+                return r
+            cuts = 0
+            asst: dict[str, Any] = {"role": "assistant", "content": out.content or "", "tool_calls": [
+                {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.raw_arguments or "{}"}}
+                for tc in out.tool_calls]}
+            if prof.reasoning_roundtrip and out.reasoning:
+                asst["reasoning_content"] = out.reasoning  # o Qwen4 mantém o raciocínio entre os passos
+            msgs.append(asst)
+            seen: list[tuple[str, dict[str, Any]]] = []
+            for tc in out.tool_calls:
+                emit(f"→ {tc.name} {json.dumps(tc.arguments, ensure_ascii=False)[:120]}")
+                res = await call_tool(self.tools, tc.name, tc.arguments, f"orquestrador:{self.id}", keep_image=vision)
+                img = res.pop("_imagem", None) if isinstance(res, dict) else None
+                if img:
+                    seen.append((str(res.get("nome") or "anexo"), image_part(str(img["mime"]), str(img["b64"]))))
+                msgs.append({"role": "tool", "tool_call_id": tc.id,
+                             "content": json.dumps(res, ensure_ascii=False, default=str)[:20000]})
+            if seen:
+                msgs.append({"role": "user", "content": [
+                    {"type": "text", "text": "Imagem(ns) do anexo: " + ", ".join(n for n, _ in seen)},
+                    *[part for _, part in seen]]})
             await asyncio.sleep(0)
         r.status, r.error = "erro", f"limite de {max_turns} turnos"
         return r

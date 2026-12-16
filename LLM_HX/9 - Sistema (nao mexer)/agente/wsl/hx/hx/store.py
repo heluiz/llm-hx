@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS bench_results(
   project_id TEXT, status TEXT, seconds REAL, cloud_input INTEGER, cloud_output INTEGER, cloud_cached INTEGER,
   cost_usd REAL, cost_kind TEXT, local_input INTEGER, local_output INTEGER, passed INTEGER, visible_passed INTEGER,
   tasks INTEGER, attempts INTEGER, failures INTEGER, interventions INTEGER, errors TEXT, hardware TEXT, notes TEXT);
+CREATE TABLE IF NOT EXISTS attachments(
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL, name TEXT NOT NULL, size INTEGER, sha256 TEXT,
+  mime TEXT, kind TEXT, detail TEXT, note TEXT, created_by TEXT, created_at REAL);
+CREATE INDEX IF NOT EXISTS ix_attachments_project ON attachments(project_id, name);
 CREATE TABLE IF NOT EXISTS nodes(
   id TEXT PRIMARY KEY, name TEXT, url TEXT, token_hash TEXT, status TEXT, capabilities TEXT,
   last_seen REAL, created_at REAL);
@@ -464,6 +468,30 @@ class Store:
         sql += " ORDER BY created_at DESC LIMIT ?"
         args.append(limit)
         return [dict(r) for r in self.q(sql, args)]
+
+    # ------------------------------------------------------------------ attachments (anexos do usuário)
+    def add_attachment(self, project_id: str, name: str, size: int, sha256: str, mime: str, kind: str,
+                       detail: str = "", note: str = "", created_by: str = "usuario") -> dict:
+        """Grava o anexo; um anexo com o mesmo nome no projeto é substituído (nova versão)."""
+        aid = new_id("anx")
+        with self._lock:
+            self.conn.execute("DELETE FROM attachments WHERE project_id=? AND name=?", (project_id, name))
+            self.conn.execute(
+                "INSERT INTO attachments(id,project_id,name,size,sha256,mime,kind,detail,note,created_by,created_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (aid, project_id, name, int(size), sha256, mime, kind, detail, note, created_by, time.time()))
+        return self.get_attachment(project_id, aid)  # type: ignore[return-value]
+
+    def list_attachments(self, project_id: str) -> list[dict]:
+        return [dict(r) for r in self.q("SELECT * FROM attachments WHERE project_id=? ORDER BY created_at, name",
+                                         (project_id,))]
+
+    def get_attachment(self, project_id: str, ref: str) -> dict | None:
+        row = self.one("SELECT * FROM attachments WHERE project_id=? AND (id=? OR name=?)", (project_id, ref, ref))
+        return dict(row) if row else None
+
+    def delete_attachment(self, project_id: str, attachment_id: str) -> None:
+        self.x("DELETE FROM attachments WHERE project_id=? AND id=?", (project_id, attachment_id))
 
     # ------------------------------------------------------------------ orchestrator runs
     def create_orch_run(self, project_id: str | None, orchestrator: str, role: str, prompt: str) -> str:

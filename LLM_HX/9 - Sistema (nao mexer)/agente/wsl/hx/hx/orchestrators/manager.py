@@ -14,11 +14,13 @@ from ..config import Config
 from ..engine.engine import Engine
 from ..events import EventBus
 from ..hostbridge import HostBridge
+from ..llm.profiles import model_profile
+from ..llm.registry import prior_for
 from ..store import RUNNING, Store
 from ..tools_api import ORCHESTRATOR_GUIDE, HxTools
 from .base import HostRunner, LocalRunner, OrchResult, Orchestrator
 from .cli import ClaudeCodeOrchestrator, CodexOrchestrator, OpenCodeOrchestrator
-from .local import LocalOrchestrator, ToolLoopOrchestrator
+from .local import LocalOrchestrator, LocalToolLoopOrchestrator, ToolLoopOrchestrator
 
 ROLE_REVIEW = """Você é o REVISOR do LLM-HX. Revise a entrega da tarefa {task_id} (use hx_task_result e,
 se precisar, hx_get_diff). Confira o pedido, os critérios de aceite e os testes. Termine chamando
@@ -71,6 +73,7 @@ class OrchestratorManager:
                                        ext.get("codex", {}).get("extra_args", [])),
             "opencode": OpenCodeOrchestrator(runner, self.mcp_url, api_token, ext.get("opencode", {}).get("model", "")),
             "local": LocalOrchestrator(tools),
+            "local-ferramentas": LocalToolLoopOrchestrator(tools),
         }
         api = ext.get("api", {})
         if api.get("base_url") and api.get("model"):
@@ -79,8 +82,9 @@ class OrchestratorManager:
         self._runs: dict[str, asyncio.Task] = {}
         self._cancels: dict[str, asyncio.Event] = {}
         self._avail_cache: tuple[float, dict[str, Any]] = (0.0, {})
-        engine.cloud_available = lambda: any(v.get("available") and k != "local"
-                                             for k, v in self._avail_cache[1].items())
+        # só conta orquestrador DE NUVEM (o local com ferramentas também roda na máquina)
+        engine.cloud_available = lambda: any(v.get("available") and v.get("source") != "local"
+                                             for v in self._avail_cache[1].values())
         engine.on_emergency.append(self.kill_all)
         tools.orchestrators = self
 
@@ -136,10 +140,32 @@ class OrchestratorManager:
         return out
 
     # ------------------------------------------------------------------ execução
+    def _executor_note(self) -> str:
+        """Quem executa agora (o orquestrador ajusta o tamanho das tarefas ao modelo local)."""
+        reg = self.engine.registry
+        try:
+            _ep, model = reg.resolve(None)
+        except Exception:  # noqa: BLE001 - servidor desligado
+            return "Agentes locais: o servidor do modelo está desligado agora (as tarefas esperam na fila até ele voltar)."
+        info = reg.models.get(model)
+        prior = info.prior if info and info.prior else prior_for(model)
+        prof = model_profile(model)
+        vision = "sim" if info and info.vision else "não"
+        ctx = info.context if info and info.context else 0
+        tip = ("pode delegar tarefas médias (várias mudanças relacionadas numa tarefa só: menos idas e voltas)"
+               if float(prior.get("tools", 0.6)) >= 0.85 else
+               "prefira tarefas pequenas, com arquivos e comportamento exatos")
+        fam = prior.get("family") or prof.label
+        return (f"Agentes locais agora: {model} ({fam}), contexto {ctx or '?'} tokens, enxerga imagens: {vision}; "
+                f"{tip}.")
+
     def _prompt(self, message: str, project: dict | None, handoff_from: str = "", reason: str = "") -> str:
-        parts = [ORCHESTRATOR_GUIDE]
+        parts = [ORCHESTRATOR_GUIDE, self._executor_note()]
         if project:
             parts.append(f"Projeto: {project['name']} (id {project['id']}, classificação {project['classification']}).")
+            note = self.engine.attachments.orchestrator_note(self.engine.attachments.list(project["id"]), project)
+            if note:
+                parts.append(note)
         if handoff_from:
             snap = json.dumps(self.engine.snapshot(project["id"], 8000), ensure_ascii=False) if project else "{}"
             parts.append(f"CONTINUAÇÃO: o orquestrador anterior ({handoff_from}) parou: {reason}. "
@@ -151,9 +177,9 @@ class OrchestratorManager:
         parts.append(f"# Pedido do usuário\n{message}")
         return "\n\n".join(parts)
 
-    async def start(self, message: str, project_id: str | None = None, orchestrator: str | None = None,
-                    role: str = "orquestrar", new_project_name: str | None = None,
-                    classification: str = "interno") -> dict[str, Any]:
+    async def ensure_project(self, message: str, project_id: str | None = None, new_project_name: str | None = None,
+                             classification: str = "interno") -> dict[str, Any]:
+        """O projeto do pedido: o escolhido ou um novo com nome tirado da mensagem (sem repetir nomes)."""
         project = self.store.get_project(project_id) if project_id else None
         if project is None:
             name = new_project_name or " ".join(message.split()[:5])[:60] or f"projeto-{int(time.time())}"
@@ -162,6 +188,12 @@ class OrchestratorManager:
                 name = f"{base} {n}"
                 n += 1
             project = await self.engine.create_project(name, message, classification)
+        return project
+
+    async def start(self, message: str, project_id: str | None = None, orchestrator: str | None = None,
+                    role: str = "orquestrar", new_project_name: str | None = None,
+                    classification: str = "interno") -> dict[str, Any]:
+        project = await self.ensure_project(message, project_id, new_project_name, classification)
         chain = self.chain(orchestrator)
         if not chain:
             raise ValueError("nenhum orquestrador configurado")
@@ -272,7 +304,7 @@ class OrchestratorManager:
             raise ValueError("tarefa não encontrada")
         who = reviewer or self.roles()["reviewer"]
         if who not in self.orchestrators or who == "local":
-            raise ValueError("configure um orquestrador revisor (claude, codex, opencode ou api)")
+            raise ValueError("configure um orquestrador revisor (claude, codex, opencode, api ou local-ferramentas)")
         res = await self.start(ROLE_REVIEW.format(task_id=task_id), t["project_id"], who, role="revisar")
         return res["run_id"]
 

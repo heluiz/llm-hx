@@ -166,3 +166,13 @@ pre.scroll { max-height: 360px; overflow: auto; white-space: pre-wrap; }
   .sidebar a { white-space: nowrap; } .topbar { flex-wrap: wrap; height: auto; padding: 8px; } .layout { height: auto; }
   .kanban { grid-template-columns: repeat(7, 220px); }
 }
+
+/* anexos do usuario (arquivos de referencia) */
+.attach-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.attach-bar .label { font: 600 11px var(--mono); color: var(--muted); margin-right: 2px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; max-width: 100%; }
+.chip small { color: var(--muted); }
+.chip a { cursor: pointer; color: var(--muted); }
+.chip a:hover { color: var(--red); }
+.attach-bar.pending .chip { border-color: var(--neon-dim); }
+.drop { outline: 2px dashed var(--neon-dim); outline-offset: 4px; }

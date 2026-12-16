@@ -73,7 +73,10 @@ function Get-HostMetrics {
 }
 function Get-Inventory {
     $models = @()
-    foreach ($m in @(Get-AgModels)) { $models += @{ dir = $m.Dir; file = $m.File.Name; size_gb = $m.SizeGb; nota = $m.Nota; preset = $m.Preset } }
+    foreach ($m in @(Get-AgModels)) {
+        $models += @{ dir = $m.Dir; file = $m.File.Name; size_gb = $m.SizeGb; nota = $m.Nota; preset = $m.Preset
+                      vision = [bool](Get-AgMmproj $m $cfg) }
+    }
     $llamaExe = Join-Path (Join-Path $AgRoot 'llama.cpp') 'llama-server.exe'
     $llamaVer = ''
     if (Test-Path -LiteralPath $llamaExe) { try { $llamaVer = "$((& $llamaExe --version 2>&1 | Select-Object -First 2) -join ' ')" } catch { } }

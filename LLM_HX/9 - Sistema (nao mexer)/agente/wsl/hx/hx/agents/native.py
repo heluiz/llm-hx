@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..llm.client import ChatClient, ModelError
-from .tools import ToolContext, dispatch, schemas_for
+from .tools import ToolContext, dispatch, schemas_for, t_view_image
 
 SYSTEM = """Você é {name}, agente executor do LLM-HX (especialidade: {specialty}). {persona}
 Regras:
@@ -23,6 +23,10 @@ Regras:
 6. Ao terminar, chame finish com um resumo curto (o que mudou, arquivos, como testar). Se for impossível, finish com status "falhou" e o motivo."""
 
 NUDGE = "Continue a tarefa usando as ferramentas. Quando terminar, chame a ferramenta finish."
+NUDGE_CUT = ("Sua resposta passou do limite de tokens antes de chamar uma ferramenta. Pense menos: "
+             "decida o próximo passo e chame a ferramenta direto (ou finish).")
+IMAGE_TOKENS = 1100  # estimativa por imagem (o servidor limita em --image-max-tokens)
+MAX_VIEWED_IMAGES = 6  # imagens pedidas com view_image que ficam na conversa
 
 EventFn = Callable[[str, str, dict[str, Any]], None]
 UsageFn = Callable[[int, int, int], None]
@@ -41,7 +45,8 @@ class ExecResult:
     transcript: str = ""
 
 
-def build_task_prompt(task: dict[str, Any], tree: str = "", memory: str = "", feedback: str = "") -> str:
+def build_task_prompt(task: dict[str, Any], tree: str = "", memory: str = "", feedback: str = "",
+                      attachments: str = "") -> str:
     parts = [f"# Tarefa\n{task.get('title', '')}"]
     if task.get("spec"):
         parts.append(str(task["spec"]))
@@ -50,6 +55,8 @@ def build_task_prompt(task: dict[str, Any], tree: str = "", memory: str = "", fe
     scope = task.get("files_scope") or []
     if scope:
         parts.append("## Arquivos no escopo (altere só estes)\n" + "\n".join(f"- {s}" for s in scope))
+    if attachments:
+        parts.append(attachments)
     if tree:
         parts.append(f"## Arquivos do projeto (resumo)\n{tree}")
     if memory:
@@ -59,51 +66,127 @@ def build_task_prompt(task: dict[str, Any], tree: str = "", memory: str = "", fe
     return "\n\n".join(parts)
 
 
+def _msg_tokens(m: dict[str, Any]) -> int:
+    """Tokens aproximados de uma mensagem. Imagem conta pelo que ocupa no modelo, não pelo base64."""
+    n = 0
+    content = m.get("content")
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                n += IMAGE_TOKENS * 3
+            else:
+                n += len(json.dumps(part, ensure_ascii=False))
+    else:
+        n += len(json.dumps(content, ensure_ascii=False))
+    for k in ("reasoning_content", "tool_calls"):
+        if m.get(k):
+            n += len(json.dumps(m[k], ensure_ascii=False))
+    return n // 3 + 4
+
+
 def _approx_tokens(messages: list[dict[str, Any]]) -> int:
-    return sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 3
+    return sum(_msg_tokens(m) for m in messages)
+
+
+def _drop_images(m: dict[str, Any]) -> bool:
+    content = m.get("content")
+    if not isinstance(content, list) or not any(isinstance(p, dict) and p.get("type") == "image_url" for p in content):
+        return False
+    m["content"] = [p if not (isinstance(p, dict) and p.get("type") == "image_url")
+                    else {"type": "text", "text": "[imagem vista antes: omitida para caber no contexto]"}
+                    for p in content]
+    return True
 
 
 def compact(messages: list[dict[str, Any]], limit_tokens: int, keep_last: int = 8) -> bool:
-    """Encurta saídas antigas de ferramentas quando o contexto passa do limite."""
+    """Encurta o que é antigo quando o contexto passa do limite, nesta ordem: saídas de ferramentas,
+    raciocínio dos passos anteriores e imagens vistas com view_image. A tarefa (com as imagens de
+    referência) e os últimos passos ficam inteiros."""
     if _approx_tokens(messages) <= limit_tokens:
         return False
     changed = False
-    for m in messages[2:-keep_last]:
+    old = messages[2:-keep_last] if keep_last else messages[2:]
+    for m in old:
         if m.get("role") == "tool" and len(m.get("content", "")) > 400:
             c = m["content"]
             m["content"] = c[:300] + f"\n...[saída antiga resumida: {len(c)} caracteres]"
             changed = True
         if _approx_tokens(messages) <= limit_tokens:
-            break
+            return changed
+    for m in old:
+        rc = m.get("reasoning_content")
+        if m.get("role") == "assistant" and isinstance(rc, str) and len(rc) > 600:
+            m["reasoning_content"] = rc[:400] + f"\n...[raciocínio antigo resumido: {len(rc)} caracteres]"
+            changed = True
+            if _approx_tokens(messages) <= limit_tokens:
+                return changed
+    for m in old:
+        if m.get("role") == "user" and _drop_images(m):
+            changed = True
+            if _approx_tokens(messages) <= limit_tokens:
+                return changed
     return changed
+
+
+def _for_transcript(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cópia da conversa sem o base64 das imagens (o registro fica pequeno e legível)."""
+    out = []
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list):
+            m = {**m, "content": [p if not (isinstance(p, dict) and p.get("type") == "image_url")
+                                  else {"type": "image_url", "image_url": {"url": "[imagem]"}} for p in content]}
+        out.append(m)
+    return out
 
 
 class NativeExecutor:
     def __init__(self, max_steps: int = 40, context_tokens: int = 16384, temperature: float = 0.2,
-                 max_tokens: int = 4096, token_budget: int = 600_000, chat_extra: dict | None = None):
+                 max_tokens: int = 4096, token_budget: int = 600_000, chat_extra: dict | None = None,
+                 sampling: dict[str, Any] | None = None, reasoning_roundtrip: bool = False, vision: bool = False):
         self.max_steps = max_steps
         self.context_tokens = context_tokens
-        self.temperature = temperature
         self.max_tokens = max_tokens
-        self.chat_extra = chat_extra
         self.token_budget = token_budget
+        # amostragem do perfil do modelo (Qwen4: a recomendada pela Qwen); sem perfil, temperatura baixa
+        samp = dict(sampling or {})
+        self.temperature = float(samp.pop("temperature", temperature))
+        self.chat_extra = {**(chat_extra or {}), **samp} or None
+        self.reasoning_roundtrip = reasoning_roundtrip  # o raciocínio de cada passo volta para o modelo
+        self.vision = vision  # o modelo enxerga imagens: libera view_image e as imagens da tarefa
 
     async def run(self, *, client: ChatClient, model: str, agent: dict[str, Any], task: dict[str, Any],
                   ctx: ToolContext, slot: Callable[[], Any], prompt: str,
                   on_event: EventFn | None = None, on_usage: UsageFn | None = None,
-                  transcript_path: Path | None = None) -> ExecResult:
+                  transcript_path: Path | None = None, images: list[dict[str, Any]] | None = None) -> ExecResult:
         t0 = time.monotonic()
         tools = list(agent.get("tools") or [])
         if not agent.get("permissions", {}).get("write", True):
             tools = [t for t in tools if t not in ("write_file", "edit_file")]
+        if self.vision and "view_image" not in tools:
+            tools.append("view_image")  # só leitura: todo agente pode olhar imagens quando o modelo enxerga
         schemas = schemas_for(tools)
         system = SYSTEM.format(name=agent.get("name", "Agente"), specialty=agent.get("specialty", "geral"),
                                persona=(agent.get("config") or {}).get("prompt", ""))
-        messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
+        first: Any = prompt
+        if images and self.vision:
+            # imagens de referência da tarefa (anexos) junto do pedido
+            first = [{"type": "text", "text": prompt}, *images]
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": first}]
         res = ExecResult(status="falhou", summary="")
         nudges = 0
+        cuts = 0
+        viewed = 0
         last_calls: list[str] = []
         emit = on_event or (lambda kind, msg, data: None)
+
+        def assistant(content: str, tool_calls: list[dict[str, Any]] | None, reasoning: str) -> dict[str, Any]:
+            msg: dict[str, Any] = {"role": "assistant", "content": content}
+            if tool_calls:
+                msg["tool_calls"] = tool_calls
+            if self.reasoning_roundtrip and reasoning:
+                msg["reasoning_content"] = reasoning
+            return msg
 
         def done(status: str, summary: str) -> ExecResult:
             res.status, res.summary = status, summary
@@ -112,7 +195,8 @@ class NativeExecutor:
             if transcript_path:
                 try:
                     transcript_path.parent.mkdir(parents=True, exist_ok=True)
-                    transcript_path.write_text(json.dumps(messages, ensure_ascii=False, indent=1), encoding="utf-8")
+                    transcript_path.write_text(json.dumps(_for_transcript(messages), ensure_ascii=False, indent=1),
+                                               encoding="utf-8")
                     res.transcript = str(transcript_path)
                 except OSError:
                     pass
@@ -151,23 +235,31 @@ class NativeExecutor:
 
             if not out.tool_calls:
                 text = (out.content or "").strip()
+                if out.finish_reason == "length":
+                    # cortada no limite de tokens (o raciocínio comeu o espaço): não vale como resumo
+                    cuts += 1
+                    if cuts > 3:
+                        return done("falhou", "o modelo não terminou nenhuma resposta dentro do limite de tokens")
+                    messages.append(assistant(text or "(resposta cortada)", None, ""))
+                    messages.append({"role": "user", "content": NUDGE_CUT})
+                    emit("agente", "resposta cortada no limite de tokens: pedindo para pensar menos", {"step": step})
+                    continue
                 nudges += 1
                 if nudges > 2 or (out.finish_reason == "stop" and nudges > 1 and text):
                     # o modelo insiste em responder em texto: aceita como resumo final
                     return done("ok" if text else "falhou", text or "o modelo parou sem resumo")
-                messages.append({"role": "assistant", "content": text or "(sem resposta)"})
+                messages.append(assistant(text or "(sem resposta)", None, out.reasoning))
                 messages.append({"role": "user", "content": NUDGE})
                 emit("agente", "lembrete: usar ferramentas", {"step": step})
                 continue
 
             nudges = 0
-            messages.append({
-                "role": "assistant", "content": out.content or "",
-                "tool_calls": [{"id": tc.id, "type": "function",
-                                "function": {"name": tc.name,
-                                             "arguments": tc.raw_arguments or json.dumps(tc.arguments, ensure_ascii=False)}}
-                               for tc in out.tool_calls]})
+            messages.append(assistant(out.content or "", [
+                {"id": tc.id, "type": "function",
+                 "function": {"name": tc.name, "arguments": tc.raw_arguments or json.dumps(tc.arguments, ensure_ascii=False)}}
+                for tc in out.tool_calls], out.reasoning))
             finished: dict[str, Any] | None = None
+            seen: list[tuple[str, dict[str, Any]]] = []
             for tc in out.tool_calls:
                 res.tool_calls += 1
                 sig = tc.name + json.dumps(tc.arguments, sort_keys=True, ensure_ascii=False)
@@ -177,12 +269,34 @@ class NativeExecutor:
                     obs = "ok"
                 elif tc.parse_error:
                     obs = f"erro: {tc.parse_error}. Mande os argumentos como JSON válido."
+                elif tc.name == "view_image" and self.vision:
+                    if len(seen) >= 2:
+                        obs = "erro: no máximo 2 imagens por passo; peça as outras no próximo passo"
+                    else:
+                        obs, part = await t_view_image(ctx, str((tc.arguments or {}).get("path", "")))
+                        if part is not None:
+                            seen.append((str((tc.arguments or {}).get("path", "")), part))
                 else:
                     obs = await dispatch(ctx, tc.name, tc.arguments, tools)
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": obs})
                 emit("ferramenta", f"{tc.name} → {obs.splitlines()[0][:160] if obs else ''}",
                      {"tool": tc.name, "args": {k: (str(v)[:200]) for k, v in (tc.arguments or {}).items()},
                       "step": step})
+            if seen and finished is None:
+                # a imagem vai numa mensagem do usuário logo depois das respostas das ferramentas
+                # (é o formato que todo molde com visão aceita)
+                viewed += len(seen)
+                messages.append({"role": "user", "content": [
+                    {"type": "text", "text": "Imagem(ns) pedida(s) com view_image: " + ", ".join(p for p, _ in seen)},
+                    *[part for _, part in seen]]})
+                if viewed > MAX_VIEWED_IMAGES:  # as mais antigas viram texto (a tarefa e a última ficam)
+                    extra = viewed - MAX_VIEWED_IMAGES
+                    for m in messages[2:-1]:
+                        if extra <= 0:
+                            break
+                        if m.get("role") == "user" and _drop_images(m):
+                            extra -= 1
+                            viewed -= 1
             if finished is not None:
                 status = "falhou" if str(finished.get("status", "ok")).lower().startswith("falh") else "ok"
                 return done(status, str(finished.get("summary", "")).strip() or "(sem resumo)")

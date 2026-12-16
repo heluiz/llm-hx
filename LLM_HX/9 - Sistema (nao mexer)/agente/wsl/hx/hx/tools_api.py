@@ -18,6 +18,7 @@ from typing import Any
 
 from .agents.registry import agent_states
 from .agents.tools import t_list_dir, t_read_file
+from .attachments import AttachmentError
 from .engine import gitops
 from .engine.engine import Engine, LimitError
 from .engine.verify import run_verification
@@ -41,6 +42,10 @@ Fluxo:
 5. Tarefa 'bloqueada': reescreva menor, dê instruções mais precisas (hx_retry_task) ou corrija você mesmo
    com hx_apply_patch (último recurso). Nunca crie subtarefas em cadeia sem fim.
 6. Termine com um resumo curto do que foi entregue.
+Anexos do usuário (fotos, prints, binários, documentos para basear ou comparar) ficam em anexos/ no projeto:
+veja com hx_list_attachments e hx_read_attachment (imagem vem como imagem; binário vem com a ficha: tipo,
+arquitetura, strings). Cite o nome do anexo na spec da tarefa que deve usá-lo; se o modelo local não enxerga
+imagens (hx_resources: visao=false), descreva na spec o que importa da imagem.
 Não peça ao usuário para rodar comandos. Use somente as ferramentas hx_*."""
 
 
@@ -196,6 +201,7 @@ class HxTools:
             q[t["status"]] = q.get(t["status"], 0) + 1
         return {"motor": self.engine.state, "autonomia": self.engine.autonomy, "fila": q,
                 "modelos": [{"id": m["id"], "status": m["status"], "contexto": m["context"],
+                             "visao": bool(m.get("vision")),
                              "sucesso": (m.get("perf") or {}).get("success")} for m in reg.list()],
                 "servidores": reg.health, "hardware": self.metrics() if self.metrics else None}
 
@@ -207,6 +213,54 @@ class HxTools:
                                 "texto": self._cloud_text(str(r["content"]), {"classification": max(
                                     r.get("classification") or "interno", p["classification"], key=level_rank)}, 800)}
                                for r in rows]}
+
+    # ------------------------------------------------------------------ anexos do usuário
+    async def list_attachments(self, project: str) -> dict:
+        p = self._project(project)
+        mgr = self.engine.attachments
+        return {"pasta": "anexos/", "anexos": [
+            {"id": a["id"], "nome": a["name"], "caminho": mgr.rel(a), "tipo": a["kind"], "detalhe": a.get("detail"),
+             "tamanho": a["size"], "sha256": a["sha256"]} for a in mgr.list(p["id"])]}
+
+    async def read_attachment(self, project: str, name: str, max_side: int = 1568) -> dict:
+        """Ficha do anexo para o orquestrador. Imagem: a própria imagem (reduzida) na chave _imagem,
+        que o MCP entrega como imagem. Projeto sensível/secreto: só os metadados."""
+        p = self._project(project)
+        mgr = self.engine.attachments
+        try:
+            a = mgr.get(p["id"], name)
+        except AttachmentError as exc:
+            raise ValueError(str(exc)) from exc
+        out: dict[str, Any] = {"nome": a["name"], "caminho": mgr.rel(a), "tipo": a["kind"], "detalhe": a.get("detail"),
+                               "tamanho": a["size"], "sha256": a["sha256"]}
+        if level_rank(p["classification"]) >= level_rank("sensivel"):
+            out["conteudo"] = f"[retido localmente: projeto classificado como {p['classification']}]"
+            return out
+        if a["kind"] == "imagem":
+            r = await mgr.image(p, a, max(256, min(int(max_side or 1568), 2048)))
+            if r.get("b64"):
+                out.update({"largura": r.get("width"), "altura": r.get("height"), "reduzida": r.get("resized")})
+                out["_imagem"] = {"mime": r["mime"], "b64": r["b64"]}
+            else:
+                out["erro"] = r.get("error")
+            return out
+        info = await mgr.inspect(p, a)
+        if info.get("error"):
+            out["erro"] = info["error"]
+            return out
+        out["detalhe"] = info.get("detalhe") or out["detalhe"]
+        if "previa" in info:
+            out["previa"] = self._cloud_text(info["previa"], p, 12000)
+            out["cortado"] = info.get("cortado")
+            if info.get("cortado"):
+                out["dica"] = f"o resto: hx_read_file com path={mgr.rel(a)}"
+        if info.get("conteudo"):
+            out["conteudo"] = self._cloud_text("\n".join(info["conteudo"]), p, 6000)
+        if info.get("hexdump"):
+            out["hexdump"] = info["hexdump"]
+        if info.get("strings"):
+            out["strings"] = self._cloud_text("\n".join(info["strings"]), p, 8000)
+        return out
 
     # ------------------------------------------------------------------ ações
     async def create_project(self, name: str, description: str = "", classification: str = "interno",
@@ -368,6 +422,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], list[str]]] = [
       "title": {"type": "string"}, "content": {"type": "string"}}, ["project", "kind", "title", "content"]),
     ("hx_request_review", "Pede uma segunda revisão de uma tarefa ao orquestrador revisor configurado.",
      {"task_id": {"type": "string"}, "reviewer": {"type": "string"}}, ["task_id"]),
+    ("hx_list_attachments", "Lista os anexos do usuário no projeto (fotos, prints, binários, documentos de referência).",
+     {"project": {"type": "string"}}, ["project"]),
+    ("hx_read_attachment", "Ficha de um anexo: tipo, tamanho, SHA-256 e prévia (texto), strings e começo em "
+     "hexadecimal (binário) ou a imagem.",
+     {"project": {"type": "string"}, "name": {"type": "string"}}, ["project", "name"]),
 ]
 
 _METHOD = {
@@ -377,7 +436,8 @@ _METHOD = {
     "hx_cancel_task": "cancel_task", "hx_retry_task": "retry_task", "hx_run_tests": "run_tests",
     "hx_resources": "resources", "hx_list_files": "list_files", "hx_read_file": "read_file",
     "hx_apply_patch": "apply_patch", "hx_memory_search": "memory_search", "hx_memory_add": "memory_add",
-    "hx_request_review": "request_review",
+    "hx_request_review": "request_review", "hx_list_attachments": "list_attachments",
+    "hx_read_attachment": "read_attachment",
 }
 _ACTOR_TOOLS = {"hx_create_project", "hx_create_tasks", "hx_review_task", "hx_cancel_task", "hx_retry_task",
                 "hx_apply_patch", "hx_memory_add", "hx_request_review"}
@@ -389,7 +449,7 @@ def openai_tool_schemas() -> list[dict[str, Any]]:
             for n, d, props, req in TOOL_SPECS]
 
 
-async def call_tool(tools: HxTools, name: str, args: dict[str, Any], actor: str) -> dict:
+async def call_tool(tools: HxTools, name: str, args: dict[str, Any], actor: str, keep_image: bool = False) -> dict:
     """Chamada genérica (orquestradores internos). Erros viram texto para o modelo corrigir."""
     meth = _METHOD.get(name)
     if not meth:
@@ -399,6 +459,10 @@ async def call_tool(tools: HxTools, name: str, args: dict[str, Any], actor: str)
     if name in _ACTOR_TOOLS:
         kwargs["by"] = actor
     try:
-        return await fn(**kwargs)
+        res = await fn(**kwargs)
     except (ValueError, PermissionError, LimitError, TypeError) as exc:
         return {"erro": str(exc)}
+    if isinstance(res, dict) and "_imagem" in res and not keep_image:
+        res = {k: v for k, v in res.items() if k != "_imagem"}
+        res["imagem"] = "não cabe nesta conversa (só texto): os agentes com visão a recebem junto da tarefa"
+    return res

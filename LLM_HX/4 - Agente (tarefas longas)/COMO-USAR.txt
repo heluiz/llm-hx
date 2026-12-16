@@ -377,6 +377,12 @@ de abrir uma página.
    rodadasMaximas        400. Freio geral de uma corrida.
    raciocinio            "padrao" ou "desligado" (desligado = mais
                          rápido, pensa menos antes de agir).
+   visao                 "auto" (padrão): o servidor lê imagens quando
+                         o modelo tem o leitor (mmproj), que fica na
+                         CPU (~1 GB de RAM, nada de placa de vídeo).
+                         "desligada" economiza essa RAM.
+   visaoMaxTokens        1536: tokens no máximo por imagem (foto de
+                         celular grande não estoura o contexto).
    extras                false = não instala os plugins e MCPs.
    versaoRea, versaoNode versões do REA (padrão 6.5.0) e do Node.js
                          (24). Mudou? Rode o ATUALIZAR-SCRIPTS.

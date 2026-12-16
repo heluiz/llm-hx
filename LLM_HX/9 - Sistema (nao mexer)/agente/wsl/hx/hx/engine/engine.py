@@ -13,12 +13,15 @@ from typing import Any, Awaitable, Callable
 
 from ..agents.external import ExternalExecutor
 from ..agents.native import ExecResult, NativeExecutor, build_task_prompt
+from ..attachments import FOLDER as ATTACH_FOLDER
+from ..attachments import Attachments
 from ..agents.registry import agent_for_specialty, seed_agents
 from ..agents.sandbox import Sandbox, kill_all
 from ..agents.tools import ToolContext, t_list_dir
 from ..agents.workspace import Workspace
 from ..config import Config
 from ..events import EventBus
+from ..llm.profiles import model_profile, qwen4_effort
 from ..llm.registry import ModelRegistry
 from ..security.audit import AuditLog
 from ..security.policy import CommandPolicy
@@ -52,6 +55,7 @@ class Engine:
         self._model_ok = True
         self.external = {"opencode": ExternalExecutor("opencode", self.sandbox),
                          "claude-local": ExternalExecutor("claude-local", self.sandbox)}
+        self.attachments = Attachments(cfg, store, self.sandbox, bus, audit)
         self.router = Router(store, registry, {k: v.available() for k, v in self.external.items()})
         self._workers: dict[str, asyncio.Task] = {}
         self._cancel: dict[str, asyncio.Event] = {}
@@ -99,6 +103,14 @@ class Engine:
         # auto: tarefa simples vai direto; pensa quando é complexa, pede raciocínio ou já falhou antes
         return (int(task.get("complexity") or 2) >= 3 or needs_reasoning(task)
                 or int(task.get("attempts") or 1) > 1)
+
+    def _reasoning_plan(self, task: dict, model: str) -> tuple[bool, str]:
+        """(pensar?, esforço) da tarefa para o modelo. Qwen4 tem esforço próprio (low/high/off)."""
+        if model_profile(model).is_qwen4:
+            return qwen4_effort(self.reasoning, int(task.get("complexity") or 2), needs_reasoning(task),
+                                int(task.get("attempts") or 1))
+        thinking = self._wants_thinking(task)
+        return thinking, "high" if thinking else "off"
 
     # ------------------------------------------------------------------ ciclo de vida
     async def start(self) -> None:
@@ -580,10 +592,24 @@ class Engine:
                        run_id: str, cancel: asyncio.Event) -> ExecResult:
         ep_name, model = self.registry.resolve(agent.get("model") or None)
         client = self.registry.client(ep_name)
+        info = self.registry.models.get(model)
+        vision = bool(info and info.vision)
         tree = (await t_list_dir(self._ctx(root, agent, project, task, cancel), ".", 1))[:3000]
         mem_rows = self.store.search_memory(task["title"], project["id"], limit=4)
         memory = "\n".join(f"- [{m['kind']}] {m['title']}: {str(m['content'])[:300]}" for m in mem_rows)
-        prompt = build_task_prompt(task, tree, memory, feedback)
+        atts = self.attachments.list(project["id"])
+        images: list[dict[str, Any]] = []
+        inline: list[str] = []
+        can_view = vision and executor not in ("opencode", "claude-local")  # só o executor nativo manda imagens
+        if atts:
+            try:
+                await self.attachments.sync(project)  # a cópia em anexos/ volta se sumiu ou mudou
+                if can_view:
+                    images, inline = await self.attachments.images_for_task(project, task, atts)
+            except Exception as exc:  # noqa: BLE001 - anexo com problema não derruba a tarefa
+                self.bus.publish("anexo", f"não consegui preparar os anexos: {exc}", "warn", project["id"], task["id"])
+        att_text = self.attachments.prompt_section(atts, can_view, inline)
+        prompt = build_task_prompt(task, tree, memory, feedback, attachments=att_text)
         log_dir = self.cfg.logs_dir / "execucoes"
         log_dir.mkdir(parents=True, exist_ok=True)
 
@@ -604,23 +630,27 @@ class Engine:
                 on_usage(res.prompt_tokens, res.completion_tokens, 0)
             return res
 
-        thinking = self._wants_thinking(self.store.get_task(task["id"]) or task)  # tentativa/complexidade atuais
+        profile = model_profile(model)
+        thinking, effort = self._reasoning_plan(self.store.get_task(task["id"]) or task, model)  # tentativa atual
+        context = info.context if info and info.context else 16384
         native = NativeExecutor(max_steps=self.cfg.limits.native_max_steps,
-                                context_tokens=(self.registry.models[model].context
-                                                if model in self.registry.models and self.registry.models[model].context
-                                                else 16384),
+                                context_tokens=context,
+                                max_tokens=profile.max_tokens(thinking, context),
                                 token_budget=self.cfg.limits.local_token_budget_per_task,
-                                # Qwen 3.x: enable_thinking; GPT-OSS: reasoning_effort (variáveis do molde)
-                                chat_extra={"chat_template_kwargs": {"enable_thinking": thinking,
-                                                                     "reasoning_effort": "medium" if thinking else "low"}})
-        self.bus.publish("roteamento", f"raciocínio do modelo: {'ligado' if thinking else 'desligado'} ({self.reasoning})",
+                                # variáveis do molde: Qwen4 (esforço validado), Qwen 3.x e GPT-OSS
+                                chat_extra={"chat_template_kwargs": profile.thinking_kwargs(thinking, effort)},
+                                sampling=profile.sampling(thinking, "codigo"),
+                                reasoning_roundtrip=profile.reasoning_roundtrip, vision=vision)
+        how = ("ligado" + (f", esforço {effort}" if profile.is_qwen4 else "")) if thinking else "desligado"
+        self.bus.publish("roteamento", f"raciocínio do modelo: {how} ({self.reasoning})"
+                         + (f"; {len(images)} imagem(ns) de referência junto" if images else ""),
                          project_id=project["id"], task_id=task["id"], agent_id=agent.get("id"))
         ctx = self._ctx(root, agent, project, task, cancel)
         try:
             return await asyncio.wait_for(
                 native.run(client=client, model=model, agent=agent, task=task, ctx=ctx,
                            slot=lambda: self.registry.slot(ep_name), prompt=prompt, on_event=on_event,
-                           on_usage=on_usage, transcript_path=log_dir / f"{run_id}.json"),
+                           on_usage=on_usage, transcript_path=log_dir / f"{run_id}.json", images=images),
                 timeout=self.cfg.limits.task_timeout_s)
         except asyncio.TimeoutError:
             return ExecResult(status="tempo", summary=f"tempo da tentativa esgotado ({self.cfg.limits.task_timeout_s}s)")
@@ -632,7 +662,9 @@ class Engine:
         order = ["restrito", "padrao", "livre"]
         level = min(level, self.command_policy, key=order.index) if level in order else self.command_policy
         return ToolContext(
-            root=root, ws=Workspace(root, self.sandbox, readonly=self.readonly_files), policy=CommandPolicy(level, root),
+            # anexos/ é só leitura para as ferramentas do agente (a plataforma grava pelo fsops)
+            root=root, ws=Workspace(root, self.sandbox, readonly=(*self.readonly_files, ATTACH_FOLDER)),
+            policy=CommandPolicy(level, root),
             sandbox=self.sandbox, max_output_chars=self.cfg.limits.max_output_chars,
             max_file_bytes=self.cfg.limits.max_file_bytes, command_timeout=self.cfg.limits.max_command_seconds,
             approve=lambda kind, req: self.request_approval(kind, req, project["id"], task["id"]),
@@ -670,6 +702,10 @@ class Engine:
                 "contagem": counts, "tarefas": [brief(t) for t in tasks],
                 "decisoes": [{"titulo": d["title"], "texto": d["content"][:400]} for d in decisions],
                 "uso": self.store.usage_summary(p["id"]), "estado_motor": self.state}
+        atts = self.attachments.list(p["id"])
+        if atts:  # arquivos de referência do usuário (o plano cita o anexo na tarefa que deve usá-lo)
+            snap["anexos"] = [{"caminho": f"{ATTACH_FOLDER}/{a['name']}", "tipo": a["kind"], "detalhe": a.get("detail"),
+                               "tamanho": a["size"]} for a in atts]
         txt = json.dumps(snap, ensure_ascii=False)
         while len(txt) > max_chars and snap["tarefas"]:
             done_idx = next((i for i, t in enumerate(snap["tarefas"]) if t["status"] == DONE), None)
