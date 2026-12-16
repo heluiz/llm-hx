@@ -69,7 +69,7 @@ function Get-HostMetrics {
     $free = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
     return @{ cpu_percent = $cpu; cpu_count = [Environment]::ProcessorCount; ram_used_gb = [math]::Round($tot - $free, 2)
               ram_total_gb = $tot; ram_percent = [math]::Round(100 * ($tot - $free) / $tot, 1); gpus = @(Get-Gpus)
-              llama_running = (Test-AgServer $AgentPort) }
+              llama_running = (Test-AgServer $AgentPort); llama_pausa = (Get-AgPauseReason) }
 }
 function Get-Inventory {
     $models = @()

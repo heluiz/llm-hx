@@ -283,6 +283,21 @@ function Test-AgPregao($CfgObj, [datetime]$When) {
     return (($dayList -contains $yesterday) -and ($nowTs -lt $endTs))
 }
 
+# Por que o servidor do agente esta desligado de proposito agora ('' = por nada): PAUSADO.flag, pausa do pregao ou
+# NinjaTrader aberto (as mesmas regras do vigia do agente-servidor). Le o config.json de novo a cada chamada. A
+# ponte manda isto para a plataforma, que espera o modelo voltar em vez de dar o pedido por falho.
+function Get-AgPauseReason {
+    try {
+        $fresh = Get-AgConfig
+        if (Test-Path $AgPauseFlag) { return 'pausado por voce (6-PAUSAR-OU-CONTINUAR)' }
+        if (Test-AgPregao $fresh (Get-Date)) { return "pausa do pregao (volta as $($fresh.pausaPregao.fim))" }
+        if ($fresh.pausarSeNinjaTraderAberto -and (Get-Process -Name 'NinjaTrader' -ErrorAction SilentlyContinue)) {
+            return 'NinjaTrader aberto'
+        }
+    } catch { }
+    return ''
+}
+
 function Test-AgServer([int]$PortNumber) {
     try {
         $resp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri ("http://127.0.0.1:{0}/health" -f $PortNumber)

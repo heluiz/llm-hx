@@ -25,6 +25,9 @@ Regras:
 NUDGE = "Continue a tarefa usando as ferramentas. Quando terminar, chame a ferramenta finish."
 NUDGE_CUT = ("Sua resposta passou do limite de tokens antes de chamar uma ferramenta. Pense menos: "
              "decida o próximo passo e chame a ferramenta direto (ou finish).")
+NUDGE_CUT_TOOL = ("Sua chamada de ferramenta foi cortada no limite de tokens (argumento grande demais ou repetindo "
+                  "o mesmo trecho) e NÃO foi executada. Mande de novo, mais curta: arquivo grande vai em partes "
+                  "(write_file com o começo, edit_file para acrescentar o resto).")
 IMAGE_TOKENS = 1100  # estimativa por imagem (o servidor limita em --image-max-tokens)
 MAX_VIEWED_IMAGES = 6  # imagens pedidas com view_image que ficam na conversa
 
@@ -253,10 +256,21 @@ class NativeExecutor:
                 emit("agente", "lembrete: usar ferramentas", {"step": step})
                 continue
 
+            if out.finish_reason == "length":
+                # a chamada veio cortada (o argumento passou do limite, às vezes num laço de repetição):
+                # executar seria gravar lixo pela metade. Nada roda; o modelo manda de novo, mais curta
+                cuts += 1
+                if cuts > 3:
+                    return done("falhou", "o modelo não terminou nenhuma chamada de ferramenta dentro do limite de tokens")
+                messages.append(assistant(out.content or "(chamada de ferramenta cortada)", None, ""))
+                messages.append({"role": "user", "content": NUDGE_CUT_TOOL})
+                emit("agente", "chamada de ferramenta cortada no limite de tokens: nada executado, pedindo de novo",
+                     {"step": step, "tool": out.tool_calls[0].name})
+                continue
+
             nudges = 0
             messages.append(assistant(out.content or "", [
-                {"id": tc.id, "type": "function",
-                 "function": {"name": tc.name, "arguments": tc.raw_arguments or json.dumps(tc.arguments, ensure_ascii=False)}}
+                {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.history_json()}}
                 for tc in out.tool_calls], out.reasoning))
             finished: dict[str, Any] | None = None
             seen: list[tuple[str, dict[str, Any]]] = []
@@ -268,7 +282,9 @@ class NativeExecutor:
                     finished = tc.arguments or {}
                     obs = "ok"
                 elif tc.parse_error:
-                    obs = f"erro: {tc.parse_error}. Mande os argumentos como JSON válido."
+                    raw = (tc.raw_arguments or "")[:200]
+                    obs = (f"erro: {tc.parse_error}. Nada foi executado. Mande os argumentos como JSON válido "
+                           f"(começo do que chegou: {raw!r}).")
                 elif tc.name == "view_image" and self.vision:
                     if len(seen) >= 2:
                         obs = "erro: no máximo 2 imagens por passo; peça as outras no próximo passo"

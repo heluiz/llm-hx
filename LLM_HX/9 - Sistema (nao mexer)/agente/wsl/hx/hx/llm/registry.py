@@ -168,6 +168,24 @@ class ModelRegistry:
     def list(self) -> list[dict[str, Any]]:
         return [m.as_dict() for m in self.models.values()]
 
+    async def wait_ready(self, cancel: asyncio.Event | None = None, max_wait_s: float = 12 * 3600,
+                         poll_s: float = 20.0) -> bool:
+        """Espera o servidor do modelo voltar (pausa do pregão, PAUSADO, janela fechada, troca de modelo).
+        True quando ele responde; False se cancelaram ou passou de max_wait_s."""
+        end = time.monotonic() + max_wait_s
+        while True:
+            if await self.ready(max_age=0):
+                return True
+            if time.monotonic() >= end or (cancel is not None and cancel.is_set()):
+                return False
+            if cancel is None:
+                await asyncio.sleep(poll_s)
+                continue
+            try:
+                await asyncio.wait_for(cancel.wait(), timeout=poll_s)
+            except asyncio.TimeoutError:
+                pass
+
     def resolve(self, model: str | None) -> tuple[str, str]:
         """(endpoint, modelo) para um pedido. Sem modelo: o padrão do primeiro servidor saudável."""
         if model and model in self.models:
