@@ -45,7 +45,7 @@ export async function fakeLlama(state, port) {
   Object.assign(state, { calls: [], summaries: [], ctx: 65536, ratio: 0.3, ...state })
   const s = await listen((req, res, body) => {
     if (req.headers.authorization) return reply(res, 500, { error: { message: 'a chave vazou para o servidor local' } })
-    if (req.url === '/v1/models') return state.loading ? reply(res, 503, { error: { message: 'Loading model' } }) : reply(res, 200, { data: [{ id: 'qwen-falso' }] })
+    if (req.url === '/v1/models') return state.loading ? reply(res, 503, { error: { message: 'Loading model' } }) : reply(res, 200, { data: [{ id: state.name ?? 'qwen-falso' }] })
     if (req.url === '/props') return reply(res, 200, { default_generation_settings: { n_ctx: state.ctx }, modalities: { vision: state.vision ?? true } })
     if (req.url === '/tokenize') return reply(res, 200, { tokens: Array(Math.ceil(body.content.length * state.ratio)).fill(1) })
     const tokens = Math.ceil(JSON.stringify([body.messages, body.tools]).length * state.ratio)
@@ -57,6 +57,9 @@ export async function fakeLlama(state, port) {
     for (const m of body.messages) for (const c of m.tool_calls ?? []) {
       try { JSON.parse(c.function.arguments) } catch { return reply(res, 500, { error: { code: 500, message: 'Failed to parse tool call arguments as JSON' } }) }
     }
+    // Molde do Qwen4: raciocinio desligado exige reasoning_effort "off".
+    const k = body.chat_template_kwargs
+    if (/qwen4/.test(state.name) && k?.enable_thinking === false && k.reasoning_effort !== 'off') return reply(res, 500, { error: { code: 500, message: 'Conflicting thinking' } })
     if (body.stream === false) {
       state.summaries.push(body)
       return reply(res, 200, { choices: [{ message: { content: 'RESUMO' + state.summaries.length }, finish_reason: 'stop' }] })

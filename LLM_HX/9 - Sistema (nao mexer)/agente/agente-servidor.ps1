@@ -16,7 +16,7 @@ if ($DonoPid) {
     if (Get-AgPauseReason) { exit 23 }
     $inputPipe = [Console]::OpenStandardInput()
     $stopSignal = $inputPipe.ReadAsync((New-Object byte[] 1), 0, 1)
-    $Dir = "$($cfg.modeloPadrao)"
+    if (-not $Dir) { $Dir = "$($cfg.modeloPadrao)" }
     if (-not $Dir) { throw 'Defina modeloPadrao no config.json.' }
 }
 

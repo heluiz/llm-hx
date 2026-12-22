@@ -81,18 +81,10 @@ de abrir uma página.
                            (baixe pelo INSTALAR-ATUALIZAR)
    qwen36-35b-a3b-heretic  versão modificada: funciona, mas erra mais
                            ao chamar ferramentas
-   gemma4-12b-heretic      o mais rápido, mas se perde mais em tarefas longas
    qwen38-35b-a3b-apex     versão modificada; pode se repetir em respostas longas
-   qwen3-coder-30b-a3b     OFICIAL - especialista em código da Qwen; chama
-                           ferramentas bem (atalho 5 em "1 - Texto")
    qwen3-coder-30b-a3b-heretic
                            especialista em código, versão destravada: erra
                            mais ao chamar ferramentas (atalho 6)
-   gpt-oss-20b             OFICIAL (OpenAI) - menor e mais rápido, bom para
-                           alternar (atalho 7)
-   gpt-oss-20b-heretic     destravado (merge experimental): o menos
-                           previsível; para testes, não para trabalho
-                           sério no agente (atalho 8)
    qwen4-35b-a3b           OFICIAL - Qwen 4 (dez/2026): o mais forte nos
                            testes de agente; pensa antes de responder
                            (atalho 9)
@@ -100,7 +92,7 @@ de abrir uma página.
                            mas erra mais ao chamar ferramentas; melhor
                            no chat (atalho 10)
 
- Os seis últimos também baixam com o INSTALAR-ATUALIZAR. Antes
+ Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
  baixados", sem número; depois de baixados, ganham número sozinhos.
 
@@ -158,7 +150,7 @@ de abrir uma página.
    - Projeto grande, que leva dias: use o chat para escrever o SPEC.md
      e o PLAN.md junto com ele, saia e rode o 3 (modo sozinho).
 
- OPENROUTER GRATUITO COM TROCA PARA O MODELO LOCAL (opções 4 a 11):
+ OPENROUTER GRATUITO COM TROCA PARA O MODELO LOCAL (opções 4 a 10):
    - Ao lado da caixa de texto aparece o modelo que respondeu de
      verdade e quantos pedidos gratuitos restam hoje. A cota renova às
      21:00 (meia-noite UTC).
@@ -179,6 +171,20 @@ de abrir uma página.
      qualquer modelo. Peça: "guarde isso no MEMORIA.md".
    - TESTAR-TROCA-LOCAL.bat confere a troca com o seu modelo de
      verdade, sem gastar cota. Rode fora do pregão.
+   - TESTAR-QWEN4.bat faz o mesmo teste com o Qwen4 oficial.
+
+ LIBERAR UMA PASTA DO SEU PC (só no OpenCode, atalho 4):
+   - Ao abrir a conversa, ele pergunta se quer liberar uma pasta.
+     Enter = não. Com "s", você escolhe a pasta na janela do Windows.
+   - 1) só ler, ou 2) ler e alterar (organizar, renomear, editar).
+   - Todo comando e toda edição pedem a sua confirmação.
+   - O acesso termina quando a conversa fecha.
+   - O que for apagado ali NÃO vai para a Lixeira. Ele é instruído a
+     mover para "_para_apagar" em vez de apagar: leia cada comando.
+   - Ficam de fora: Windows, programas, senhas, a pasta do NinjaTrader
+     e o próprio LLM_HX.
+   - Exemplo: "organize esta pasta por tipo de arquivo; mostre o plano
+     antes de mover".
 
 
 ---------------------------------------------------------------------

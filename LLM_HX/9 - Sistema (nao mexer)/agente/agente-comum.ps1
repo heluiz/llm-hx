@@ -343,6 +343,32 @@ function Get-AgFerramentasArgs($CfgObj, [string]$Modo) {
              '--web', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'buscaWeb' 'conversa') $Modo))
 }
 
+# ---------- pasta do PC liberada para uma conversa (4-CONVERSAR)
+# Diz se a pasta pode ser liberada: Motivo '' = pode. Ocultar = subpastas que ficam escondidas do agente.
+# Ficam de fora o Windows, os programas, senhas (AppData, .ssh, .dsh...) e o proprio kit, porque scripts dele
+# rodam no Windows: um agente que os alterasse sairia do isolamento.
+function Test-AgPastaPc([string]$Pasta, [string]$Perfil, [string[]]$Bloqueadas, [string[]]$Escondidas) {
+    $full = $Pasta.Trim().Trim('"').Replace('/', '\').TrimEnd('\')
+    $result = [pscustomobject]@{ Pasta = $full; Motivo = ''; Ocultar = @() }
+    if ($full -notmatch '^[A-Za-z]:\\[^\\]') { $result.Motivo = 'escolha uma pasta dentro de um disco (nao o disco inteiro)'; return $result }
+    if ($full -match '[,;*?<>|]' -or $full -match '\\\.{1,2}(\\|$)') { $result.Motivo = 'o caminho tem caracteres que o WSL nao aceita'; return $result }
+    $low = $full.ToLower() + '\'
+    $home0 = $Perfil.TrimEnd('\').ToLower() + '\'
+    if ($home0.StartsWith($low)) { $result.Motivo = 'essa pasta contem suas senhas e configuracoes; escolha uma subpasta (Documentos, Downloads...)'; return $result }
+    if ($low.StartsWith($home0) -and $low.Substring($home0.Length).StartsWith('.')) { $result.Motivo = 'pasta de configuracao ou de senhas'; return $result }
+    foreach ($item in @($Bloqueadas) + @($Escondidas)) {
+        if (-not $item) { continue }
+        $other = $item.TrimEnd('\').ToLower() + '\'
+        if ($low.StartsWith($other)) { $result.Motivo = "area protegida ($item)"; return $result }
+        if ($other.StartsWith($low)) {
+            if (@($Bloqueadas) -contains $item) { $result.Motivo = "contem uma area protegida ($item)"; return $result }
+            $result.Ocultar += $item.TrimEnd('\').Substring($full.Length + 1)
+        }
+    }
+    return $result
+}
+function ConvertTo-AgB64([string]$Text) { return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Text)) }
+
 # ---------- NinjaTrader 8 para o agente (nt8-compilar)
 # DLLs do NinjaTrader que o Custom usa ao compilar: as do NinjaTrader.Custom.csproj que o proprio NinjaTrader
 # gera, mais as dependencias do System.Text.Json. Vao para ref/, junto com as DLLs de terceiros da pasta Custom.

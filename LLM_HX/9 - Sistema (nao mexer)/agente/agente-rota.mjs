@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from '
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
-import { Memory, clean, fail, fit, overflow } from './agente-contexto.mjs'
+import { Memory, clean, fail, fit, isQwen4, overflow } from './agente-contexto.mjs'
 
 const root = import.meta.dirname
 const config = name => JSON.parse(readFileSync(join(root, name), 'utf8').replace(/^\uFEFF/, ''))
@@ -177,7 +177,8 @@ export function makeRoute({ key, port, start = supervisor(), pause = currentPaus
   async function callLocal(body, signal) {
     for (let attempt = 1; ; attempt++) {
       const { name, ctx, vision } = await waitLocal(signal)
-      const output = Math.min(body.max_tokens || 8192, 8192, Math.floor(ctx / 4))
+      const most = isQwen4(name) ? 16384 : 8192   // o Qwen4 pensa antes de responder
+      const output = Math.min(body.max_tokens || most, most, Math.floor(ctx / 4))
       let notice = ''
       const { tools, tool_choice, stream, temperature, top_p, stop, response_format } = body
       const request = { model: name, messages: clean(body.messages, vision, text => { notice = text }),

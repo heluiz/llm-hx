@@ -52,6 +52,12 @@ function capped(m, cap) {
   return { ...m, content: parts(m).map(p => p?.text?.length > cap ? { ...p, text: elide(p.text, cap) } : p) }
 }
 
+// O molde do Qwen4 recusa (erro 500) raciocinio desligado sem o esforco "off", e ele se repete com temperatura baixa.
+export const isQwen4 = model => /qwen[-_.]?4(?!\d)/i.test(model)
+const quiet = model => isQwen4(model)
+  ? { temperature: 0.7, top_p: 0.8, chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'off' } }
+  : { temperature: 0.1, chat_template_kwargs: { enable_thinking: false } }
+
 const LIMITS = { user: 8000, assistant: 4000, tool: 1500 }
 function transcript(m) {
   const names = { user: 'usuario', assistant: 'assistente', tool: 'resultado de ferramenta' }
@@ -131,8 +137,8 @@ async function summarize(memory, list, keys, entry, cut, { ctx, model, ask, stat
     }
     block++
     status(`Resumindo o historico antigo no modelo local (${Math.floor(done / total * 100)}%). O original continua no OpenCode.`)
-    const { status: code, json } = await ask({ model, stream: false, temperature: 0.1,
-      max_tokens: Math.min(4096, Math.floor(ctx / 8)), chat_template_kwargs: { enable_thinking: false },
+    const { status: code, json } = await ask({ model, stream: false, ...quiet(model),
+      max_tokens: Math.min(4096, Math.floor(ctx / 8)),
       messages: [{ role: 'system', content: summaryPrompt(Math.min(900, Math.floor(ctx / 20))) },
         { role: 'user', content: 'Resumo anterior:\n' + (summary || '(nenhum)') + '\n\nTrecho novo:\n' + text }] })
     if (overflow(code, json) && ++failures < 4) { scale /= 2; continue }

@@ -137,6 +137,16 @@ test('historico longo: resumo incremental, prefixo estavel e pares preservados',
   assert.equal(original.length, 242)
 })
 
+test('Qwen4: resumo no formato do molde dele e mais espaco para pensar', async t => {
+  const s = await setup(t, { llama: { name: 'qwen4-35b-a3b' } })
+  const messages = []
+  for (let i = 0; i < 60; i++) messages.push(user('p' + i + 'y'.repeat(5000)), said('r' + i))
+  const r = await s.send([...messages, user('fim')], { max_tokens: 16384 })
+  assert.equal(r.content, 'local1')
+  assert(s.l.summaries.length >= 1)
+  assert.equal(s.l.calls[0].max_tokens, 16384)
+})
+
 test('resultado de ferramenta gigante: corta o meio com aviso e mantem o pedido atual', async t => {
   const s = await setup(t)
   const messages = [user('PEDIDO-ORIGINAL'), call('a'), result('a', 'INICIO' + 'x'.repeat(600000) + 'FIM')]

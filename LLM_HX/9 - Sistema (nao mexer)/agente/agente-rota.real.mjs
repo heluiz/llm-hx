@@ -1,15 +1,18 @@
 // Teste com o llama.cpp REAL: so a resposta "cota diaria esgotada" do OpenRouter e simulada (nao gasta cota).
-// node agente-rota.real.mjs [--porta 8090]      Conversa ficticia; o resultado vai para logs\teste-troca-local.txt
+// node agente-rota.real.mjs [--porta 8090] [--modelo pasta-do-modelo]      Conversa ficticia; o resultado vai para logs\teste-troca-local.txt
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { bridge, makeRoute, pauseReason, supervisor } from './agente-rota.mjs'
+import { isQwen4 } from './agente-contexto.mjs'
 import { daily, fakeCloud } from './agente-falsos.mjs'
 
 const root = import.meta.dirname
 const cfg = JSON.parse(readFileSync(join(root, 'config.json'), 'utf8').replace(/^\uFEFF/, ''))
 const at = process.argv.indexOf('--porta')
 const port = Number(at > 0 ? process.argv[at + 1] : cfg.porta)
+const pick = process.argv.indexOf('--modelo')
+const model = pick > 0 ? process.argv[pick + 1] : cfg.modeloPadrao
 const lines = []
 const say = text => { console.log(text); lines.push(text) }
 const alive = () => fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(3000) }).then(r => r.ok, () => false)
@@ -20,10 +23,16 @@ const wasOn = await alive()
 const paused = pauseReason(cfg, existsSync(join(root, 'PAUSADO.flag')))
 if (!wasOn && paused) { console.log(`Agora nao: ${paused}. Rode este teste depois da pausa.`); process.exit(2) }
 say(`Teste da troca para o modelo local - ${new Date().toLocaleString('pt-BR')}`)
-say(wasOn ? 'O servidor ja estava ligado: ele deve continuar ligado no fim.' : 'Servidor desligado: o teste liga o modelo padrao e desliga no fim.')
+if (wasOn && pick > 0) {
+  const now = (await (await fetch(`http://127.0.0.1:${port}/v1/models`)).json()).data[0].id
+  if (now !== model) { console.log(`O servidor esta com ${now}. Feche o 1-LIGAR-SERVIDOR e rode de novo para testar ${model}.`); process.exit(2) }
+}
+say('Modelo: ' + (pick > 0 || !wasOn ? model : 'o que ja esta ligado'))
+say(wasOn ? 'O servidor ja estava ligado: ele deve continuar ligado no fim.' : 'Servidor desligado: o teste liga o modelo e desliga no fim.')
 
 const cloud = await fakeCloud({ remaining: 0, next: (body, res) => daily(res) })
-const start = supervisor()
+const start = supervisor('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+  '-File', join(root, 'agente-servidor.ps1'), '-DonoPid', String(process.pid), '-Dir', model])
 const events = []
 const route = makeRoute({ key: 'chave-falsa', port, cloud: cloud.url, start, log: text => events.push(text), notify: s => { process.title = 'LLM-HX teste - ' + s.texto } })
 const server = bridge('teste', route)
@@ -34,7 +43,7 @@ const tools = [{ type: 'function', function: { name: 'read', description: 'Le um
 async function send(messages, { signal, onText } = {}) {
   const began = Date.now()
   const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/chat/completions`, { method: 'POST', signal,
-    headers: { authorization: 'Bearer teste' }, body: JSON.stringify({ model: 'z-ai/glm-5.3:free', stream: true, max_tokens: 1500, temperature: 0.1, messages, tools }) })
+    headers: { authorization: 'Bearer teste' }, body: JSON.stringify({ model: 'z-ai/glm-5.3:free', stream: true, max_tokens: 8000, temperature: isQwen4(model) ? 0.6 : 0.1, messages, tools }) })
   const out = { text: '', reasoning: '', calls: [], chunks: 0, first: 0, error: null, usage: null }
   let tail = ''
   const decoder = new TextDecoder()
@@ -128,5 +137,5 @@ const on = await alive()
 check(on === wasOn, wasOn ? 'o servidor que ja estava ligado continua ligado' : 'o servidor ligado pelo teste foi desligado')
 say(failed ? `\nResultado: ${failed} falha(s).` : '\nResultado: tudo certo.')
 mkdirSync(join(root, 'logs'), { recursive: true })
-writeFileSync(join(root, 'logs', 'teste-troca-local.txt'), lines.join('\r\n') + '\r\n')
+writeFileSync(join(root, 'logs', pick > 0 ? `teste-troca-${model}.txt` : 'teste-troca-local.txt'), lines.join('\r\n') + '\r\n')
 process.exit(failed ? 1 : 0)
