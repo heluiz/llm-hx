@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Agente HX - modo conversa: abre o OpenCode, o Claude Code ou o Qwen Code em modo chat, dentro de um
-# projeto, usando o modelo do seu llama-server. Voce digita os pedidos e acompanha cada passo.
+# projeto, usando o llama-server local ou o OpenRouter gratuito. Voce digita os pedidos e acompanha cada passo.
 #   agente-conversar.sh <projeto> [--agente opencode|claude|qwen] [--porta 8090]
-#                                 [--web 0|1] [--serena 0|1] [--dcp 0|1]
+#                                 [--web 0|1] [--serena 0|1] [--dcp 0|1] [--openrouter modelo:free]
 # --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
 # O projeto "rascunho" e criado na hora se nao existir (pasta livre para testes).
 set -uo pipefail
@@ -18,6 +18,7 @@ PORTA=8090
 USA_WEB=0
 USA_SERENA=0
 USA_DCP=1
+ROUTER_MODEL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --agente) AGENTE="${2:-}"; shift 2 || shift ;;
@@ -25,6 +26,10 @@ while [ $# -gt 0 ]; do
     --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    --nemotron-api) ROUTER_MODEL="nvidia/nemotron-3.5-super-vl:free"; shift ;;
+    --openrouter)
+      [ -n "${2:-}" ] || { erro "Informe o modelo do OpenRouter."; exit 2; }
+      ROUTER_MODEL="$2"; shift 2 ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     -*) erro "opcao desconhecida: $1"; exit 2 ;;
     *) PROJETO="$1"; shift ;;
@@ -34,6 +39,10 @@ case "$AGENTE" in opencode|claude|qwen) ;; *) erro "agente deve ser opencode, cl
 [[ "$PORTA" =~ ^[0-9]+$ ]] || { erro "porta invalida: $PORTA"; exit 2; }
 nome_valido "$PROJETO" || { erro "nome de projeto invalido: '$PROJETO'"; exit 2; }
 command -v "$AGENTE" >/dev/null 2>&1 || { erro "$AGENTE nao instalado (rode 0-INSTALAR-AGENTE)"; exit 2; }
+if [ -n "$ROUTER_MODEL" ]; then
+  [ "$AGENTE" = opencode ] || { erro "OpenRouter usa o OpenCode."; exit 2; }
+  [ -n "${OPENROUTER_API_KEY:-}" ] || { erro "Chave do OpenRouter indisponivel."; exit 2; }
+fi
 GITC=(git -c user.name="Agente HX" -c user.email="agente@local" -c commit.gpgsign=false)
 
 P="$PROJETOS_DIR/$PROJETO"
@@ -69,17 +78,25 @@ if [ -f .agente/loop.lock ] && ! flock -n .agente/loop.lock true 2>/dev/null; th
   exit 2
 fi
 
-URL="http://127.0.0.1:$PORTA"
-if ! curl -sf -m 5 "$URL/health" >/dev/null 2>&1; then
-  echo "O servidor do modelo ainda nao respondeu em $URL."
-  echo "Abra o 1-LIGAR-SERVIDOR (e confira se nao esta em pausa). Esperando... (Ctrl+C para desistir)"
-  until curl -sf -m 5 "$URL/health" >/dev/null 2>&1; do sleep "${AGENTE_HX_ESPERA_SEG:-5}"; done
+if [ -n "$ROUTER_MODEL" ]; then
+  MODELO="$ROUTER_MODEL"
+  CATALOGO="$AQUI/../lib/openrouter-free.json"
+  CTX="$(jq -er --arg id "$MODELO" '.[] | select(.id == $id and (.id | endswith(":free"))) | .context' "$CATALOGO")" \
+    || { erro "Modelo fora do catalogo gratuito."; exit 2; }
+  SAIDA=16384
+else
+  URL="http://127.0.0.1:$PORTA"
+  if ! curl -sf -m 5 "$URL/health" >/dev/null 2>&1; then
+    echo "O servidor do modelo ainda nao respondeu em $URL."
+    echo "Abra o 1-LIGAR-SERVIDOR (e confira se nao esta em pausa). Esperando... (Ctrl+C para desistir)"
+    until curl -sf -m 5 "$URL/health" >/dev/null 2>&1; do sleep "${AGENTE_HX_ESPERA_SEG:-5}"; done
+  fi
+  MODELO="$(curl -sf -m 10 "$URL/v1/models" 2>/dev/null | jq -r '.data[0].id // empty' 2>/dev/null)"
+  CTX="$(curl -sf -m 10 "$URL/props" 2>/dev/null | jq -r '.default_generation_settings.n_ctx // empty' 2>/dev/null)"
+  [ -n "$MODELO" ] || MODELO="local"
+  [[ "$CTX" =~ ^[0-9]+$ ]] || CTX=65536
+  SAIDA="$(saida_padrao "$MODELO")"
 fi
-MODELO="$(curl -sf -m 10 "$URL/v1/models" 2>/dev/null | jq -r '.data[0].id // empty' 2>/dev/null)"
-CTX="$(curl -sf -m 10 "$URL/props" 2>/dev/null | jq -r '.default_generation_settings.n_ctx // empty' 2>/dev/null)"
-[ -n "$MODELO" ] || MODELO="local"
-[[ "$CTX" =~ ^[0-9]+$ ]] || CTX=65536
-SAIDA="$(saida_padrao "$MODELO")"
 
 # Agente sozinho rodando em outro projeto? (olha as travas dos loops, nao o nome dos processos)
 outros=""
@@ -87,7 +104,7 @@ for lk in "$PROJETOS_DIR"/*/.agente/loop.lock; do
   [ -f "$lk" ] || continue
   flock -n "$lk" true 2>/dev/null || outros="$outros $(basename "$(dirname "$(dirname "$lk")")")"
 done
-if [ -n "$outros" ]; then
+if [ -z "$ROUTER_MODEL" ] && [ -n "$outros" ]; then
   aviso "o agente esta rodando sozinho em:$outros. O modelo atende um pedido por vez: os dois ficam mais lentos."
 fi
 
@@ -131,28 +148,73 @@ echo "Esc interrompe a resposta | Ctrl+D sai da conversa (no Claude Code tambem 
 sleep "${AGENTE_HX_PAUSA_SEG:-3}"
 
 [ "$USA_SERENA" = 1 ] && serena_redetectar
+# Janela fechada no meio? So avisa: reabrir sozinho mandaria a parte local da conversa para a nuvem.
+if [ -f .agente/conversa.aberta ] && [ "$(cat .agente/conversa.aberta 2>/dev/null)" = "$AGENTE" ] && [ "$AGENTE" = opencode ]; then
+  aviso "a ultima conversa deste projeto foi interrompida. Para retomar, digite /sessions no OpenCode e escolha a primeira."
+  [ -n "$ROUTER_MODEL" ] && aviso "retomar com um modelo do OpenRouter envia o historico inteiro para ele, inclusive a parte que foi local."
+  sleep "${AGENTE_HX_PAUSA_SEG:-3}"
+fi
+printf '%s\n' "$AGENTE" > .agente/conversa.aberta
 trap 'true' INT   # Ctrl+C e da conversa; este script so espera ela acabar
 if [ "$AGENTE" = opencode ]; then
   CFG="$ESTADO_DIR/opencode-conversa.json"
-  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$CTX" --argjson output "$SAIDA" --argjson rea "$USA_REA" --argjson reaenv "$REA_ENV" '{
+  OC_PROVIDER=llamacpp
+  OC_URL="${URL:-}/v1"
+  OC_MODELS='[]'
+  if [ -n "$ROUTER_MODEL" ]; then
+    CFG="$ESTADO_DIR/opencode-${MODELO//[\/:]/-}.json"
+    OC_MODELS="$(jq -ce '[.[] | select(.id | endswith(":free"))]' "$CATALOGO")" || exit 2
+    OC_PROVIDER=openrouter
+    OC_URL=https://openrouter.ai/api/v1
+    if [ -n "${AGENTE_HX_ROTA:-}" ]; then
+      [[ "$AGENTE_HX_ROTA" =~ ^http://127\.0\.0\.1:[0-9]+/v1$ ]] || exit 2
+      OC_URL='{env:AGENTE_HX_ROTA}'
+    fi
+  fi
+  jq -n --argjson catalog "$OC_MODELS" --arg p "$OC_PROVIDER" --arg m "$MODELO" --arg url "$OC_URL" --argjson ctx "$CTX" --argjson output "$SAIDA" --argjson rea "$USA_REA" --argjson reaenv "$REA_ENV" '{
     "$schema": "https://opencode.ai/config.json",
-    model: ("llamacpp/" + $m),
-    small_model: ("llamacpp/" + $m),
-    enabled_providers: ["llamacpp"],
+    model: ($p + "/" + $m),
+    small_model: ($p + "/" + $m),
+    enabled_providers: [$p],
     autoupdate: false,
     share: "disabled",
+    # Memoria do projeto: entra em toda conversa, com qualquer modelo (se o arquivo existir).
+    instructions: ["MEMORIA.md"],
     provider: {
-      llamacpp: {
-        npm: "@ai-sdk/openai-compatible",
-        name: "llama-server (Predator)",
-        options: { baseURL: $url, apiKey: "local", timeout: 1800000 },
-        models: { ($m): { name: $m, tool_call: true, reasoning: false,
-                          limit: { context: $ctx, output: $output } } }
+      ($p): {
+        npm: (if $p == "openrouter" then "@openrouter/ai-sdk-provider" else "@ai-sdk/openai-compatible" end),
+        name: (if $p == "openrouter" then "OpenRouter" else "llama-server (Predator)" end),
+        # headerTimeout e chunkTimeout: o padrao do OpenCode (5 min) derruba leitura de contexto grande.
+        options: ({ baseURL: $url, timeout: 1800000, headerTimeout: 1800000, chunkTimeout: 1800000 }
+          + (if $p == "openrouter" then {apiKey: "{env:OPENROUTER_API_KEY}"} else {apiKey: "local"} end)),
+        whitelist: (if $p == "openrouter" then [$catalog[].id] else [$m] end),
+        models: (if $p == "openrouter" then
+          $catalog | map(. as $primary | {
+            key: .id,
+            value: {
+              name: (.name + " (free)"), tool_call: true, reasoning: true,
+              # O OpenRouter tenta model e ate 3 reservas na mesma requisicao.
+              # Em modelos visuais, inclua as outras duas opcoes com imagem
+              # e o Ultra para pedidos de texto. O roteador filtra por entrada.
+              options: {
+                models: ([$catalog[] | select(.id != $primary.id)
+                          | select(($primary.image | not) or .image or .priority == 2)]
+                         | sort_by(.priority) | .[:3] | map(.id)),
+                plugins: [{id: "context-compression", enabled: false}]
+              },
+              attachment: (.image // false),
+              modalities: {input: (if .image then ["text", "image"] else ["text"] end), output: ["text"]},
+              limit: {context: .context, output: $output}
+            }
+          }) | from_entries
+        else
+          { ($m): {name: $m, tool_call: true, reasoning: false, limit: {context: $ctx, output: $output}} }
+        end)
       }
     },
     permission: {
-      edit: "allow",
-      bash: { "*": "allow",
+      edit: (if $p == "openrouter" then "ask" else "allow" end),
+      bash: { "*": (if $p == "openrouter" then "ask" else "allow" end),
               "rm -r *": "ask", "rm -rf *": "ask", "git push*": "ask", "git reset --hard*": "ask",
               "git clean*": "ask", "sudo *": "deny" },
       webfetch: "ask",
@@ -164,9 +226,20 @@ if [ "$AGENTE" = opencode ]; then
   } + (if $rea == 1 then {mcp: {rea: {type: "local", command: ["rea", "mcp"], enabled: true,
                                        environment: $reaenv}}} else {} end)' \
     | oc_modelo "$MODELO" | oc_mcp "$MCP_JSON" conversa \
-    | if [ "$USA_DCP" = 1 ]; then oc_dcp; else cat; fi > "$CFG"
-  OPENCODE_CONFIG="$CFG" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
-    opencode "$P" 8>&-
+    | if [ "$USA_DCP" = 1 ]; then oc_dcp; else cat; fi > "$CFG" || { erro "Nao consegui preparar o OpenCode."; exit 2; }
+  if [ -n "$ROUTER_MODEL" ]; then
+    jq -r --arg m "$MODELO" '.provider.openrouter.models as $all
+      | "Reservas gratuitas: " + ([$all[$m].options.models[] | $all[.].name] | join(" -> "))' "$CFG"
+  fi
+  TUI_ENV=()
+  if [ -n "${AGENTE_HX_ROTA:-}" ] && [ -f "$AQUI/../lib/hx-status.tsx" ]; then
+    # Interface: linha com o modelo efetivo, a cota e o motivo das esperas (o seu tui.json continua valendo).
+    TUI_CFG="$ESTADO_DIR/tui-conversa.json"
+    jq -n --arg p "file://$(readlink -f "$AQUI/../lib/hx-status.tsx")" '{"$schema": "https://opencode.ai/tui.json", plugin: [$p]}' > "$TUI_CFG" \
+      && TUI_ENV=(OPENCODE_TUI_CONFIG="$TUI_CFG")
+  fi
+  env "${TUI_ENV[@]}" OPENCODE_CONFIG="$CFG" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
+    opencode "$P" --model "$OC_PROVIDER/$MODELO" 8>&-
   rc=$?
 elif [ "$AGENTE" = qwen ]; then
   # Qwen Code: tudo num arquivo de configuracao proprio (modelo local, sem telemetria, sem atualizar sozinho).
@@ -212,6 +285,7 @@ else
   rc=$?
 fi
 trap - INT
+rm -f .agente/conversa.aberta
 [ "$rc" -eq 130 ] && rc=0
 
 # Guarda no git o que a conversa mudou: vira um ponto de volta (da para pedir "desfaca a ultima conversa").

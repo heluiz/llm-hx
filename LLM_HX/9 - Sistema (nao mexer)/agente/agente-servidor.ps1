@@ -5,11 +5,20 @@
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
 param(
     [string] $Dir,        # pasta do modelo em C:\LLM\models (sem isso, mostra o menu)
+    [int] $DonoPid = 0,   # so no inicio automatico: encerra quando a conversa terminar
     [switch] $Simular     # so mostra o comando que seria usado e sai (diagnostico)
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
 . (Join-Path $PSScriptRoot '..\gpu-lease.ps1')
 $cfg = Get-AgConfig
+if ($DonoPid) {
+    $owner = Get-Process -Id $DonoPid -ErrorAction Stop
+    if (Get-AgPauseReason) { exit 23 }
+    $inputPipe = [Console]::OpenStandardInput()
+    $stopSignal = $inputPipe.ReadAsync((New-Object byte[] 1), 0, 1)
+    $Dir = "$($cfg.modeloPadrao)"
+    if (-not $Dir) { throw 'Defina modeloPadrao no config.json.' }
+}
 
 $serverExe = Join-Path (Join-Path $AgRoot 'llama.cpp') 'llama-server.exe'
 if (-not (Test-Path $serverExe)) { throw 'O llama.cpp nao esta instalado. Rode "1 - Texto (LLMs)\INSTALAR-ATUALIZAR" primeiro.' }
@@ -145,14 +154,17 @@ if ($Simular) {
 $createdNew = $false
 $serverMutex = New-Object System.Threading.Mutex($true, 'Local\AgenteHX-Servidor', [ref]$createdNew)
 if (-not $createdNew) {
+    if ($DonoPid) { exit 24 }
     Write-Host 'Ja tem uma janela do 1-LIGAR-SERVIDOR aberta. Use aquela (ou feche-a antes de abrir outra).' -ForegroundColor Yellow
     exit 1
 }
+if ($DonoPid -and (Get-Process -Name llama-server,llama-bench -ErrorAction SilentlyContinue)) { exit 24 }
 $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer'
 $srvProc = $null
 try {
-$host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)"
+if (-not $DonoPid) { $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)" }
 $procs = Get-AgLlamaProcs $port
+if ($DonoPid -and (@($procs.Agent).Count + @($procs.Other).Count)) { exit 24 }
 foreach ($leftover in $procs.Agent) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }   # sobra de uma janela antiga
 if (@($procs.Other).Count -gt 0) {
     Write-Host 'ATENCAO: tem um modelo de chat aberto (atalhos de "1 - Texto"). Feche a janela dele:' -ForegroundColor Yellow
@@ -191,7 +203,7 @@ $lastState = ''
 $readyShown = $false
 $crashTimes = New-Object System.Collections.ArrayList
 $cooldownUntil = [datetime]::MinValue
-    while ($true) {
+    while (-not $DonoPid -or (-not $owner.HasExited -and -not $stopSignal.IsCompleted)) {
         $now = Get-Date
         $reason = ''
         if (Test-Path $AgPauseFlag) { $reason = 'pausado por voce (6-PAUSAR-OU-CONTINUAR)' }
@@ -235,6 +247,7 @@ $cooldownUntil = [datetime]::MinValue
             }
             $state = "DESLIGADO - $reason"
             $readyShown = $false
+            if ($DonoPid) { [Console]::WriteLine("HX_WAIT $reason") }
         } else {
             if (-not $isRunning) {
                 if ((Test-Path $srvLog) -and ((Get-Item $srvLog).Length -gt 0)) {
@@ -264,6 +277,10 @@ $cooldownUntil = [datetime]::MinValue
                 if ($tplCheck -eq 'sem-correcao') { $tplState = 'sem-correcao' }
             }
         }
+        if ($DonoPid -and -not $readyShown -and ($state -like 'LIGADO*')) {
+            [Console]::WriteLine('HX_READY')
+            $readyShown = $true
+        }
         if ($state -ne $lastState) {
             $stateColor = 'Gray'
             if ($state -like 'LIGADO*') { $stateColor = 'Green' } elseif ($state -like 'DESLIGADO*') { $stateColor = 'Yellow' }
@@ -272,7 +289,8 @@ $cooldownUntil = [datetime]::MinValue
         }
         $waitSec = 20
         if ($state -like 'LIGANDO*') { $waitSec = 3 }
-        Start-Sleep -Seconds $waitSec
+        if ($DonoPid) { [void]$stopSignal.Wait($waitSec * 1000) }
+        else { Start-Sleep -Seconds $waitSec }
     }
 } finally {
     try {

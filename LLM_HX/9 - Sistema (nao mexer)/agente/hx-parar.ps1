@@ -29,6 +29,11 @@ try {
     if ($orq.Count -gt 0) { Write-Host "$($orq.Count) orquestrador(es) do Windows encerrado(s)." -ForegroundColor Red }
 } catch { }
 if ($DesligarModelo) {
+    # primeiro o vigia (agente-servidor.ps1): se so o modelo cair, ele religa em ate 20 segundos
+    try {
+        $vigias = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { "$($_.CommandLine)" -match 'agente-servidor\.ps1' })
+        foreach ($v in $vigias) { Stop-Process -Id $v.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
     $procs = Get-AgLlamaProcs ([int]$cfg.porta)
     foreach ($p in $procs.Agent) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     Write-Host 'Modelo local desligado (placa de video liberada).' -ForegroundColor Red

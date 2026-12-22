@@ -42,6 +42,15 @@ if ($cfg) {
     } catch { Mark-Bad "pausa do pregao com horario invalido: $($_.Exception.Message)" }
 }
 if (Test-Path $AgPauseFlag) { Mark-Info 'servidor PAUSADO por voce (arquivo PAUSADO.flag)' }
+# Node do Windows: so as opcoes do OpenRouter no 4-CONVERSAR usam (a ponte precisa do 24.2 ou mais novo).
+$nodeCmd = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $nodeCmd) { Mark-Info 'Node.js nao encontrado no Windows: as opcoes do OpenRouter no 4-CONVERSAR nao abrem' }
+else {
+    $nodeVer = "$(& $nodeCmd.Source --version 2>$null)".Trim()
+    & $nodeCmd.Source -e "process.exit(typeof import.meta.main==='boolean'?0:1)" --input-type=module 2>$null
+    if ($LASTEXITCODE -eq 0) { Mark-Ok "Node.js $nodeVer (ponte do OpenRouter)" }
+    else { Mark-Bad "Node.js $nodeVer e antigo para a ponte do OpenRouter (instale o 24 ou mais novo)" }
+}
 
 Write-Host ''
 Write-Host '[llama.cpp e modelos]'

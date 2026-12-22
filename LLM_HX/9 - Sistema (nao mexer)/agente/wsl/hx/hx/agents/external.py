@@ -52,7 +52,10 @@ def opencode_config(model: str, base_url_v1: str, ctx: int) -> dict[str, Any]:
         "enabled_providers": ["llamacpp"], "autoupdate": False, "share": "disabled",
         "provider": {"llamacpp": {
             "npm": "@ai-sdk/openai-compatible", "name": "llama-server (LLM-HX)",
-            "options": {"baseURL": base_url_v1, "apiKey": "local", "timeout": 1800000},
+            # headerTimeout e chunkTimeout: sem eles o OpenCode desiste após 5 min de silêncio, pouco
+            # para um contexto grande no modelo local
+            "options": {"baseURL": base_url_v1, "apiKey": "local", "timeout": 1800000,
+                        "headerTimeout": 1800000, "chunkTimeout": 1800000},
             "models": {model: opencode_model(model, ctx)}}},
         "permission": {"edit": "allow", "bash": bash, "webfetch": "deny", "websearch": "deny",
                        "external_directory": "deny", "doom_loop": "deny", "question": "deny"},

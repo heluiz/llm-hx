@@ -158,6 +158,28 @@ de abrir uma página.
    - Projeto grande, que leva dias: use o chat para escrever o SPEC.md
      e o PLAN.md junto com ele, saia e rode o 3 (modo sozinho).
 
+ OPENROUTER GRATUITO COM TROCA PARA O MODELO LOCAL (opções 4 a 11):
+   - Ao lado da caixa de texto aparece o modelo que respondeu de
+     verdade e quantos pedidos gratuitos restam hoje. A cota renova às
+     21:00 (meia-noite UTC).
+   - Acabou a cota do dia: a mesma conversa segue no modelo local
+     ("LOCAL ..."), até você fechar a janela. Um limite passageiro de
+     um modelo não causa a troca.
+   - Na pausa do pregão ou com o 6-PAUSAR, o pedido fica esperando e
+     segue sozinho no fim da pausa. Esc duas vezes cancela.
+   - Conversa maior que a janela do modelo local: ele resume a parte
+     antiga e aparece "resumo". O original continua no OpenCode. O
+     primeiro resumo demora; depois só entra o trecho novo.
+   - Se a resposta for cortada no meio, nada é repetido: escreva
+     "continue".
+   - Janela fechada sem querer: abra o 4 de novo e use /sessions. Ao
+     retomar com um modelo do OpenRouter, o histórico inteiro vai para
+     ele, inclusive a parte que foi local. Com a opção 1 fica tudo aqui.
+   - MEMORIA.md na pasta do projeto é lida em toda conversa, com
+     qualquer modelo. Peça: "guarde isso no MEMORIA.md".
+   - TESTAR-TROCA-LOCAL.bat confere a troca com o seu modelo de
+     verdade, sem gastar cota. Rode fora do pregão.
+
 
 ---------------------------------------------------------------------
  PLUGINS E MCPs (instalados sozinhos)

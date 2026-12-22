@@ -48,13 +48,24 @@ function Select-Projeto {
     return $projList[$pickNum - 1]
 }
 
-function Select-Agente {
+function Select-Agente([switch]$ComOpenRouter) {
     $defaultAgent = "$($cfg.agentePadrao)"
     if (@('claude', 'qwen') -notcontains $defaultAgent) { $defaultAgent = 'opencode' }
     Write-Host ''
     Write-Host '  1) OpenCode     (open source; prompt menor, sobra mais contexto - recomendado)'
     Write-Host '  2) Claude Code  (o programa da Anthropic, falando so com o seu modelo local)'
     Write-Host '  3) Qwen Code    (feito pela Qwen para os modelos Qwen; prompt maior que o do OpenCode)'
+    if ($ComOpenRouter) {
+        $catalogPath = Join-Path $AgKit 'wsl\lib\openrouter-free.json'
+        $routerModels = @(Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json)
+        Write-Host ''
+        Write-Host '  OpenCode via OpenRouter gratuito - troca automatica ao atingir o limite do modelo' -ForegroundColor Cyan
+        for ($index = 0; $index -lt $routerModels.Count; $index++) {
+            $model = $routerModels[$index]
+            $inputs = if ($model.image) { 'texto e imagem' } else { 'texto' }
+            Write-Host ('  {0}) {1}  ({2:N0} tokens, {3})' -f ($index + 4), $model.name, $model.context, $inputs)
+        }
+    }
     $defaultNum = 1
     if ($defaultAgent -eq 'claude') { $defaultNum = 2 }
     if ($defaultAgent -eq 'qwen') { $defaultNum = 3 }
@@ -63,7 +74,23 @@ function Select-Agente {
     if ($agentAnswer -match '^\s*1\s*$') { $agentName = 'opencode' }
     if ($agentAnswer -match '^\s*2\s*$') { $agentName = 'claude' }
     if ($agentAnswer -match '^\s*3\s*$') { $agentName = 'qwen' }
+    if ($ComOpenRouter -and $agentAnswer.Trim()) {
+        if ($agentAnswer -notmatch '^\s*\d+\s*$') { throw 'Digite o numero do agente ou modelo.' }
+        $number = [int]$agentAnswer
+        if ($number -lt 1 -or $number -gt $routerModels.Count + 3) { throw 'Opcao de agente invalida.' }
+        if ($number -ge 4) { return $routerModels[$number - 4].id }
+    }
     return $agentName
+}
+
+function Get-AgOpenRouterKey {
+    if ($env:OPENROUTER_API_KEY) { return $env:OPENROUTER_API_KEY }
+    $path = Join-Path $env:USERPROFILE '.dsh\.credentials.yaml'
+    if (Test-Path -LiteralPath $path) {
+        $keys = [regex]::Matches([IO.File]::ReadAllText($path), '(?m)^[ \t]*OPENROUTER_FREE_API_KEY:[ \t]*["'']?(sk-or-v1-[A-Za-z0-9_-]+)["'']?[ \t]*\r?$')
+        if ($keys.Count -eq 1) { return $keys[0].Groups[1].Value }
+    }
+    throw 'Chave do OpenRouter indisponivel. Configure OPENROUTER_API_KEY ou salve a chave OpenRouter Free no DeepSeek Harness.'
 }
 
 function Show-AvisoServidor([string]$Depois) {
@@ -145,18 +172,41 @@ switch ($Acao) {
         Write-Host ''
         Write-Host '=== Conversar com o agente (modo chat) ===' -ForegroundColor Cyan
         Write-Host 'Voce digita os pedidos e acompanha cada passo: ele le, cria e altera os arquivos do projeto'
-        Write-Host 'e roda comandos dentro da distro isolada, sempre com o seu modelo local.'
+        Write-Host 'e roda comandos dentro da distro isolada.'
         $projName = Select-Projeto 'Conversar em qual projeto' -ComRascunho
-        $agentName = Select-Agente
-        Sync-AgNt8 $cfg $distro
-        Show-AvisoServidor 'A conversa abre sozinha assim que o servidor responder.'
+        $agentName = Select-Agente -ComOpenRouter
+        $routerModel = $null
+        if ($agentName -like '*:free') {
+            $routerModel = $agentName
+            $apiKey = Get-AgOpenRouterKey
+            $agentName = 'opencode'
+            Write-Host 'O OpenRouter pode enviar o contexto a outros provedores gratuitos se o modelo falhar. Use /models para trocar o preferido.' -ForegroundColor Cyan
+        } else {
+            Sync-AgNt8 $cfg $distro
+            Show-AvisoServidor 'A conversa abre sozinha assim que o servidor responder.'
+        }
         $host.UI.RawUI.WindowTitle = "Agente HX - conversa - $projName ($agentName)"
         $chatArgs = @('-d', $distro, '--cd', '~', '-e', "$AgWslKit/bin/agente-conversar.sh", $projName,
                       '--agente', $agentName, '--porta', "$port") + (Get-AgFerramentasArgs $cfg 'conversa')
-        $ErrorActionPreference = 'Continue'
-        & wsl.exe @chatArgs
-        $chatExit = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
+        $oldRouterKey = $env:OPENROUTER_API_KEY
+        try {
+            if ($routerModel) {
+                $chatArgs += @('--openrouter', $routerModel)
+                Write-Host "Cota diaria esgotada: continua no servidor local ou liga $($cfg.modeloPadrao), respeitando as pausas." -ForegroundColor Cyan
+                $nodeExe = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+                $env:OPENROUTER_API_KEY = $apiKey
+            }
+            $ErrorActionPreference = 'Continue'
+            if ($routerModel) {
+                & $nodeExe (Join-Path $AgKit 'agente-rota.mjs') @chatArgs
+            } else {
+                & wsl.exe @chatArgs
+            }
+            $chatExit = $LASTEXITCODE
+        } finally {
+            $env:OPENROUTER_API_KEY = $oldRouterKey
+            $ErrorActionPreference = 'Stop'
+        }
         Write-Host ''
         if ($chatExit -eq 0) {
             Write-Host 'Conversa encerrada. O que ele fez ficou na pasta do projeto (8-ABRIR-PROJETOS).' -ForegroundColor Green

@@ -109,6 +109,10 @@ function Get-AgModelInfo([string]$DirName) {
         if ($modificado) { $nota = 'GPT-OSS destravado (merge experimental): menos previsivel e erra mais nas ferramentas' }
         else { $nota = 'GPT-OSS oficial (OpenAI): MoE rapido, bom para alternar' }
     }
+    elseif ($DirName -eq 'nemotron-3.5-lightning-30b-a3b') {
+        $preset = 'nemotron'
+        $nota = 'NVIDIA Nemotron 3.5 Lightning: modelo de texto com raciocinio e chamadas de ferramenta'
+    }
     elseif ($DirName -match '^qwen4') {
         $preset = 'qwen4'
         if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas, mas erra mais nas ferramentas que o oficial' }
@@ -227,6 +231,7 @@ function Get-AgSamplingArgs([string]$PresetName) {
     if ($PresetName -eq 'gemma') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '64', '--min-p', '0') }
     if ($PresetName -eq 'coder') { return @('--temp', '0.7', '--top-p', '0.8', '--top-k', '20', '--repeat-penalty', '1.05') }
     if ($PresetName -eq 'gptoss') { return @('--temp', '1.0', '--top-p', '1.0', '--top-k', '0') }
+    if ($PresetName -eq 'nemotron') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '0', '--min-p', '0') }
     if ($PresetName -eq 'qwen4') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0') }
     if ($PresetName -eq 'qwen4h') { return @('--temp', '0.7', '--top-p', '0.85', '--top-k', '20', '--min-p', '0.05') }
     return @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')

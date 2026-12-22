@@ -264,7 +264,7 @@ config_opencode() {   # gera o opencode.json desta corrida (fora do projeto)
       llamacpp: {
         npm: "@ai-sdk/openai-compatible",
         name: "llama-server (Predator)",
-        options: { baseURL: $url, apiKey: $key, timeout: 1800000 },
+        options: { baseURL: $url, apiKey: $key, timeout: 1800000, headerTimeout: 1800000, chunkTimeout: 1800000 },
         models: { ($m): { name: $m, tool_call: true, reasoning: false,
                           limit: { context: $ctx, output: $output } } }
       }

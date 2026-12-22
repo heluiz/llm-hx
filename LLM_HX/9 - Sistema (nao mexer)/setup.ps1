@@ -128,6 +128,9 @@ if (($installedTag -eq $tag) -and (Test-Path $ServerExe)) {
 # ---------- 2. Modelos (Hugging Face) ----------
 # Cada item: repo, pasta local, regex dos arquivos (conferidos contra a lista real de cada repo)
 $plan = @(
+    # NVIDIA Nemotron 3.5 Lightning 30B-A3B, quantizado pelo projeto llama.cpp.
+    @{ Repo = 'ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF'; Dir = 'nemotron-3.5-lightning-30b-a3b';
+       Want = @('^NVIDIA-Nemotron-3\.5-Lightning-30B-A3B-Q4_0\.gguf$') },
     @{ Repo = 'Youssofal/Qwen3.6-35B-A3B-Abliterated-Heretic-GGUF'; Dir = 'qwen36-35b-a3b-heretic';
        Want = @('Q4_K_M\.gguf$', 'mmproj.*\.gguf$') },
     @{ Repo = 'culturerevolt/gemma-4-12b-heretic-abliterated-GGUF'; Dir = 'gemma4-12b-heretic';

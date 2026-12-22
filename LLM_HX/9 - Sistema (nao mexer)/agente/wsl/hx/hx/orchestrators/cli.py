@@ -87,8 +87,10 @@ class ClaudeCodeOrchestrator(Orchestrator):
             r.status = "cancelado"
         elif not res or res.get("is_error") or code not in (0, EXIT_UNKNOWN):
             # código desconhecido (ponte) com evento "result" de sucesso conta como ok
-            r.status = classify_failure(out + " " + r.text)
-            r.error = (r.text or out)[-2000:]
+            # com o evento "result", o motivo está nele: a conversa pode falar de quota ou 429 sem ser limite
+            why = " ".join(str(res.get(k) or "") for k in ("result", "subtype", "errors")) if res else out
+            r.status = classify_failure(why)
+            r.error = ((why.strip() if res else "") or r.text or out)[-2000:]
         return r
 
 
@@ -172,7 +174,7 @@ class CodexOrchestrator(Orchestrator):
         if code == 130:
             r.status = "cancelado"
         elif code not in (0, EXIT_UNKNOWN) or st["failed"] or not st["completed"]:
-            r.status = classify_failure(out + " " + st["failed"])
+            r.status = classify_failure(st["failed"] or out)
             r.error = (st["failed"] or out)[-2000:]
         elif st["mcp_failed"] and st["mcp_failed"] >= st["mcp_calls"]:
             # terminou "normalmente", mas sem conseguir usar nenhuma ferramenta: não fez o trabalho

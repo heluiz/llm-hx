@@ -26,9 +26,8 @@ liga_desliga() {
   esac
 }
 
-# Qwen4: pensa antes de responder. O raciocinio volta para o modelo junto das chamadas de ferramenta
-# (sem isso ele "esquece" por que chamou cada ferramenta) e a resposta precisa de mais espaco.
-modelo_pensa() { case "${1:-}" in qwen4*) return 0 ;; *) return 1 ;; esac; }
+# Qwen4 e Nemotron Lightning usam raciocinio entre chamadas de ferramenta.
+modelo_pensa() { case "${1:-}" in qwen4*|nemotron-3.5-lightning-30b-a3b) return 0 ;; *) return 1 ;; esac; }
 saida_padrao() {   # tokens de saida por resposta
   if [ -n "${AGENTE_HX_OUTPUT_TOKENS:-}" ]; then echo "$AGENTE_HX_OUTPUT_TOKENS"; return; fi
   if modelo_pensa "${1:-}"; then echo 16384; else echo 8192; fi
@@ -64,7 +63,7 @@ mcp_servidores() {
 
 # --- OpenCode: filtros jq aplicados sobre o opencode.json gerado pelo loop/conversa
 
-# oc_modelo <modelo>: Qwen4 com raciocinio ligado e devolvido ao modelo (campo reasoning_content)
+# oc_modelo <modelo>: preserva o raciocinio entre chamadas (campo reasoning_content)
 oc_modelo() {
   if modelo_pensa "${1:-}"; then
     jq --arg m "$1" '.provider.llamacpp.models[$m].reasoning = true

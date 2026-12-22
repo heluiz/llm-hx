@@ -227,6 +227,10 @@ class OrchestratorManager:
                     classification: str = "interno") -> dict[str, Any]:
         project = await self.ensure_project(message, project_id, new_project_name, classification)
         chain = self.chain(orchestrator)
+        if role == "revisar":
+            # o "Modelo local" só planeja: o texto da revisão viraria tarefas novas. Sem revisor, a entrega
+            # continua esperando a revisão
+            chain = [c for c in chain if c != "local"]
         if not chain:
             raise ValueError("nenhum orquestrador configurado")
         run_id = self.store.create_orch_run(project["id"], chain[0], role, message[:4000])
@@ -298,6 +302,11 @@ class OrchestratorManager:
                     prev, reason = orch.name, f"{res.status}: {res.error[-300:]}"
                     continue
                 break
+            if role == "revisar" and (final is None or final.status in ("limite", "indisponivel")):
+                msg = "nenhum revisor disponível agora: a tarefa continua esperando a revisão"
+                self.store.update_orch_run(run_id, status="falhou", finished_at=time.time(), error=msg)
+                self.bus.publish("orquestrador", msg, "warn", project["id"], data={"run": run_id})
+                return
             if final is None:
                 self.store.update_orch_run(run_id, status="falhou", finished_at=time.time(),
                                            error="nenhum orquestrador disponível na cadeia")
