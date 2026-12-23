@@ -115,15 +115,15 @@ function Get-AgModelInfo([string]$DirName) {
     }
     elseif ($DirName -match '^qwen4') {
         $preset = 'qwen4'
-        if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas, mas erra mais nas ferramentas que o oficial' }
-        else { $nota = 'Qwen 4 oficial (dez/2026): o mais forte nos testes de agente; em avaliacao neste PC' }
+        if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas; reserva do oficial, fez 3/3 nas tarefas grandes' }
+        else { $nota = 'Qwen 4 oficial (dez/2026): PADRAO do agente; fez 3/3 nas tarefas grandes' }
     }
     elseif ($DirName -match 'coder') {
         $preset = 'coder'
         if ($modificado) { $nota = 'especialista em codigo, versao destravada (abliterated): erra mais nas ferramentas que a oficial' }
         else { $nota = 'especialista em codigo da Qwen (oficial): chama ferramentas bem' }
     }
-    elseif ($DirName -eq 'qwen36-35b-a3b') { $nota = 'oficial da Qwen (2026) - o mais indicado para o agente: chama ferramentas sem erro' }
+    elseif ($DirName -eq 'qwen36-35b-a3b') { $nota = 'Qwen 3.6 oficial (2026): reserva do Qwen4; chama ferramentas sem erro' }
     elseif ($DirName -match '^gemma') { $preset = 'gemma'; $nota = 'o mais rapido, porem o menos capaz em tarefas longas' }
     elseif ($DirName -match 'qwen36') { $nota = 'versao modificada (abliterated): erra mais nas ferramentas que a oficial' }
     elseif ($DirName -match 'apex') { $nota = 'versao modificada (abliterated), mais leve na RAM; pode se repetir em respostas longas' }

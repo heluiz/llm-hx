@@ -132,7 +132,7 @@ $plan = @(
        Want = @('Q4_K_M\.gguf$', 'mmproj.*\.gguf$') },
     @{ Repo = 'IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF'; Dir = 'qwen38-35b-a3b-apex';
        Want = @('Abliterated\.gguf$', 'mmproj.*\.gguf$') },
-    # Qwen3.6 OFICIAL (sem alteracao), sucessor do Qwen3-Coder: o mais indicado para o agente de tarefas longas,
+    # Qwen3.6 OFICIAL (sem alteracao), sucessor do Qwen3-Coder: reserva do Qwen4 no agente de tarefas longas,
     # porque chama ferramentas de forma confiavel (as versoes "abliterated" erram mais nisso).
     @{ Repo = 'unsloth/Qwen3.6-35B-A3B-GGUF'; Dir = 'qwen36-35b-a3b';
        Want = @('Qwen3\.6-35B-A3B-UD-Q4_K_M\.gguf$', 'mmproj-F16\.gguf$') },
@@ -148,7 +148,7 @@ $plan = @(
     # SMX4_L = 4 bits ajustado ao hardware: ~19.5 GB de RAM em uso (menos que o Q4_K_M) e mais fiel ao original.
     # O arquivo tem ~41.3 GB porque leva a tabela de n-gramas dentro; ela fica no SSD e e lida aos pedacos.
     # + leitor de imagens (~0.9 GB) e o adaptador V2 (1.3 MB), que tira as recusas que sobravam no raciocinio e em
-    # outros idiomas. Vem sem a cabeca MTP. Erra mais nas ferramentas do agente que o oficial: melhor no chat (atalho 10).
+    # outros idiomas. Vem sem a cabeca MTP. Reserva do oficial no agente (atalho 10).
     @{ Repo = 'synthetic0x/Qwen4-35B-A3B-Heretic-GGUF'; Dir = 'qwen4-35b-a3b-heretic';
        Want = @('Heretic-SMX4_L\.gguf$', '^mmproj-Qwen4-35B-A3B-Heretic-BF16\.gguf$', 'Heretic-V2-DenseOnly\.gguf$') }
 )
