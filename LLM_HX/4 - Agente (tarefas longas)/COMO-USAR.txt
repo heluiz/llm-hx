@@ -77,7 +77,7 @@ de abrir uma página.
     em diante recusam.
 
  Qual modelo usar:
-   qwen36-35b-a3b          OFICIAL - o mais indicado para o agente
+   qwen36-35b-a3b          OFICIAL - a reserva: usa menos RAM que o Qwen4
                            (baixe pelo INSTALAR-ATUALIZAR)
    qwen36-35b-a3b-heretic  versão modificada: funciona, mas erra mais
                            ao chamar ferramentas
@@ -85,7 +85,7 @@ de abrir uma página.
    qwen3-coder-30b-a3b-heretic
                            especialista em código, versão destravada: erra
                            mais ao chamar ferramentas (atalho 6)
-   qwen4-35b-a3b           OFICIAL - Qwen 4 (dez/2026): o mais forte nos
+   qwen4-35b-a3b           OFICIAL, PADRÃO - Qwen 4: o mais forte nos
                            testes de agente; pensa antes de responder
                            (atalho 9)
    qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas,
@@ -398,7 +398,7 @@ de abrir uma página.
                          131072 (128K): o agente lembra mais e resume
                          a conversa menos vezes, mas usa mais placa de
                          vídeo e cada resposta sai um pouco mais lenta.
-   cacheRam              2048: MB de RAM para guardar conversas já
+   cacheRam              3400: MB de RAM para guardar conversas já
                          lidas (sem isso o llama.cpp usaria 8 GB).
    tentativasPorTarefa   4. Mais tentativas = mais chances e mais tempo.
    minutosPorRodada      60. Tempo máximo de cada rodada.

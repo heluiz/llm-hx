@@ -50,6 +50,7 @@ def opencode_config(model: str, base_url_v1: str, ctx: int) -> dict[str, Any]:
         "$schema": "https://opencode.ai/config.json",
         "model": f"llamacpp/{model}", "small_model": f"llamacpp/{model}",
         "enabled_providers": ["llamacpp"], "autoupdate": False, "share": "disabled",
+        "agent": {"title": {"disable": True}},  # sem o pedido extra ao modelo só para dar título à sessão
         "provider": {"llamacpp": {
             "npm": "@ai-sdk/openai-compatible", "name": "llama-server (LLM-HX)",
             # headerTimeout e chunkTimeout: sem eles o OpenCode desiste após 5 min de silêncio, pouco

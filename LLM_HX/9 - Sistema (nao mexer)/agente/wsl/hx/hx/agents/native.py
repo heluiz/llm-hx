@@ -101,12 +101,20 @@ def _drop_images(m: dict[str, Any]) -> bool:
     return True
 
 
+COMPACT_TARGET = 0.6
+
+
 def compact(messages: list[dict[str, Any]], limit_tokens: int, keep_last: int = 8) -> bool:
     """Encurta o que é antigo quando o contexto passa do limite, nesta ordem: saídas de ferramentas,
     raciocínio dos passos anteriores e imagens vistas com view_image. A tarefa (com as imagens de
-    referência) e os últimos passos ficam inteiros."""
+    referência) e os últimos passos ficam inteiros.
+
+    Ao passar do limite, desce até COMPACT_TARGET dele, e não só o bastante para caber: mexer no começo da
+    conversa faz o llama.cpp reler tudo dali em diante, e encurtar um pouco a cada passo causava uma
+    releitura quase completa em todos os passos."""
     if _approx_tokens(messages) <= limit_tokens:
         return False
+    limit_tokens = int(limit_tokens * COMPACT_TARGET)
     changed = False
     old = messages[2:-keep_last] if keep_last else messages[2:]
     for m in old:

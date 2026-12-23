@@ -109,6 +109,19 @@ def test_compact_conta_imagem_e_resume_raciocinio():
     assert msgs[1]["content"][1]["type"] == "image_url"  # a imagem da tarefa fica
 
 
+def test_compact_nao_mexe_no_comeco_em_todo_passo():
+    """Cada mudança no começo da conversa custa uma releitura do contexto: tem de ser rara."""
+    msgs = [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": "t" * 6000}]
+    changes = 0
+    for i in range(60):
+        msgs.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": f"c{i}", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]})
+        msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": "d" * 6000})
+        changes += compact(msgs, 45000)
+        assert _approx_tokens(msgs) <= 45000
+    assert 1 <= changes <= 8
+
+
 async def test_registro_rele_quando_o_modelo_troca(cfg):
     """Trocar de modelo pelo 1-LIGAR-SERVIDOR: o motor não pode seguir com o nome (e o perfil) do anterior."""
     fake = FakeModel({}, model_id="qwen36-35b-a3b")

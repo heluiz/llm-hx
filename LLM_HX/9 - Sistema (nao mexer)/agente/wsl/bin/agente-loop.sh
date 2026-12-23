@@ -260,6 +260,7 @@ config_opencode() {   # gera o opencode.json desta corrida (fora do projeto)
     enabled_providers: ["llamacpp"],
     autoupdate: false,
     share: "disabled",
+    agent: {title: {disable: true}},
     provider: {
       llamacpp: {
         npm: "@ai-sdk/openai-compatible",

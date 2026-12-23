@@ -46,6 +46,14 @@ test('nuvem: mostra o modelo que respondeu de verdade e a cota', async t => {
   assert.equal(s.l.calls.length, 0)
 })
 
+test('titulo da conversa nao gasta cota nem ocupa o modelo local', async t => {
+  const s = await setup(t)
+  const r = await s.send([{ role: 'system', content: 'You are a title generator. You output ONLY a thread title.' },
+    user('Generate a title for this conversation:\n'), user('"organize as fotos da viagem por data e crie uma lista com os arquivos repetidos"')])
+  assert.equal(r.content, 'organize as fotos da viagem por data e crie uma...')
+  assert.equal(s.c.calls.length + s.l.calls.length, 0)
+})
+
 test('modelo que saiu do gratuito: usa a reserva e nao envia o nome morto', async t => {
   const alive = ['nvidia/nemotron-3-ultra-550b-a55b:free', 'openai/pago']
   const s = await setup(t, { cloud: { remaining: 9, models: alive, next: (b, res) => stream(res, b.model, { text: 'oi' }) } })

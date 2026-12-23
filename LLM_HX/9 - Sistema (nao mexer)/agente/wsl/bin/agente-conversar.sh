@@ -210,6 +210,9 @@ if [ "$AGENTE" = opencode ]; then
     enabled_providers: [$p],
     autoupdate: false,
     share: "disabled",
+    # Titulo da conversa: no modelo local, sem raciocinio; no OpenRouter, a ponte responde sem gastar a cota.
+    agent: (if $p == "llamacpp" then {title: {options: {chat_template_kwargs:
+      ({enable_thinking: false} + (if ($m | test("qwen4"; "i")) then {reasoning_effort: "off"} else {} end))}}} else {} end),
     # Memoria do projeto: entra em toda conversa, com qualquer modelo (se o arquivo existir).
     instructions: (["MEMORIA.md"] + (if $pcregras != "" then [$pcregras] else [] end)),
     provider: {

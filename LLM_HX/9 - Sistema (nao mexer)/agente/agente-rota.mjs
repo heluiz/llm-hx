@@ -225,10 +225,25 @@ export function makeRoute({ key, port, start = supervisor(), pause = currentPaus
     }
   }
 
+  // O OpenCode pede um titulo a cada conversa nova. Responder aqui poupa um pedido da cota diaria.
+  function title(body) {
+    const text = m => typeof m?.content === 'string' ? m.content : (m?.content ?? []).map(p => p.text ?? '').join(' ')
+    if (body.tools?.length || !/^You are a title generator\b/.test(text(body.messages[0]).trim())) return null
+    const asked = text(body.messages.findLast(m => m.role === 'user')).replace(/^\s*Generate a title for this conversation:/, '')
+    const clean = asked.replace(/["`*#\s]+/g, ' ').trim()
+    const words = clean.length > 48 ? clean.slice(0, 48).replace(/\s\S*$/, '') + '...' : clean
+    const part = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ id: 'llm-hx', object: 'chat.completion.chunk',
+      created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n'
+    return { status: 200, type: 'text/event-stream',
+      body: [Buffer.from(part({ role: 'assistant', content: words || 'Conversa' }) + part({}, 'stop') + 'data: [DONE]\n\n')] }
+  }
+
   async function route(body, signal, hold = () => {}) {
     if (!free.has(body.model) || !Array.isArray(body.messages) ||
         (body.models && (!Array.isArray(body.models) || !body.models.every(id => free.has(id)))))
       throw fail(400, 'O modo gratuito aceita apenas os modelos do catalogo.')
+    const named = body.stream && title(body)
+    if (named) return named
     if (!local) {
       let r
       const live = await offered()
