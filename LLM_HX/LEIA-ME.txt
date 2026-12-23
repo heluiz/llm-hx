@@ -6,7 +6,7 @@ LLM_HX - organizacao dos atalhos (atualizado em 08/12/2026)
    6-Qwen3-Coder-30B-Destravado   especialista em codigo
    9-Qwen4-35B-Oficial   Qwen 4 (dez/2026): o mais forte em tarefas de agente; le texto, imagens e video
                          (video precisa do ffmpeg instalado; a tabela de n-gramas de 11,5 GB fica no SSD)
-   10-Qwen4-35B-Heretic  o mesmo Qwen 4 sem censura (Heretic): bom no chat, erra mais nas ferramentas do agente
+   10-Qwen4-35B-Heretic  o mesmo Qwen 4 sem censura (Heretic): menos recusas; reserva do oficial no agente
                          (arquivo de ~41 GB no SSD, ~19,5 GB de RAM em uso; adaptador V2 ligado sozinho)
    (os atalhos 6, 9 e 10 baixam com o INSTALAR-ATUALIZAR; "Destravado" = sem censura, erra mais nas ferramentas)
    OTIMIZAR              ajusta desempenho dos modelos (antigo 4-OTIMIZAR)

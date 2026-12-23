@@ -88,9 +88,9 @@ de abrir uma página.
    qwen4-35b-a3b           OFICIAL, PADRÃO - Qwen 4: o mais forte nos
                            testes de agente; pensa antes de responder
                            (atalho 9)
-   qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas,
-                           mas erra mais ao chamar ferramentas; melhor
-                           no chat (atalho 10)
+   qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas.
+                           Reserva do oficial: empatou com ele no teste
+                           das tarefas grandes, 3/3 (atalho 10)
 
  Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
