@@ -72,6 +72,7 @@ if [ -n "${AGENTE_HX_API_KEY:-}" ]; then CURL_AUTH=(-H "Authorization: Bearer $A
 LOG_LOOP="$LOGS/loop.log"
 SINAL="$ESTADO/CONCLUIDA"
 PROMPT_MODELO="$AGENTE_HX_DIR/prompts/rodada.md"
+PROMPT_REVISAO="$AGENTE_HX_DIR/prompts/revisao.md"
 PROTEGIDOS=(SPEC.md PLAN.md AGENTS.md CLAUDE.md verificar.sh)
 GITC=(git -c user.name="Agente HX" -c user.email="agente@local" -c commit.gpgsign=false)
 
@@ -251,6 +252,64 @@ RE_TESTE='(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[a-
 # Compara com o commit do inicio da TAREFA (nao com HEAD): rodada sem confirmacao e corrida interrompida tambem fazem commit.
 testes_mexidos() { git -c core.quotePath=false diff --no-renames --name-only --diff-filter="$1" "$BASE" 2>/dev/null | grep -E "$RE_TESTE"; }
 foto_da_pasta() { GIT_INDEX_FILE="$ESTADO/indice" git add -A 2>/dev/null; GIT_INDEX_FILE="$ESTADO/indice" git write-tree 2>/dev/null; }
+devolver_testes() {   # teste apagado volta antes da conferencia
+  local lista; lista="$(testes_mexidos D)"
+  [ -n "$lista" ] || return 0
+  git --literal-pathspecs checkout -q "$BASE" --pathspec-from-file=- <<< "$lista" 2>/dev/null
+  # se a falta ja estava num commit, a volta tambem vai para um: senao iria para o stash com a tentativa ruim
+  "${GITC[@]}" --literal-pathspecs commit -qm "testes devolvidos" --pathspec-from-file=- <<< "$lista" >/dev/null 2>&1
+  registrar "  testes apagados pelo agente voltaram: $(head -5 <<< "$lista" | tr '\n' ' ')"
+}
+conferir() {   # $1 log -> codigo do verificar.sh (0 se o projeto nao tem um)
+  local c=0 apagados
+  if [ -f verificar.sh ]; then
+    AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$1" 2>&1 < /dev/null
+    c=$?
+    limpar_rodada
+  else
+    echo "(projeto sem verificar.sh)" > "$1"
+  fi
+  apagados="$(testes_mexidos D)"
+  if [ $c -eq 0 ] && [ -n "$apagados" ]; then
+    c=1
+    printf '\nTestes que ja existiam foram apagados:\n%s\nTraga-os de volta (git show %s:arquivo > arquivo) e corrija o codigo.\n' "$apagados" "$BASE" >> "$1"
+  fi
+  return $c
+}
+# Conferencia independente: quem escreve codigo e testes repete o mesmo engano nos dois. Um agente de contexto limpo
+# escreve testes so pela SPEC e corrige o que achar. 0 = de acordo; 1 = achou algo e nao fechou; 2 = servidor caiu.
+revisar() {   # $1 tarefa
+  local arquivos p i conferiu=0 log="${LOG_AG%-agente.log}-conferencia"
+  [ "${AGENTE_HX_REVISAO:-1}" = 1 ] && [ -f verificar.sh ] && [ -f "$PROMPT_REVISAO" ] || return 0
+  git add -A >/dev/null 2>&1
+  "${GITC[@]}" commit -qm "rodada $RODADA: feita, falta conferir - $1" >/dev/null 2>&1
+  arquivos="$(git -c core.quotePath=false diff --name-only "$BASE" HEAD | grep -vE '^(PROGRESS|PLAN|RELATORIO)\.md$' | head -40)"
+  [ -n "$arquivos" ] || return 0
+  BASE="$(git rev-parse HEAD)"   # daqui em diante os testes do primeiro agente tambem contam como ja existentes
+  registrar "  passou nos testes do agente; conferindo com outro, de contexto limpo, so pela SPEC"
+  p="$(cat "$PROMPT_REVISAO")"
+  p="${p//'{{RODADA}}'/"$RODADA"}"; p="${p//'{{TAREFA}}'/"$1"}"; p="${p//'{{ARQUIVOS}}'/"$arquivos"}"
+  printf '%s\n' "$p" > "$PF"
+  guardar_protegidos
+  for i in 1 2 3; do   # o modelo local as vezes so anuncia e encerra: isso nao e conferir
+    AGENTE_HX_RODADA="$MARCA" rodar_agente "$PF" "$log-agente.log"
+    limpar_rodada
+    restaurar_protegidos
+    if sinal_de_conclusao; then conferiu=1; elif ! servidor_ok; then return 2; fi
+    rm -f "$SINAL"
+    devolver_testes
+    { [ $conferiu -eq 1 ] || [ -n "$(git status --porcelain)" ]; } && break
+  done
+  if [ -z "$(git status --porcelain)" ]; then
+    if [ $conferiu -eq 1 ]; then registrar "  conferencia: nada a mudar"; else registrar "  conferencia nao feita: o agente nao trabalhou; valem os testes da tarefa"; fi
+    return 0
+  fi
+  arquivos="$(git status --porcelain | cut -c4- | head -8 | tr '\n' ' ')"
+  if conferir "$log-verificacao.log"; then registrar "  conferencia: passou, com mudancas em $arquivos"; return 0; fi
+  registrar "  conferencia: ficou um teste falhando ($log-verificacao.log); mudancas dela guardadas no git stash"
+  git stash push -u -q -m "conferencia que nao fechou - $1" >/dev/null 2>&1
+  return 1
+}
 sem_prova() {   # por que "verificar.sh passou" nao prova nada (vazio = prova)
   if [ ! -f verificar.sh ]; then echo "o projeto nao tem verificar.sh"
   elif grep -q "ainda nao ha testes" "$LOG_VF" 2>/dev/null; then echo "o projeto nao tem testes"; fi
@@ -515,33 +574,20 @@ while :; do
     continue
   fi
   VAZIAS=0
-  apagados="$(testes_mexidos D)"
-  if [ -n "$apagados" ]; then   # teste apagado volta antes da conferencia
-    git --literal-pathspecs checkout -q "$BASE" --pathspec-from-file=- <<< "$apagados" 2>/dev/null
-    # se a falta ja estava num commit, a volta tambem vai para um: senao iria para o stash com a tentativa ruim
-    "${GITC[@]}" --literal-pathspecs commit -qm "testes devolvidos" --pathspec-from-file=- <<< "$apagados" >/dev/null 2>&1
-    registrar "  testes apagados pelo agente voltaram: $(head -5 <<< "$apagados" | tr '\n' ' ')"
-    apagados="$(testes_mexidos D)"
-  fi
+  devolver_testes
   alterados="$(testes_mexidos M | head -5 | tr '\n' ' ')"
-
-  if [ -f verificar.sh ]; then
-    AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
-    vcod=$?
-    limpar_rodada
-  else
-    echo "(projeto sem verificar.sh)" > "$LOG_VF"
-    vcod=0
-  fi
-  if [ $vcod -eq 0 ] && [ -n "$apagados" ]; then
-    vcod=1
-    printf '\nTestes que ja existiam foram apagados:\n%s\nTraga-os de volta (git show %s:arquivo > arquivo) e corrija o codigo.\n' "$apagados" "$BASE" >> "$LOG_VF"
-  fi
+  conferir "$LOG_VF"
+  vcod=$?
   ULTIMA_VERIF="$LOG_VF"
   dur="$(duracao $((SECONDS - inicio)))"
 
   if [ $vcod -eq 0 ] && [ $concluiu -eq 1 ]; then
+    revisar "$tarefa"
+    rcod=$?
+    if [ $rcod -eq 2 ]; then registrar "  o servidor saiu do ar durante a conferencia; a tarefa continua depois."; continue; fi
     motivo="$(sem_prova)"
+    [ $rcod -eq 1 ] && motivo="a conferencia independente apontou um erro e nao fechou; esta no git stash"
+    dur="$(duracao $((SECONDS - inicio)))"
     [ -n "$alterados" ] && printf -- '- %s: %s\n' "$tarefa" "$alterados" >> "$ESTADO/testes-alterados"
     marcar_feita "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
