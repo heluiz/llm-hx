@@ -334,6 +334,12 @@ de abrir uma página.
     não havia teste para conferir: olhe essa você mesmo. Teste que já
     existia e o agente apagou volta antes da conferência; se ele
     alterou um, isso aparece no relatório.
+    Passou nos testes? Outro agente, começando do zero, confere a
+    tarefa só pela SPEC, com testes dele, e corrige o que achar
+    (aparece "conferindo com outro"). Leva uns 2 a 4 minutos a mais
+    por tarefa. Existe porque quem escreve o código e os testes repete
+    o mesmo engano nos dois. Reduz os erros, mas não pega todos: SPEC
+    com exemplos ("pedido de 2 bolas a 10 = 20") ajuda muito.
     Se o agente fechar com erro sem fazer nada 5 vezes seguidas, ele
     para e avisa, sem gastar as tentativas das tarefas.
  4. O loop desfaz qualquer mudança do agente em SPEC.md, PLAN.md,

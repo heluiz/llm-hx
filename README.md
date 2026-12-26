@@ -19,7 +19,7 @@ Configuração da IA que roda no notebook Predator (RTX 4070 Laptop, 8 GB): mode
 Fica em `LLM_HX/4 - Agente (tarefas longas)`. Roda numa distro WSL separada (AgenteHX, Ubuntu 24.04), sem acesso ao disco C:, sem abrir programas do Windows e sem sudo. Três agentes à escolha, todos falando só com o modelo local: OpenCode (padrão), Claude Code e Qwen Code. Tem dois modos:
 
 - **Chat** (`4-CONVERSAR-COM-O-AGENTE`): você digita os pedidos e acompanha cada passo.
-- **Sozinho** (`3-RODAR-AGENTE`): um loop de rodadas, sempre com contexto limpo, pega a próxima tarefa do `PLAN.md`, confere com o `verificar.sh` e faz commit. Aguenta horas ou dias.
+- **Sozinho** (`3-RODAR-AGENTE`): um loop de rodadas, sempre com contexto limpo, pega a próxima tarefa do `PLAN.md`, confere com o `verificar.sh`, passa a tarefa por uma conferência independente (outro agente de contexto limpo testa só pela `SPEC.md`: `wsl/prompts/revisao.md`) e faz commit. Aguenta horas ou dias.
 
 Os scripts do Windows e o `config.json` (pausa do pregão, modelo e agente padrão) ficam em `LLM_HX/9 - Sistema (nao mexer)/agente/`. A subpasta `wsl/` vai para `/opt/agente-hx` dentro da distro; os atalhos levam a versão nova sozinhos quando o kit muda. O guia completo é o `COMO-USAR.txt` da pasta do agente.
 
