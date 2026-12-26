@@ -15,6 +15,20 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 | 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
 | 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
+## Em andamento: autonomia confiável (desde 26/12/2026, branch `autonomia-confiavel`)
+
+Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso ainda
+não foi atualizada. Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
+
+| Etapa | Situação |
+|---|---|
+| Proteção do trabalho do usuário e retomada (patches 01, 02, 03, 04, 06) | ✅ `9569cd0` |
+| Trava da placa, modelo pela RAM, limpeza da rodada, Serena com Python | ✅ `4a0b824`; falta testar com servidor real: pausa, retomada e recusa |
+| Conclusão com evidência (ADR-009) | 🟡 implementando |
+| Política de nuvem e resgate de tarefa parada (ADR-008) | 🟡 implementando |
+| Revisão independente, testes com o modelo real, medidas antes/depois | ⬜ |
+| Documentação de uso e atualização da instalação | ⬜ |
+
 ## Critérios de aceitação
 
 | # | Critério | Situação |
