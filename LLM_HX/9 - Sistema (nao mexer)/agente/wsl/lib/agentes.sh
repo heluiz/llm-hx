@@ -116,18 +116,15 @@ claude_mcp_escondidas() { local t; for t in "${BUSCAWEB_ESCONDIDAS[@]}"; do prin
 # config_qwen <arquivo> <loop|conversa> <mcp-json>   (usa MODELO, URL, CTX e SAIDA do script)
 # No chat, o Serena pede confirmacao como os comandos do terminal (o REPL dele roda Python); a busca nao.
 # O Qwen Code resume a conversa em "janela - 33000" (reservas fixas, pensadas para janelas de 200 mil): com 65536
-# seriam so 32 mil, e ele ainda devolve ate 25 mil em arquivos depois de resumir. janela_qwen devolve a janela a
-# declarar para o resumo comecar quando faltar uma resposta e 4 mil de folga para o contexto real acabar.
-janela_qwen() {   # $1 contexto real, $2 saida
-  local j=$(($1 - $2 - 4000 + 33000))
-  if [ $j -gt "$1" ] && [ $((j * 85 / 100)) -gt $(($1 - $2 - 4000)) ]; then echo $j; else echo "$1"; fi
-}
+# seriam so 32 mil, metade do contexto. Declarando 12600 a mais, o resumo comeca quando faltam uns 20 mil tokens:
+# cabem a mensagem que acabou de chegar e o proprio resumo (cortado, ele perderia a conversa).
+janela_qwen() { echo $(($1 + 12600)); }
 config_qwen() {
   local esc linha
   # linha de estado: contexto real (o percentual do proprio programa usa a janela declarada) e se o modelo esta no ar
   linha="s=\$(curl -sf -m 2 $URL/slots) && printf %s \"\$s\" | jq -r '.[0] | (.n_prompt_tokens + (.next_token[0].n_decoded // 0)) as \$u | \"\(\$u) de \(.n_ctx) tokens (\(\$u * 100 / .n_ctx | floor)%)\"' || echo 'modelo local fora do ar'"
   esc="$(printf '%s\n' "${BUSCAWEB_ESCONDIDAS[@]}" | jq -R . | jq -sc .)"
-  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$(janela_qwen "$CTX" "$SAIDA")" --argjson saida "$SAIDA" \
+  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$(janela_qwen "$CTX")" --argjson saida "$SAIDA" \
         --arg modo "$2" --arg linha "$linha" --arg falas "node '$AGENTE_HX_DIR/lib/qwen-falas.mjs'" --argjson mcp "$3" --argjson esc "$esc" '{
     "$version": 4,
     modelProviders: {openai: [{id: $m, name: ("llama-server (Predator): " + $m), envKey: "AGENTE_HX_LLAMA_KEY",

@@ -46,7 +46,7 @@ confere '! grep -qx -- --continue "$B/args"' "a conversa do OpenCode nao vale pa
 conversa --agente qwen --continuar 1
 confere 'grep -qx -- --continue "$B/args"' "o Qwen Code retoma a dele"
 confere 'jq -e ".context.fileName | index(\"MEMORIA.md\")" "$B/cfg" >/dev/null' "o Qwen Code le a MEMORIA.md"
-confere '[ "$(jq ".modelProviders.openai[0].generationConfig.contextWindowSize" "$B/cfg")" = 86344 ]' "o Qwen Code resume perto do fim do contexto, nao na metade"
+confere '[ "$(jq ".modelProviders.openai[0].generationConfig.contextWindowSize" "$B/cfg")" = 78136 ]' "o Qwen Code resume perto do fim do contexto, nao na metade"
 linha="$(jq -r .ui.statusLine.command "$B/cfg")"
 confere '[ "$(sh -c "$linha")" = "30100 de 65536 tokens (45%)" ]' "linha de estado do Qwen Code mostra o contexto real"
 kill $SRV; sleep 0.3
