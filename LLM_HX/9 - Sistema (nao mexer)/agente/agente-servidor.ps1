@@ -180,7 +180,8 @@ if ($DonoPid -and (Get-Process -Name llama-server,llama-bench -ErrorAction Silen
 # Sobra de uma janela antiga na porta do agente: sai antes da trava, que recusa qualquer llama-server carregado.
 foreach ($leftover in (Get-AgLlamaProcs $port).Agent) {
     Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue
-    Wait-Process -Id $leftover.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
+    # Wait-Process volta antes de o Windows terminar de soltar a memoria da placa; a trava ainda veria o processo.
+    for ($w = 0; ($w -lt 60) -and (Get-Process -Id $leftover.ProcessId -ErrorAction SilentlyContinue); $w++) { Start-Sleep -Milliseconds 250 }
 }
 try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' }
 catch {
