@@ -398,4 +398,5 @@ async def test_agente_pode_criar_a_verificacao_que_falta(env):
     t = eng.submit(p["id"], "Criar verificação [cenario:cria_verificacao]", "", specialty="programacao", max_attempts=1)
     final = await eng.wait(t["id"], timeout=60)
     assert (root / "verificar.sh").read_text() == "exit 0\n"
-    assert final["status"] == DONE
+    # ADR-009: a verificação escrita pela própria mudança, sem teste junto, não prova nada
+    assert final["status"] == REVIEW and final["review_status"] == "sem_evidencia"

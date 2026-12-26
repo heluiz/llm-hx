@@ -248,6 +248,8 @@ def _qwen4_scenarios():
             ("tool", "finish", {"summary": "css igual à tela", "status": "ok"})),
         "corta": script(
             ("cortada",),
+            # tarefa de código que termina sem mudar arquivo agora falha (ADR-009)
+            ("tool", "write_file", {"path": "nota.txt", "content": "ok\n"}),
             ("tool", "finish", {"summary": "agora sim", "status": "ok"})),
         "orq": script(
             ("tool", "hx_list_attachments", {"project": "anexos-orq"}),
@@ -550,7 +552,7 @@ def test_api_upload_chat_e_mcp(api):
         assert ".NET" in ficha["detalhe"] and "4d 5a" in ficha["hexdump"]
         plat.store.update_project(pid, classification="sensivel")
         ret = await session.call_tool("hx_read_attachment", {"project": pid, "name": "tela.png"})
-        assert len(ret.content) == 1 and "retido localmente" in ret.content[0].text
+        assert ret.is_error and "só no computador" in ret.content[0].text  # ADR-008: nada sai pelo MCP
         return True
 
     async def session_run():

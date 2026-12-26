@@ -16,6 +16,10 @@ const S = { view: 'chat', project: localStorage.getItem('hx_project') || '', pic
 
 const STATES = { executando: 'executando', pendente: 'pendente', pronta: 'pronta', revisao: 'revisão', concluida: 'concluída',
   falhou: 'falhou', bloqueada: 'bloqueada', cancelada: 'cancelada', aguardando_aprovacao: 'aguardando aprovação' };
+// a prova de cada entrega, em palavras
+const EVIDENCIA = { testes: 'testes passaram', testes_independentes: 'testes criados pelo pedido passaram', revisada: 'revisada, sem testes', nenhuma: 'sem prova ainda' };
+const evidencia = (t) => t.review_status === 'precisa_humano' ? 'precisa de você' : EVIDENCIA[(t.result && t.result.evidencia || {}).nivel] || '';
+const origem = (orq) => ((S.avail[orq] || {}).source === 'local' ? 'local' : 'nuvem');
 const AGENT_STATES = ['ativo', 'disponivel', 'aguardando', 'concluido', 'falha', 'desativado'];
 const AGENT_STATE_LABEL = { ativo: 'ativo', disponivel: 'disponível', aguardando: 'aguardando', concluido: 'concluído', falha: 'com falha', desativado: 'desativado' };
 
@@ -228,7 +232,7 @@ RENDER.chat = async () => {
     if (lines.length) html.push(`<div class="msg sys mono">${lines.map((e) => esc(e.message)).join('\n')}</div>`);
     if (r.status === 'executando') html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)}</span><span class="dot ativo"></span>trabalhando… <a data-cancel-run="${esc(r.id)}">cancelar</a></div>`);
     else if (r.status === 'aguardando_modelo') html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)} · esperando o modelo local</span><span class="dot"></span>${esc(r.result || 'esperando o servidor do modelo local voltar')} <a data-cancel-run="${esc(r.id)}">cancelar</a></div>`);
-    else html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)} · ${esc(r.status)} · nuvem ${fmt(r.input_tokens)}↑ ${fmt(r.output_tokens)}↓</span>${esc(r.result || r.error || '(sem resposta)')}</div>`);
+    else html.push(`<div class="msg orch"><span class="who">${esc(r.orchestrator)} · ${esc(r.status)} · ${origem(r.orchestrator)} ${fmt(r.input_tokens)}↑ ${fmt(r.output_tokens)}↓</span>${esc(r.result || r.error || '(sem resposta)')}</div>`);
   }
   box.innerHTML = html.join('');
   box.scrollTop = box.scrollHeight;
@@ -281,7 +285,7 @@ RENDER.kanban = async () => {
 };
 function taskCard(t) {
   const v = t.result && t.result.verification;
-  const tests = v ? (v.ran ? (v.passed ? '✓ testes' : '✕ testes') : 'sem testes') : '';
+  const tests = evidencia(t) || (v ? (v.ran ? (v.passed ? '✓ testes' : '✕ testes') : 'sem testes') : '');
   const acts = [];
   if (['pendente', 'pronta', 'executando', 'aguardando_aprovacao'].includes(t.status)) acts.push(`<button class="btn small" data-act="cancel" data-id="${t.id}">cancelar</button>`);
   if (['falhou', 'bloqueada', 'cancelada'].includes(t.status)) acts.push(`<button class="btn small" data-act="retry" data-id="${t.id}">refazer</button>`);
@@ -320,7 +324,7 @@ async function openTask(id) {
   let diff = '';
   if (r.base) { try { diff = (await GET(`/api/tasks/${id}/diff`)).diff || ''; } catch (e) { diff = ''; } }
   $('#modal-body').innerHTML = `<h2>${esc(t.title)}</h2>
-    <div class="kv"><span>status</span><span>${esc(STATES[t.status] || t.status)}</span><span>agente</span><span>${esc(t.assigned_agent || '–')}</span>
+    <div class="kv"><span>status</span><span>${esc(STATES[t.status] || t.status)}</span><span>evidência</span><span>${esc([evidencia(t), (r.evidencia || {}).motivo].filter(Boolean).join(' — ') || '–')}</span><span>agente</span><span>${esc(t.assigned_agent || '–')}</span>
     <span>rota</span><span>${esc(route.target || '–')} / ${esc(route.executor || '')} · ${esc(route.model || '')}</span>
     <span>motivos</span><span>${esc((route.reasons || []).join('; '))}</span><span>criada por</span><span>${esc(t.created_by)}</span>
     <span>classificação</span><span>${esc(t.privacy)}</span></div>
@@ -548,16 +552,23 @@ $('#bench-cancel').addEventListener('click', () => POST('/api/bench/cancel').the
 
 // ------------------------------------------------------------------ PROJETOS
 RENDER.projects = async () => {
-  $('#projects-table').innerHTML = '<tr><th>nome</th><th>classificação</th><th>tarefas</th><th>concluídas</th><th>pasta</th><th>criado</th><th></th></tr>' +
+  const modos = (await GET('/api/settings')).nuvem_modos;
+  $('#projects-table').innerHTML = '<tr><th>nome</th><th>classificação</th><th>tarefas</th><th>concluídas</th><th>pasta</th><th>criado</th><th>uso da nuvem</th><th></th></tr>' +
     S.projects.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.classification)}</td><td>${p.tarefas}</td><td>${p.concluidas}</td><td class="mono small">${esc(p.path)}</td><td>${ago(p.created_at)}</td>
+    <td><select data-nuvem="${esc(p.id)}" ${p.nuvem_travado ? 'disabled' : ''}>${modos.map((m) => `<option value="${esc(m.id)}" ${m.id === (p.nuvem_travado ? 'so_local' : p.nuvem_modo) ? 'selected' : ''}>${esc(m.nome)}</option>`).join('')}</select><div class="small">${esc((modos.find((m) => m.id === p.nuvem_efetivo) || {}).frase || '')}</div></td>
     <td><button class="btn small" data-pick="${esc(p.id)}">abrir</button></td></tr>`).join('');
   const runs = await GET('/api/orchestrator-runs');
-  $('#orch-runs-table').innerHTML = '<tr><th>quando</th><th>orquestrador</th><th>papel</th><th>status</th><th>nuvem</th><th>custo est.</th><th>pedido</th></tr>' +
-    runs.map((r) => `<tr><td>${ago(r.started_at)}</td><td>${esc(r.orchestrator)}</td><td>${esc(r.role)}</td><td>${esc(r.status)}</td><td>${fmt(r.input_tokens)}↑ ${fmt(r.output_tokens)}↓</td><td>US$ ${(r.cost_usd || 0).toFixed(3)}</td><td>${esc(String(r.prompt || '').slice(0, 90))}</td></tr>`).join('');
+  $('#orch-runs-table').innerHTML = '<tr><th>quando</th><th>orquestrador</th><th>papel</th><th>status</th><th>tokens (origem)</th><th>custo est.</th><th>pedido</th></tr>' +
+    runs.map((r) => `<tr><td>${ago(r.started_at)}</td><td>${esc(r.orchestrator)}</td><td>${esc(r.role)}</td><td>${esc(r.status)}</td><td>${origem(r.orchestrator)} · ${fmt(r.input_tokens)}↑ ${fmt(r.output_tokens)}↓</td><td>US$ ${(r.cost_usd || 0).toFixed(3)}</td><td>${esc(String(r.prompt || '').slice(0, 90))}</td></tr>`).join('');
 };
 $('#projects-table').addEventListener('click', safe(async (e) => {
   const b = e.target.closest('[data-pick]'); if (!b) return;
   S.project = b.dataset.pick; localStorage.setItem('hx_project', S.project); await refreshCore(); go('kanban');
+}));
+$('#projects-table').addEventListener('change', safe(async (e) => {
+  const s = e.target.closest('[data-nuvem]'); if (!s) return;
+  await PUT(`/api/projects/${encodeURIComponent(s.dataset.nuvem)}/nuvem`, { modo: s.value });
+  toast('uso da nuvem salvo'); await refreshCore(); renderView();
 }));
 $('#project-form').addEventListener('submit', safe(async (e) => {
   e.preventDefault();
@@ -574,6 +585,9 @@ RENDER.settings = async () => {
   $('#orch-avail').innerHTML = Object.values(o.available).map((x) => `<div><span class="dot ${x.available ? 'ativo' : 'falha'}"></span><b>${esc(x.name)}</b> — ${esc(x.detail)}</div>`).join('');
   $('#set-autonomy').value = s.autonomy; $('#set-policy').value = s.command_policy; $('#set-parallel').value = s.max_parallel_tasks;
   $('#set-reasoning').value = s.raciocinio || 'auto';
+  const frase = () => { $('#set-nuvem-frase').textContent = (s.nuvem_modos.find((m) => m.id === $('#set-nuvem').value) || {}).frase || ''; };
+  $('#set-nuvem').innerHTML = s.nuvem_modos.map((m) => `<option value="${esc(m.id)}">${esc(m.nome)}</option>`).join('');
+  $('#set-nuvem').value = s.nuvem_modo; $('#set-nuvem').onchange = frase; frase();
   $('#limits').textContent = `sandbox: ${s.sandbox_mode} · projetos: ${s.projects_dir}\n` + Object.entries(s.limits).map(([k, v]) => `${k} = ${v}`).join('\n');
   await renderApprovals();
 };
@@ -582,7 +596,7 @@ $('#save-orch').addEventListener('click', safe(async () => {
   toast('orquestradores salvos'); await refreshCore();
 }));
 $('#save-settings').addEventListener('click', safe(async () => {
-  await PUT('/api/settings', { autonomy: $('#set-autonomy').value, command_policy: $('#set-policy').value, max_parallel_tasks: Number($('#set-parallel').value), raciocinio: $('#set-reasoning').value });
+  await PUT('/api/settings', { autonomy: $('#set-autonomy').value, command_policy: $('#set-policy').value, max_parallel_tasks: Number($('#set-parallel').value), raciocinio: $('#set-reasoning').value, nuvem_modo: $('#set-nuvem').value });
   toast('ajustes salvos'); await refreshCore();
 }));
 function approvalHtml(a) {

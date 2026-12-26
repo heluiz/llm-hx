@@ -134,6 +134,13 @@ async def changed_files(root: Path, base: str) -> list[str]:
     return sorted(files)
 
 
+async def changes(root: Path, base: str) -> list[tuple[str, str]]:
+    """(situação, caminho) de tudo que mudou desde a base; renomear conta como apagar e criar."""
+    await git(root, "add", "-A", "--intent-to-add")
+    _, out = await git(root, "diff", "--no-ext-diff", "--no-renames", "--name-status", base)
+    return [(ln[0], ln.split("\t", 1)[1]) for ln in out.splitlines() if "\t" in ln]
+
+
 async def diff(root: Path, base: str, max_chars: int = 60000, binary: bool = False) -> str:
     await git(root, "add", "-A", "--intent-to-add")
     opts = ["--no-ext-diff", "--no-textconv", *(["--binary"] if binary else [])]

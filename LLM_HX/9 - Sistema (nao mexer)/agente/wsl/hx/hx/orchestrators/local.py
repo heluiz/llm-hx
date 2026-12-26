@@ -12,13 +12,15 @@ import asyncio
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 from ..agents.native import NUDGE_CUT, NUDGE_CUT_TOOL, compact
 from ..agents.tools import image_part
+from ..engine.verify import run_verification
 from ..llm.client import ChatClient, ModelError
 from ..llm.profiles import model_profile
-from ..store import DONE, FINAL_STATES, REVIEW
+from ..store import DONE, FINAL_STATES, PENDING, REVIEW
 from ..tools_api import ORCHESTRATOR_GUIDE, HxTools, call_tool, openai_tool_schemas
 from .base import OrchResult, Orchestrator
 
@@ -98,6 +100,18 @@ def parse_plan(text: str) -> list[dict[str, Any]]:
         except ValueError:
             continue
     return []
+
+
+PROOF_WORDS = {"testes": "testes do projeto passaram", "testes_independentes": "testes criados pelo pedido passaram",
+               "revisada": "revisada, sem testes", "nenhuma": "sem prova ainda"}
+
+
+def _proof(task: dict[str, Any]) -> str:
+    try:
+        level = (json.loads(task.get("result") or "{}").get("evidencia") or {}).get("nivel", "")
+    except ValueError:
+        level = ""
+    return PROOF_WORDS.get(level, "sem prova ainda")
 
 
 WAITING_MSG = ("o servidor do modelo local saiu do ar (pausa do pregão, PAUSADO ou janela fechada): "
@@ -195,7 +209,15 @@ class LocalOrchestrator(Orchestrator):
             if not await reg.ready():
                 deadline += now - last  # servidor desligado (pausa do pregão): o tempo parado não conta
             last = now
-            open_ids = [i for i in ids if (engine.store.get_task(i) or {}).get("status") not in FINAL_STATES
+            def stuck(tid: str) -> bool:
+                """Nada mais a fazer neste ciclo: terminou, ficou sem prova ou espera quem ficou."""
+                t = engine.store.get_task(tid) or {}
+                if t.get("status") in FINAL_STATES or t.get("review_status") in ("sem_evidencia", "precisa_humano"):
+                    return True
+                return t.get("status") == PENDING and any(
+                    (engine.store.get_task(d) or {}).get("status") != DONE and stuck(d) for d in t["depends_on"])
+
+            open_ids = [i for i in ids if not stuck(i)
                         and (engine.store.get_task(i) or {}).get("status") != REVIEW]
             if open_ids:
                 await self.tools.wait(open_ids, 60, "any")
@@ -203,9 +225,9 @@ class LocalOrchestrator(Orchestrator):
             pending = False
             for tid in ids:
                 t = engine.store.get_task(tid)
-                if not t:
+                if not t or stuck(tid):
                     continue
-                if t["status"] == REVIEW and not engine.store.list_runs(tid, 1):
+                if t["status"] == REVIEW and not t.get("result"):
                     # nenhum agente executou (por exemplo, uma tarefa escalada): aprovar daria por feito o que
                     # ninguém fez. Ela volta para os agentes locais; se insistir, a revisão bloqueia depois de 3
                     # recusas e a pendência fica visível no Kanban
@@ -225,16 +247,17 @@ class LocalOrchestrator(Orchestrator):
                     else:
                         engine.review(tid, True, "", by="orquestrador:local")
                         emit(f"aprovada: {t['title']}")
-                elif t["status"] not in FINAL_STATES:
+                else:
                     pending = True
             if not pending:
                 break
-        tests = await self.tools.run_tests(project["id"])
+        check = await run_verification(Path(project["path"]), engine.sandbox, engine.cfg.limits.max_command_seconds)
         final = [engine.store.get_task(i) for i in ids]
-        lines = [f"- {t['title']}: {t['status']}" for t in final if t]
+        lines = [f"- {t['title']}: {t['status']} ({_proof(t)})" for t in final if t]
+        tests = (f"\nTestes do projeto: {'passaram' if check.passed else 'falharam'} ({check.command})"
+                 if check.ran else "\nO projeto não tem testes para rodar.")
         ok = all(t and t["status"] == DONE for t in final)
-        r.text = ("Concluído." if ok else "Terminado com pendências.") + "\n" + "\n".join(lines) + \
-            f"\nTestes do projeto: {'passaram' if tests['passou'] else 'falharam'} ({tests['comando']})"
+        r.text = ("Concluído." if ok else "Terminado com pendências.") + "\n" + "\n".join(lines) + tests
         if not ok:
             r.status = "ok"  # o ciclo terminou; as pendências ficam visíveis no Kanban
         return r

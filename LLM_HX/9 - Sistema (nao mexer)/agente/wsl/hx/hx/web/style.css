@@ -26,6 +26,11 @@ h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppe
 /* topo */
 .topbar { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line);
           background: linear-gradient(180deg, #0b1013, #080b0d); position: sticky; top: 0; z-index: 5; }
+/* o botão de emergência nunca sai da tela: quem encolhe são as listas */
+.topbar > * { flex-shrink: 0; }
+.topbar > select, .topbar > .mini { flex-shrink: 1; min-width: 0; }
+.topbar select { min-width: 0; max-width: 190px; width: 100%; }
+@media (max-width: 1440px) { .topbar { gap: 7px; } .topbar .ver, .topbar #bridge-pill { display: none; } }
 .brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; color: var(--neon); text-shadow: var(--glow); white-space: nowrap; }
 .brand.big { font-size: 26px; margin-bottom: 8px; }
 .logo { display: inline-block; transform: rotate(0deg); }

@@ -189,6 +189,7 @@ class NativeExecutor:
         cuts = 0
         viewed = 0
         last_calls: list[str] = []
+        last_pairs: list[str] = []  # ação + resultado
         emit = on_event or (lambda kind, msg, data: None)
 
         def assistant(content: str, tool_calls: list[dict[str, Any]] | None, reasoning: str) -> dict[str, Any]:
@@ -302,6 +303,7 @@ class NativeExecutor:
                             seen.append((str((tc.arguments or {}).get("path", "")), part))
                 else:
                     obs = await dispatch(ctx, tc.name, tc.arguments, tools)
+                last_pairs = (last_pairs + [f"{sig}\n{obs}"])[-8:]
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": obs})
                 emit("ferramenta", f"{tc.name} → {obs.splitlines()[0][:160] if obs else ''}",
                      {"tool": tc.name, "args": {k: (str(v)[:200]) for k, v in (tc.arguments or {}).items()},
@@ -326,6 +328,8 @@ class NativeExecutor:
                 return done(status, str(finished.get("summary", "")).strip() or "(sem resumo)")
             if len(last_calls) >= 5 and len(set(last_calls[-5:])) == 1:
                 return done("falhou", "laço detectado: a mesma ferramenta com os mesmos argumentos 5 vezes")
+            if len(last_pairs) == 8 and len(set(last_pairs)) <= 2:
+                return done("falhou", "laço detectado: as mesmas ações com os mesmos resultados, sem avanço")
             if len(last_calls) >= 3 and len(set(last_calls[-3:])) == 1:
                 messages.append({"role": "user", "content": "Você repetiu a mesma ação 3 vezes. Mude a abordagem."})
         return done("tempo", f"limite de {self.max_steps} passos atingido")

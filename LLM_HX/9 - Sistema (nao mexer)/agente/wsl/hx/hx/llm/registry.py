@@ -276,7 +276,8 @@ class ModelRegistry:
         ema("seconds", seconds)
         p["runs"] = int(p.get("runs", 0)) + 1
         spec = p.setdefault("by_specialty", {}).setdefault(specialty, {})
-        spec["success"] = round(1.0 if ok else 0.0 if "success" not in spec else (1 - alpha) * spec["success"] + alpha * (1.0 if ok else 0.0), 4)
+        hit = 1.0 if ok else 0.0
+        spec["success"] = round((1 - alpha) * spec["success"] + alpha * hit if "success" in spec else hit, 4)
         spec["runs"] = int(spec.get("runs", 0)) + 1
         self.store.set_setting(f"perf:{model}", p)
         if model in self.models:

@@ -5,6 +5,7 @@ e retomada depois de reiniciar o computador."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
 import time
@@ -27,11 +28,20 @@ from ..security.audit import AuditLog
 from ..security.policy import CommandPolicy
 from ..store import (BLOCKED, CANCELLED, DONE, FAILED, FINAL_STATES, PENDING, READY, REVIEW, RUNNING,
                      WAITING_APPROVAL, Store)
-from . import gitops
+from . import evidencia, gitops
 from .router import Router, needs_reasoning
 from .verify import run_verification
 
 ENGINE_RUNNING, ENGINE_PAUSED, ENGINE_STOPPED = "executando", "pausado", "parado"
+# ligada pelo gerente quando o pedido é só local: as tarefas criadas nesse contexto herdam
+SO_LOCAL: contextvars.ContextVar[bool] = contextvars.ContextVar("hx_so_local", default=False)
+
+
+def _result(task: dict) -> dict:
+    try:
+        return json.loads(task.get("result") or "{}") or {}
+    except ValueError:
+        return {}
 
 
 def slugify(name: str) -> str:
@@ -67,6 +77,7 @@ class Engine:
         self._loop_task: asyncio.Task | None = None
         self._approvals: dict[str, asyncio.Future] = {}
         self.cloud_available: Callable[[], bool] = lambda: False
+        self.cloud_policy: Callable[[dict], bool] = lambda task: True
         self.on_emergency: list[Callable[[], Awaitable[None]]] = []
 
     # ------------------------------------------------------------------ ajustes
@@ -213,6 +224,8 @@ class Engine:
                                    parent_id=parent_id, depth=depth, created_by=created_by, acceptance=acceptance,
                                    files_scope=files_scope, assigned_agent=agent,
                                    max_attempts=int(max_attempts or lim.max_attempts))
+        if SO_LOCAL.get():
+            self.store.set_setting(f"so_local:{t['id']}", 1)
         self.audit.record(created_by, "tarefa.criar", t["id"], details={"titulo": title, "projeto": proj["name"]})
         self.bus.publish("tarefa", f"nova tarefa: {t['title']}", project_id=proj["id"], task_id=t["id"],
                          data={"criada_por": created_by, "depende_de": depends_on or []})
@@ -243,7 +256,7 @@ class Engine:
         self._wake.set()
         return self.store.get_task(task_id) or t
 
-    def retry(self, task_id: str, feedback: str = "", by: str = "usuario") -> dict:
+    def retry(self, task_id: str, feedback: str = "", by: str = "usuario", executor: str = "") -> dict:
         t = self.store.get_task(task_id)
         if not t:
             raise ValueError("tarefa não encontrada")
@@ -251,6 +264,7 @@ class Engine:
             raise ValueError("a tarefa ainda está executando")
         if feedback:
             self.store.set_setting(f"feedback:{task_id}", feedback[:6000])
+        self.store.set_setting(f"executor:{task_id}", executor)
         self.store.update_task(task_id, status=READY, attempts=0, error=None, finished_at=None, review_status=None)
         self.audit.record(by, "tarefa.repetir", task_id, details={"retorno": feedback[:500]})
         self._wake.set()
@@ -263,7 +277,7 @@ class Engine:
         if t["status"] not in (REVIEW, DONE, BLOCKED):
             raise ValueError(f"tarefa em '{t['status']}' não está para revisão")
         if approve:
-            self.store.update_task(task_id, status=DONE, review_status="aprovada")
+            self._check_approval(t, feedback, by)
             self.bus.publish("revisao", f"aprovada por {by}: {t['title']}", project_id=t["project_id"], task_id=task_id)
         else:
             reviews = int(self.store.get_setting(f"reviews:{task_id}", 0)) + 1
@@ -280,6 +294,87 @@ class Engine:
                           {"retorno": feedback[:500]})
         self._wake.set()
         return self.store.get_task(task_id) or t
+
+    def _check_approval(self, t: dict, feedback: str, by: str) -> None:
+        """Quem pode aprovar o quê (ADR-009); aprovando, grava a tarefa concluída."""
+        person, local = by == "usuario", by.startswith("orquestrador:local")
+        result = _result(t)
+        if not result and (t["status"] == BLOCKED or not person):
+            raise ValueError("esta tarefa não tem entrega para aprovar: peça uma nova tentativa")
+        check = result.get("verification") or {}
+        if not person and check.get("ran") and not check.get("passed"):
+            raise ValueError("os testes falharam: só a pessoa pode aprovar assim mesmo")
+        fields: dict[str, Any] = {"status": DONE, "review_status": "aprovada", "error": None}
+        proof = result.get("evidencia") or {}
+        if proof.get("nivel") == "nenhuma":
+            if local:
+                raise ValueError("sem prova de que funciona: o orquestrador local não aprova esta tarefa")
+            if not person and len(feedback.strip()) < 30:
+                raise ValueError("sem prova ainda: para aprovar, diga em feedback o que você conferiu "
+                                 "(pelo menos 30 caracteres)")
+            who = "você" if person else by
+            result["evidencia"] = {**proof, "nivel": "revisada", "revisor": by,
+                                   "motivo": f"aprovada por {who}" + (f": {feedback[:500]}" if feedback else "")}
+            fields["result"] = json.dumps(result, ensure_ascii=False)
+        self.store.update_task(t["id"], **fields)
+
+    def needs_human(self, task_id: str, motivo: str) -> dict:
+        t = self.store.get_task(task_id)
+        if not t:
+            raise ValueError("tarefa não encontrada")
+        self.store.update_task(task_id, review_status="precisa_humano", error=motivo)
+        self.bus.publish("tarefa", f"precisa de você: {t['title']} — {motivo}", "warn", t["project_id"], task_id)
+        self._wake.set()
+        return self.store.get_task(task_id) or t
+
+    def is_local_only(self, task: dict) -> bool:
+        t: dict[str, Any] = task
+        for _ in range(8):
+            if not t:
+                break
+            if self.store.get_setting(f"so_local:{t['id']}", 0):
+                return True
+            t = self.store.get_task(t["parent_id"]) if t.get("parent_id") else {}
+        return False
+
+    async def external_delivery(self, task_id: str, base: str, by: str) -> dict:
+        """Um patch do orquestrador já foi commitado para esta tarefa: junta a evidência e conclui."""
+        t = self.store.get_task(task_id)
+        if not t:
+            raise ValueError("tarefa não encontrada")
+        project = self.store.get_project(t["project_id"])
+        async with self._locks.setdefault(project["id"], asyncio.Lock()):
+            t = self.store.get_task(task_id) or t
+            if t["status"] in (RUNNING, WAITING_APPROVAL):
+                raise ValueError("a tarefa ainda está executando")
+            root = Path(project["path"])
+            verify = await run_verification(root, self.sandbox, timeout=self.cfg.limits.max_command_seconds)
+            summary = f"patch aplicado por {by}"
+            specialty = self.router.classify(t, project)["specialty"]
+            proof = await self._proof(t, project, root, base, summary, specialty, verify)
+            commit = await gitops.checkpoint(root, f"hx: evidência da entrega [{task_id}]")
+            result = {"summary": summary, "files": await gitops.changed_files(root, base),
+                      "diff_stat": await gitops.diff_stat(root, base), "commit": commit, "base": base,
+                      "verification": verify.as_dict(), "executor": "orquestrador", "model": by,
+                      "attempt": int(t.get("attempts") or 0), "tokens_local": 0, "evidencia": proof}
+            proven = proof["nivel"] != "nenhuma"
+            self.store.update_task(task_id, status=DONE if proven else REVIEW,
+                                   review_status=None if proven else "sem_evidencia",
+                                   result=json.dumps(result, ensure_ascii=False), error=None, finished_at=time.time())
+            for key in ("feedback", "executor"):
+                self.store.set_setting(f"{key}:{task_id}", "")
+            self.audit.record(by, "tarefa.entrega_externa", task_id, details={"nivel": proof["nivel"]})
+            self.bus.publish("tarefa", f"{'concluída' if proven else 'sem prova ainda'}: {t['title']}",
+                             project_id=project["id"], task_id=task_id)
+        self._wake.set()
+        return self.store.get_task(task_id) or t
+
+    async def _proof(self, task: dict, project: dict, root: Path, base: str, summary: str, specialty: str,
+                     verify, **kw: Any) -> dict:
+        try:
+            return await evidencia.coletar(self, task, project, root, base, summary, specialty, verify, **kw)
+        except Exception as exc:  # noqa: BLE001 - não conseguir conferir não derruba a tarefa
+            return {"nivel": "nenhuma", "motivo": f"não consegui conferir: {str(exc)[:300]}", "itens": []}
 
     async def wait(self, task_id: str, timeout: float = 60.0) -> dict:
         end = time.monotonic() + max(0.0, timeout)
@@ -393,13 +488,26 @@ class Engine:
                                  "sem gastar tentativas", "warn")
         return ok
 
+    def _broken_dependency(self, task_id: str) -> bool:
+        """Dependência que não vai se resolver sozinha. Esperando resgate (revisão, "escalar") não conta."""
+        for dep in (self.store.get_task(task_id) or {}).get("depends_on") or []:
+            d = self.store.get_task(dep) or {}
+            if d.get("status") in (FAILED, CANCELLED) or d.get("review_status") == "precisa_humano":
+                return True
+            if d.get("status") == BLOCKED and d.get("review_status") != "escalar":
+                return True
+        return False
+
     def _promote(self) -> None:
+        for t in self.store.list_tasks(status=BLOCKED):
+            if t.get("review_status") == "dependencia" and not self._broken_dependency(t["id"]):
+                self.store.update_task(t["id"], status=PENDING, review_status=None, error=None)
         for t in self.store.list_tasks(status=PENDING):
-            done, broken = self.store.deps_satisfied(t["id"])
-            if broken:
-                self.store.update_task(t["id"], status=BLOCKED, error="uma dependência falhou ou foi cancelada")
+            if self._broken_dependency(t["id"]):
+                self.store.update_task(t["id"], status=BLOCKED, review_status="dependencia",
+                                       error="uma dependência falhou, foi cancelada ou precisa de você")
                 self.bus.publish("tarefa", f"bloqueada (dependência): {t['title']}", "warn", t["project_id"], t["id"])
-            elif done:
+            elif self.store.deps_satisfied(t["id"])[0]:
                 self.store.update_task(t["id"], status=READY)
 
     def _dispatch(self) -> None:
@@ -418,6 +526,8 @@ class Engine:
         """Escalar devolve a tarefa ao orquestrador da nuvem. Quando quem orquestra é o modelo local (o
         cenário "só local", ou a contingência sem nuvem), não há ninguém na nuvem esperando a tarefa: ela
         segue nos agentes locais, mesmo com o Claude Code ou o Codex conectados. Subtarefas herdam."""
+        if self.is_local_only(task):
+            return False
         t: dict[str, Any] = task
         for _ in range(8):
             if str(t.get("created_by") or "").startswith("orquestrador:local"):
@@ -425,7 +535,7 @@ class Engine:
             if not t.get("parent_id"):
                 break
             t = self.store.get_task(t["parent_id"]) or {}
-        return bool(self.cloud_available())
+        return bool(self.cloud_available() and self.cloud_policy(task))
 
     # ------------------------------------------------------------------ execução
     async def _work(self, task_id: str) -> None:
@@ -440,6 +550,8 @@ class Engine:
         root = Path(project["path"])
         base = ""
         run_id = ""
+        kept = False  # trabalho mantido na pasta para o executor responder a um teste independente
+        tests: dict | None = None
         try:
             async with lock:
                 self.store.update_task(task_id, status=RUNNING, started_at=task.get("started_at") or time.time())
@@ -456,7 +568,12 @@ class Engine:
                     agent = (self.store.get_agent(task["assigned_agent"]) if task.get("assigned_agent") else None)
                     cls = self.router.classify(task, project)
                     agent = agent or agent_for_specialty(self.store, cls["specialty"])
-                    route = self.router.decide(task, project, agent, attempt, self._escalation_allowed(task))
+                    route = self.router.decide(task, project, agent, attempt,
+                                               not kept and self._escalation_allowed(task))
+                    wanted = self.store.get_setting(f"executor:{task_id}", "")
+                    if route.target != "escalar" and wanted in ("nativo", "opencode") \
+                            and (wanted == "nativo" or self.external[wanted].available()):
+                        route.executor = wanted
                     self.store.update_task(task_id, attempts=attempt, assigned_agent=route.agent_id,
                                            route=json.dumps(route.as_dict(), ensure_ascii=False),
                                            specialty=route.specialty, complexity=route.complexity,
@@ -470,7 +587,9 @@ class Engine:
                         self.bus.publish("escalonamento", f"escalada para o orquestrador: {task['title']}", "warn",
                                          project["id"], task_id, data={"motivos": route.reasons})
                         return
-                    base = await gitops.checkpoint(root, f"hx: ponto de restauração antes de {task_id} (tentativa {attempt})")
+                    if not kept:
+                        base = await gitops.checkpoint(
+                            root, f"hx: ponto de restauração antes de {task_id} (tentativa {attempt})")
                     run_id = self.store.create_run(task_id, route.agent_id, route.model, route.executor, attempt, base)
                     res = await self._execute(route.executor, task, project, agent or {}, root, feedback, run_id, cancel)
                     if res.status == "erro_modelo" and not await self.registry.ready(max_age=0):
@@ -507,6 +626,33 @@ class Engine:
                     files = await gitops.changed_files(root, base)
                     stat = await gitops.diff_stat(root, base)
                     ok = res.status == "ok" and (verify is None or verify.passed) and not destructive
+                    proof: dict[str, Any] = {}
+                    if ok:
+                        proof = await self._proof(task, project, root, base, res.summary, route.specialty, verify,
+                                                  cancel=cancel, testes=tests, run_id=run_id,
+                                                  pode_devolver=tests is None and attempt < max_att)
+                        if cancel.is_set():
+                            self.store.set_setting(f"cancelar:{task_id}", "")
+                            await gitops.save_and_rollback(root, base,
+                                                           self._patch_path(project["id"], f"{run_id}-cancelada"))
+                            kept = False
+                            self.store.finish_run(run_id, status=CANCELLED, error="cancelada")
+                            run_id = ""
+                            break
+                        if proof.get("retorno"):
+                            # não é erro certo: o trabalho fica e o executor responde, contra os mesmos testes
+                            feedback, tests, kept = proof["retorno"], proof["testes"], True
+                            last_error = feedback
+                            self.store.finish_run(run_id, status=FAILED, prompt_tokens=res.prompt_tokens,
+                                                  completion_tokens=res.completion_tokens, tool_calls=res.tool_calls,
+                                                  diff_stat=stat, log_path=res.transcript, error=feedback[:4000])
+                            run_id = ""
+                            self.bus.publish("tarefa", f"teste independente falhou, devolvida ao agente: "
+                                             f"{task['title']}", "warn", project["id"], task_id, route.agent_id)
+                            continue
+                        ok = not proof.get("falha")
+                        files = await gitops.changed_files(root, base)
+                        stat = await gitops.diff_stat(root, base)
                     self.registry.record(route.model, route.specialty, ok, res.seconds, res.completion_tokens)
                     if ok:
                         commit = await gitops.checkpoint(root, f"hx: {task['title'][:120]} [{task_id}]")
@@ -514,14 +660,18 @@ class Engine:
                                               completion_tokens=res.completion_tokens, tool_calls=res.tool_calls,
                                               verification=verify.as_dict() if verify else None, diff_stat=stat,
                                               log_path=res.transcript, commit_after=commit, exit_code=0)
-                        run_id = ""
-                        needs_review = task.get("created_by", "").startswith("orquestrador") and self.autonomy != "autonomo"
+                        run_id, kept = "", False
+                        proven = proof["nivel"] != "nenhuma"
+                        needs_review = not proven or (task.get("created_by", "").startswith("orquestrador")
+                                                      and self.autonomy != "autonomo")
+                        review_status = "sem_evidencia" if not proven else "pendente" if needs_review else None
+                        proof = {k: proof[k] for k in ("nivel", "motivo", "itens")}
                         result = {"summary": res.summary, "files": files, "diff_stat": stat, "commit": commit,
                                   "base": base, "verification": verify.as_dict() if verify else None,
                                   "executor": route.executor, "model": route.model, "attempt": attempt,
-                                  "tokens_local": res.prompt_tokens + res.completion_tokens}
+                                  "tokens_local": res.prompt_tokens + res.completion_tokens, "evidencia": proof}
                         self.store.update_task(task_id, status=REVIEW if needs_review else DONE,
-                                               review_status="pendente" if needs_review else None,
+                                               review_status=review_status,
                                                result=json.dumps(result, ensure_ascii=False), error=None,
                                                finished_at=time.time())
                         self.store.add_memory("resultado", task["title"], res.summary[:4000], project["id"],
@@ -531,11 +681,15 @@ class Engine:
                                                   f"Erro: {last_error[:1500]}\nSolução: {res.summary[:1500]}",
                                                   project["id"], [route.specialty], route.privacy, f"tarefa:{task_id}")
                         self.store.set_setting(f"feedback:{task_id}", "")
-                        self.bus.publish("tarefa", f"{'para revisão' if needs_review else 'concluída'}: {task['title']}",
+                        self.store.set_setting(f"executor:{task_id}", "")
+                        outcome = ("sem prova ainda" if not proven else "para revisão" if needs_review
+                                   else "concluída")
+                        self.bus.publish("tarefa", f"{outcome}: {task['title']}",
                                          project_id=project["id"], task_id=task_id, agent_id=route.agent_id,
                                          data={"arquivos": files[:30], "testes": verify.as_dict() if verify else None})
                         return
-                    feedback = self._feedback(res, verify, destructive, deleted)
+                    feedback = proof.get("falha") or self._feedback(res, verify, destructive, deleted)
+                    kept = False
                     last_error = feedback
                     patch = await gitops.save_and_rollback(root, base, self._patch_path(project["id"], run_id))
                     self.store.finish_run(run_id, status=FAILED, prompt_tokens=res.prompt_tokens,
@@ -549,12 +703,16 @@ class Engine:
                     self.bus.publish("tarefa", f"tentativa {attempt}/{max_att} falhou: {task['title']}", "warn",
                                      project["id"], task_id, route.agent_id,
                                      data={"motivo": feedback[:800], "patch_guardado": patch})
+                if kept:
+                    await gitops.save_and_rollback(root, base, self._patch_path(project["id"], f"{task_id}-mantida"))
                 if cancel.is_set():
+                    self.store.set_setting(f"cancelar:{task_id}", "")
                     self.store.update_task(task_id, status=CANCELLED, error="cancelada", finished_at=time.time())
                     self.bus.publish("tarefa", f"cancelada: {task['title']}", "warn", project["id"], task_id)
                     return
                 self.store.update_task(task_id, status=BLOCKED, error=last_error[:4000] or "tentativas esgotadas",
                                        finished_at=time.time(), review_status="escalar")
+                self.store.set_setting(f"executor:{task_id}", "")
                 self.bus.publish("escalonamento", f"bloqueada após {max_att} tentativas: {task['title']} — "
                                  "o orquestrador/humano decide o próximo passo", "error", project["id"], task_id)
         except asyncio.CancelledError:
@@ -568,10 +726,22 @@ class Engine:
             if run_id:
                 self.store.finish_run(run_id, status=FAILED, error="interrompida")
             t = self.store.get_task(task_id)
+            pedido = self.store.get_setting(f"cancelar:{task_id}", "")
             if t and t["status"] not in FINAL_STATES:
-                self.store.update_task(task_id, status=READY, attempts=max(0, int(t["attempts"] or 1) - 1))
+                if pedido:
+                    self.store.update_task(task_id, status=CANCELLED, error=pedido, finished_at=time.time())
+                    self.store.set_setting(f"cancelar:{task_id}", "")
+                else:
+                    self.store.update_task(task_id, status=READY, attempts=max(0, int(t["attempts"] or 1) - 1))
             raise
         except Exception as exc:  # noqa: BLE001
+            if base and (run_id or kept):  # depois do commit não se desfaz nada
+                try:
+                    await gitops.save_and_rollback(root, base,
+                                                   self._patch_path(project["id"], f"{run_id or task_id}-erro"))
+                except Exception as undo:  # noqa: BLE001
+                    self.bus.publish("tarefa", f"não consegui desfazer a tentativa: {undo}", "error",
+                                     project["id"], task_id)
             self.store.update_task(task_id, status=FAILED, error=f"erro interno: {exc}", finished_at=time.time())
             if run_id:
                 self.store.finish_run(run_id, status=FAILED, error=str(exc))

@@ -19,14 +19,16 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 
 from .engine.engine import LimitError
-from .tools_api import ORCHESTRATOR_GUIDE, HxTools
+from .tools_api import EXTERNO, ORCHESTRATOR_GUIDE, HxTools
 
 ACTOR = "orquestrador:mcp"
 _EXPECTED = (ValueError, PermissionError, LimitError, TimeoutError, ConnectionError, FileNotFoundError, KeyError)
 
 
 async def _g(coro):
-    """Erros esperados voltam ao modelo com a mensagem (para ele corrigir o pedido)."""
+    """Erros esperados voltam ao modelo com a mensagem (para ele corrigir o pedido).
+    Tudo que passa aqui veio de fora: vale o bloqueio do que fica só no computador."""
+    EXTERNO.set(True)
     try:
         return await coro
     except _EXPECTED as exc:
@@ -114,8 +116,9 @@ def build_mcp(tools: HxTools) -> MCPServer:
         return await _g(tools.read_file(project, path, start_line, max_lines))
 
     @mcp.tool(annotations=_DESTRUTIVA, description="Aplica um diff unificado no projeto (último recurso; auditado e com ponto de restauração).")
-    async def hx_apply_patch(project: str, patch: str, message: str = "correção do orquestrador") -> dict[str, Any]:
-        return await _g(tools.apply_patch(project, patch, message, by=ACTOR))
+    async def hx_apply_patch(project: str, patch: str, message: str = "correção do orquestrador",
+                             task_id: str = "") -> dict[str, Any]:
+        return await _g(tools.apply_patch(project, patch, message, by=ACTOR, task_id=task_id))
 
     @mcp.tool(annotations=_LEITURA, description="Busca na memória persistente (decisões, erros, soluções).")
     async def hx_memory_search(query: str, project: str = "") -> dict[str, Any]:

@@ -39,6 +39,7 @@ from ..bench import suite as bench_suite_mod
 from ..bench.runner import BenchRunner
 from ..metrics import current_metrics
 from ..llm.registry import ModelRegistry
+from ..orchestrators import politica
 from ..orchestrators.manager import OrchestratorManager
 from ..security.audit import AuditLog
 from ..security.policy import CommandPolicy
@@ -196,10 +197,12 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                 plat.bus.publish("modelo", f"servidor de modelos indisponível: {exc}", "warn")
             await E.start()
             plat.orch.recover()
+            plat.orch.start_rescue()
             plat.audit.record("sistema", "plataforma.iniciar", details={"versao": __version__, "porta": cfg.port})
             try:
                 yield
             finally:
+                await plat.orch.stop_rescue()
                 await E.stop()
                 await R.aclose()
 
@@ -230,8 +233,21 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         out = []
         for p in S.list_projects():
             ts = S.list_tasks(p["id"])
-            out.append({**p, "tarefas": len(ts), "concluidas": sum(1 for t in ts if t["status"] == "concluida")})
+            out.append({**p, "tarefas": len(ts), "concluidas": sum(1 for t in ts if t["status"] == "concluida"),
+                        "nuvem_modo": S.get_setting(f"nuvem.modo:{p['id']}", "") or politica.AUTOMATICO,
+                        "nuvem_efetivo": plat.orch.modo(p), "nuvem_travado": politica.privado(p)})
         return ok(out)
+
+    async def project_nuvem(request: Request):
+        p = S.get_project(request.path_params["pid"])
+        if not p:
+            return err("projeto não encontrado", 404)
+        v = str((await body(request)).get("modo", ""))
+        if v != politica.AUTOMATICO and v not in politica.MODOS:
+            return err("modo desconhecido")
+        S.set_setting(f"nuvem.modo:{p['id']}", v)
+        plat.audit.record("usuario", "projeto.nuvem", p["id"], details={"modo": v})
+        return ok({"nuvem_modo": v, "nuvem_efetivo": plat.orch.modo(p), "nuvem_travado": politica.privado(p)})
 
     async def project_detail(request: Request):
         pid = request.path_params["pid"]
@@ -406,7 +422,8 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             if uploads:
                 # os anexos entram no projeto ANTES do pedido: o orquestrador já os vê no estado inicial
                 project = await plat.orch.ensure_project(msg, project_id, b.get("project_name") or None,
-                                                         str(b.get("classification") or "interno"))
+                                                         str(b.get("classification") or "interno"),
+                                                         b.get("orchestrator") or None)
                 project_id = project["id"]
                 for uid in uploads:
                     attached.append((await E.attachments.attach_upload(project, uid, "usuario"))["name"])
@@ -427,6 +444,8 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
     # ------------------------------------------------------------------ ajustes, controle, aprovações
     SETTABLE = {"autonomy": ("manual", "supervisionado", "autonomo"), "command_policy": ("restrito", "padrao", "livre"),
                 "raciocinio": ("auto", "sempre", "nunca")}
+    # chave na tela -> (chave guardada, valores aceitos)
+    NUVEM = ("nuvem.modo", (politica.AUTOMATICO, *politica.MODOS))
 
     async def settings(request: Request):
         if request.method == "PUT":
@@ -436,6 +455,9 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                 if k in SETTABLE and v in SETTABLE[k]:
                     S.set_setting(k, v)
                     changed[k] = v
+                elif k == "nuvem_modo" and v in NUVEM[1]:
+                    S.set_setting(NUVEM[0], v)
+                    changed[k] = v
                 elif k == "max_parallel_tasks":
                     S.set_setting(k, max(1, min(int(v), 8)))
                     changed[k] = v
@@ -444,7 +466,12 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             return ok({"changed": changed})
         lim = cfg.limits.__dict__
         return ok({"autonomy": E.autonomy, "command_policy": E.command_policy, "max_parallel_tasks": E.max_parallel,
-                   "raciocinio": E.reasoning,
+                   "raciocinio": E.reasoning, "nuvem_modo": S.get_setting(NUVEM[0], "") or politica.AUTOMATICO,
+                   "nuvem_modos": [{"id": politica.AUTOMATICO, "nome": "Automático",
+                                    "frase": "Segue o orquestrador principal. Tarefa parada só vai à nuvem se "
+                                             "o principal for de nuvem."},
+                                   *({"id": i, "nome": m["nome"], "frase": m["frase"]}
+                                     for i, m in politica.MODOS.items())],
                    "limits": lim, "sandbox_mode": cfg.sandbox_mode, "projects_dir": str(cfg.projects_dir),
                    "pricing": cfg.pricing})
 
@@ -499,10 +526,13 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             m["avg_seconds"] = round(m["seconds"] / m["runs"], 1) if m["runs"] else None
             m["tok_s"] = round(m["out"] / m["seconds"], 2) if m["seconds"] else None
         orch = S.list_orch_runs(None, 500)
+        fontes = plat.orch.fontes()
+        na_nuvem = [o for o in orch if fontes.get(o["orchestrator"]) != "local"]
         return ok({"by_model": by_model, "agents": [{"id": a["id"], "name": a["name"], **a["metrics"]} for a in agent_states(S)],
                    "usage": S.usage_summary(), "orchestrator_runs": {
                        "total": len(orch), "ok": sum(1 for o in orch if o["status"] == "concluida"),
-                       "cloud_in": sum(o["input_tokens"] or 0 for o in orch), "cloud_out": sum(o["output_tokens"] or 0 for o in orch)},
+                       "cloud_in": sum(o["input_tokens"] or 0 for o in na_nuvem),
+                       "cloud_out": sum(o["output_tokens"] or 0 for o in na_nuvem)},
                    "perf": {m["id"]: m.get("perf") for m in R.list()}})
 
     async def graph(request: Request):
@@ -692,6 +722,7 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         Route("/api/health", health), Route("/api/status", status),
         Route("/api/projects", projects, methods=["GET", "POST"]),
         Route("/api/projects/{pid}", project_detail), Route("/api/projects/{pid}/git", project_git),
+        Route("/api/projects/{pid}/nuvem", project_nuvem, methods=["PUT"]),
         Route("/api/projects/{pid}/attachments", project_attachments, methods=["GET", "POST"]),
         Route("/api/projects/{pid}/attachments/{aid}", project_attachment_delete, methods=["DELETE"]),
         Route("/api/uploads", uploads, methods=["POST"]),
