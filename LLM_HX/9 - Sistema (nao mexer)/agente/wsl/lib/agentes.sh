@@ -63,8 +63,16 @@ mcp_servidores() {
 
 # --- OpenCode: filtros jq aplicados sobre o opencode.json gerado pelo loop/conversa
 
-# oc_modelo <modelo>: preserva o raciocinio entre chamadas (campo reasoning_content)
-oc_modelo() {
+# O OpenCode conta 4 caracteres por token; registro e tabela cheios de numeros gastam 2,5 vezes isso. Com os padroes
+# dele, a parte recente guardada no resumo ja nao cabia no contexto e ele resumia sem parar. Medido em 26/12/2026.
+# No modelo local: guarda menos ao pe da letra (1/16 do contexto) e corta antes a saida enorme de ferramenta
+# (o resto dela fica num arquivo que o agente pode consultar).
+OC_FOLGA='if .provider.llamacpp then ([.provider.llamacpp.models[].limit.context] | min) as $c
+  | .compaction.preserve_recent_tokens = ($c / 16 | floor) | .tool_output.max_bytes = ($c * 3 / 10 | floor) else . end'
+
+# oc_modelo <modelo>: folga do contexto local e raciocinio preservado entre chamadas (campo reasoning_content)
+oc_modelo() { jq "$OC_FOLGA" | oc_pensa "${1:-}"; }
+oc_pensa() {
   if modelo_pensa "${1:-}"; then
     jq --arg m "$1" '.provider.llamacpp.models[$m].reasoning = true
                      | .provider.llamacpp.models[$m].interleaved = {field: "reasoning_content"}'

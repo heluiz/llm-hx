@@ -35,6 +35,7 @@ conversa() { rm -f "$B/args" "$B/cfg"; bash "$B/wsl/bin/agente-conversar.sh" p -
 confere() { if [ -s "$B/args" ] && eval "$1"; then echo "ok  $2"; else echo "FALHOU: $2"; tail -5 "$B/log"; falhas=1; fi; }
 conversa --agente opencode --continuar 1
 confere '! grep -q -- --session "$B/args"' "primeira conversa: nada a retomar"
+confere '[ "$(jq -c "[.compaction.preserve_recent_tokens, .tool_output.max_bytes]" "$B/cfg")" = "[4096,19660]" ]' "o OpenCode deixa folga para nao resumir sem parar"
 confere 'grep -q "127.0.0.1" "$B/local"' "a barra de estado recebe o endereco do modelo local"
 conversa --agente opencode --continuar 1
 confere 'grep -qx ses_minha "$B/args"' "retoma a conversa deste projeto, nao a rodada do modo sozinho nem outro projeto"
