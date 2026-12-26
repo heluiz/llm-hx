@@ -26,4 +26,4 @@
 - Sem sudo e sem acesso ao disco C: do Windows. Trabalhe dentro da pasta do projeto.
 - Memória do projeto: `MEMORIA.md` na raiz vale entre conversas e modelos. Quando o usuário definir ou mudar uma regra, decisão,
   nome, prazo ou pendência, anote na hora em uma linha (troque a linha antiga; não guarde as duas). Conversas longas são
-  resumidas: o que não está lá pode se perder. Nunca escreva senhas ou chaves nela.
+  resumidas: o que não está lá pode se perder. Só diga que anotou depois de gravar o arquivo. Nunca escreva senhas ou chaves nela.

@@ -70,8 +70,11 @@ mcp_servidores() {
 OC_FOLGA='if .provider.llamacpp then ([.provider.llamacpp.models[].limit.context] | min) as $c
   | .compaction.preserve_recent_tokens = ($c / 16 | floor) | .tool_output.max_bytes = ($c * 3 / 10 | floor) else . end'
 
-# oc_modelo <modelo>: folga do contexto local e raciocinio preservado entre chamadas (campo reasoning_content)
-oc_modelo() { jq "$OC_FOLGA" | oc_pensa "${1:-}"; }
+# hx-falas.js: depois de um resumo, reapresenta ao pe da letra o que o usuario escreveu antes dele.
+OC_FALAS='if .provider.llamacpp then .plugin = ((.plugin // []) + [$p] | unique) else . end'
+
+# oc_modelo <modelo>: folga do contexto local, falas preservadas e raciocinio entre chamadas (campo reasoning_content)
+oc_modelo() { jq "$OC_FOLGA" | jq --arg p "file://$AGENTE_HX_DIR/lib/hx-falas.js" "$OC_FALAS" | oc_pensa "${1:-}"; }
 oc_pensa() {
   if modelo_pensa "${1:-}"; then
     jq --arg m "$1" '.provider.llamacpp.models[$m].reasoning = true
