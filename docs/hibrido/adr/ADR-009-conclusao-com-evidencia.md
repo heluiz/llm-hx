@@ -74,4 +74,5 @@ testes gerados, que juntos ainda deixam passar cerca de 1 em cada 5.
 não se gera outros. Fica só o revisor de item faltando.
 
 **Custo medido** (APEX, 8 pedidos sem testes, um de cada vez): antes, 350 s e 155 mil tokens locais, todos os códigos
-certos e nenhum com prova. Agora, os 8 certos e com prova, em cerca do dobro do tempo.
+certos e nenhum com prova. Agora, os 8 certos e com prova, em 768 s e 207 mil tokens. Detalhes em
+[05-modelos-e-benchmarks.md](../05-modelos-e-benchmarks.md#conclusão-com-prova-no-predator-26122026).

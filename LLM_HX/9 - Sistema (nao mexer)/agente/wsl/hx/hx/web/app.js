@@ -266,7 +266,7 @@ $('#chat-form').addEventListener('submit', safe(async (e) => {
   const r = await POST('/api/chat', body);
   $('#chat-input').value = ''; S.pending = []; renderPending();
   if (r.project_id) { S.project = r.project_id; localStorage.setItem('hx_project', S.project); }
-  toast('enviado: ' + (r.chain || []).join(' → ') + (r.anexos && r.anexos.length ? ` · ${r.anexos.length} anexo(s)` : ''));
+  toast('enviado: ' + (r.chain || []).join(' → ') + (r.anexos && r.anexos.length ? ` · ${r.anexos.length} anexo(s)` : '') + (r.ficou_so_local ? ' · o projeto ficou “Só no computador” por causa do anexo (mude em Projetos)' : ''));
   await refreshCore(); renderView();
 }));
 

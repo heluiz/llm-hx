@@ -161,7 +161,7 @@ um arquivo de saída esperado, um binário para engenharia reversa.
 | Nuvem primeiro | A nuvem planeja e revisa; o computador executa |
 
 Projeto *sensível* ou *secreto* é sempre “Só no computador”. Escolher o modelo local no chat também prende aquele
-pedido ao computador, com os anexos dele. Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
+pedido ao computador; se ele levar anexo, o projeto todo passa a “Só no computador” (com aviso). Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
 
 **Prova de conclusão.** Uma tarefa só vira *concluída* com prova conferida pela plataforma, mostrada no cartão:
 *testes passaram*, *testes criados pelo pedido passaram* ou *revisada, sem testes* (documentos). Teste escrito pelo

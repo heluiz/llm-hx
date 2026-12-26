@@ -446,6 +446,25 @@ async def test_executor_pedido_na_retentativa_vale_e_e_limpo(env, monkeypatch):
     assert used[-1] == "opencode" and store.get_setting(f"executor:{t['id']}") == ""
 
 
+async def test_so_o_teste_nao_conclui_pedido_de_codigo_com_testes(env):
+    eng, _, _ = env
+    p = await eng.create_project("so-teste", "")
+    t = eng.submit(p["id"], "Fazer [cenario:finge]", "crie a função dobro(x) e escreva os testes dela")
+    t = await eng.wait(t["id"], timeout=60)
+    assert t["status"] == REVIEW and "não existe no código: dobro" in proof(t)["motivo"], t
+
+
+async def test_fila_nao_refaz_o_que_o_patch_entregou_enquanto_ela_esperava(env):
+    eng, store, _ = env
+    p = await eng.create_project("vez", "")
+    async with eng.project_lock(p["id"]):
+        t = eng.submit(p["id"], "nada [cenario:nada]", "")
+        await asyncio.sleep(1)  # o agendador já pegou a tarefa e espera a trava
+        store.update_task(t["id"], status=DONE)
+    await asyncio.sleep(1)
+    assert store.get_task(t["id"])["status"] == DONE and not store.list_runs(t["id"])
+
+
 async def test_entrega_externa_junta_a_mesma_evidencia(env):
     eng, store, _ = env
     store.set_setting("engine_state", "pausado")

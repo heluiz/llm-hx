@@ -146,8 +146,9 @@ As peças:
    Híbrido            pedido difícil começa na nuvem
    Nuvem primeiro     a nuvem planeja e revisa; aqui executa
  Projeto "sensível" ou "secreto" é sempre só no computador. Escolher o
- modelo local no Chat também prende aquele pedido, e os arquivos
- anexados a ele, ao computador.
+ modelo local no Chat também prende aquele pedido ao computador. Se ele
+ levar anexo, o projeto todo passa a "Só no computador" (a tela avisa;
+ para liberar, mude na aba Projetos).
 
 
 ---------------------------------------------------------------------

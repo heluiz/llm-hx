@@ -174,6 +174,29 @@ Leitura (uma rodada só):
   C/g2 (41 min, três tentativas) foram falhas de verdade do modelo local.
 - O custo do A é estimado pela tabela de preços (o Codex não informa custo): não compare direto com B e D.
 
+### Conclusão com prova, no Predator (26/12/2026)
+
+Modelo local `qwen38-35b-a3b-apex`, sem nuvem. "Antes" é o commit `b2e9457`; "agora", o `ba7d56d`.
+
+| Medida | Antes | Agora |
+|---|---|---|
+| Cenário C, testes ocultos | 9/9 em 3 rodadas | 6/6 em 2 rodadas |
+| Tempo do `t1-texto` | 32 a 48 s | 52 e 76 s |
+| Tempo do `t2-carrinho` | 20 a 24 s | 34 e 34 s |
+| Tempo do `t3-tarefas` | 42 a 64 s | 88 e 90 s |
+| 8 pedidos sem testes: código certo | 8/8 | 8/8 |
+| 8 pedidos sem testes: com prova conferida | 0/8 | 8/8 |
+| 8 pedidos sem testes: tempo | 350 s | 768 s |
+| 8 pedidos sem testes: tokens locais | 155 mil | 207 mil |
+
+A conferência custa cerca do dobro do tempo. Os 768 s incluem alguns minutos de testes automáticos rodando ao mesmo
+tempo, então o valor real tende a ser um pouco menor. São poucas rodadas e um modelo só.
+
+Consumo durante estas medidas (214 amostras): processo do modelo com 10,7 a 13,0 GB de RAM, 6,9 GB de VRAM, GPU em
+38% na mediana e RAM livre do Windows entre 2,5 e 6,8 GB.
+
+O Qwen4 oficial não entrou: ele pede 18 GB de RAM livres e havia 13,3. Com menos que isso, o servidor usa a reserva.
+
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
 Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon

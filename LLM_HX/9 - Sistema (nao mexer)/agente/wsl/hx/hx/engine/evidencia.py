@@ -147,6 +147,9 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
         return ev
     if weak:
         return _ev("nenhuma", weak)
+    absent = await _absent(root, base, _request(task)) if tests else []
+    if absent:  # "implemente x e teste": só com o teste, x não existe
+        return _ev("nenhuma", f"o pedido cita e não existe no código: {', '.join(absent)}", faltou=True)
     if set(kinds.values()) != {"outro"} and not (tests and passed):
         return _ev("nenhuma", "mudou só testes ou a verificação, e nenhum teste do projeto provou a mudança")
     files: dict[str, str] = {}

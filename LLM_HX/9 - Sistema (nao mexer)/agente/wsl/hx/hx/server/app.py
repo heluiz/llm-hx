@@ -45,7 +45,7 @@ from ..security.audit import AuditLog
 from ..security.policy import CommandPolicy
 from ..security.redact import redact
 from ..store import Store
-from ..tools_api import SO_LOCAL_ANEXO, HxTools
+from ..tools_api import HxTools
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -417,6 +417,7 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
             return err("a plataforma está em parada de emergência: retome antes", 409)
         uploads = [str(x) for x in (b.get("attachments") or []) if x][:20]
         attached: list[str] = []
+        preso = False
         try:
             project_id = b.get("project_id") or None
             if uploads:
@@ -425,17 +426,21 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                                                          str(b.get("classification") or "interno"),
                                                          b.get("orchestrator") or None)
                 project_id = project["id"]
-                # anexo de um pedido local não aparece para a nuvem, nem num pedido futuro
-                local = plat.orch.fontes().get(b.get("orchestrator") or "") == "local"
-                quem = SO_LOCAL_ANEXO if local else "usuario"
+                if plat.orch.fontes().get(b.get("orchestrator") or "") == "local" and \
+                        not politica.so_local(S, project):
+                    # o arquivo fica no projeto e um pedido de nuvem futuro o leria: o projeto inteiro fica aqui
+                    S.set_setting(f"nuvem.modo:{project['id']}", "so_local")
+                    preso = True
+                    E.bus.publish("nuvem", "o projeto ficou “Só no computador”: recebeu anexo num pedido local "
+                                  "(mude em Projetos)", "warn", project["id"])
                 for uid in uploads:
-                    attached.append((await E.attachments.attach_upload(project, uid, quem))["name"])
+                    attached.append((await E.attachments.attach_upload(project, uid, "usuario"))["name"])
             res = await plat.orch.start(msg, project_id, b.get("orchestrator") or None,
                                         new_project_name=b.get("project_name") or None,
                                         classification=str(b.get("classification") or "interno"))
         except (ValueError, PermissionError, OSError) as exc:
             return err(str(exc))
-        return ok({**res, "anexos": attached}, 202)
+        return ok({**res, "anexos": attached, "ficou_so_local": preso}, 202)
 
     async def orch_runs(request: Request):
         return ok(S.list_orch_runs(request.query_params.get("project") or None, 50))

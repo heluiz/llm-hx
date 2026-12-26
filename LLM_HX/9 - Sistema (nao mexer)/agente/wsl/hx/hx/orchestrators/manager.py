@@ -261,7 +261,7 @@ class OrchestratorManager:
         parts = [ORCHESTRATOR_GUIDE, self._executor_note()]
         if project:
             parts.append(f"Projeto: {project['name']} (id {project['id']}, classificação {project['classification']}).")
-            note = self.engine.attachments.orchestrator_note(self.tools.anexos(project["id"]), project)
+            note = self.engine.attachments.orchestrator_note(self.engine.attachments.list(project["id"]), project)
             if note:
                 parts.append(note)
         if handoff_from:

@@ -527,6 +527,13 @@ def test_api_upload_chat_e_mcp(api):
     pid = r.json()["project_id"]
     det = c.get(base + f"/api/projects/{pid}").json()
     assert {a["name"] for a in det["anexos"]} == {"alvo.exe", "tela.png"}
+    # anexo em pedido local num projeto aberto: o projeto inteiro passa a ficar só no computador
+    assert not r.json()["ficou_so_local"] and not plat.store.get_setting(f"nuvem.modo:{pid}", "")
+    up3 = c.post(base + "/api/uploads", params={"name": "tela.png"}, content=make_png(), headers=oct_h).json()
+    r = c.post(base + "/api/chat", json={"message": "confira a tela", "project_id": pid, "orchestrator": "local",
+                                        "attachments": [up3["id"]]})
+    assert r.json()["ficou_so_local"] and plat.store.get_setting(f"nuvem.modo:{pid}", "") == "so_local"
+    plat.store.set_setting(f"nuvem.modo:{pid}", "")  # o usuário liberou de novo
     # anexar direto no projeto (sem mensagem) e remover
     r = c.post(base + f"/api/projects/{pid}/attachments", params={"name": "notas.txt"}, content="ver isto".encode(),
                headers=oct_h)

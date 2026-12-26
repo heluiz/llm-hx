@@ -18,16 +18,18 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 ## Em andamento: autonomia confiável (desde 26/12/2026, branch `autonomia-confiavel`)
 
 Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso ainda
-não foi atualizada. Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
+não foi atualizada: o `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios faz isso, com cópia de segurança. Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
 
 | Etapa | Situação |
 |---|---|
 | Proteção do trabalho do usuário e retomada (patches 01, 02, 03, 04, 06) | ✅ `9569cd0` |
-| Trava da placa, modelo pela RAM, limpeza da rodada, Serena com Python | ✅ `4a0b824`; falta testar com servidor real: pausa, retomada e recusa |
-| Conclusão com evidência (ADR-009) | 🟡 implementando |
-| Política de nuvem e resgate de tarefa parada (ADR-008) | 🟡 implementando |
-| Revisão independente, testes com o modelo real, medidas antes/depois | ⬜ |
-| Documentação de uso e atualização da instalação | ⬜ |
+| Trava da placa, modelo pela RAM, limpeza da rodada, Serena com Python | ✅ `4a0b824`, `ba7d56d`; pausa, retomada, recusa, queda e sobra testadas com o servidor real |
+| Conclusão com evidência (ADR-009) | ✅ testada com o modelo real |
+| Política de nuvem e resgate de tarefa parada (ADR-008) | ✅ testada com CLIs falsas; falta com a nuvem real |
+| Revisão independente (duas), testes com o modelo real, medidas antes/depois | ✅ 7 + 5 defeitos achados e corrigidos; suíte com 200 passando |
+| Documentação de uso | ✅ |
+| Atualização da instalação em uso | ⬜ depende do usuário |
+| Qwen4 em tarefas reais, modo com usuários separados (sudo), Claude e Codex reais | ⬜ não testados com estas mudanças |
 
 ## Critérios de aceitação
 

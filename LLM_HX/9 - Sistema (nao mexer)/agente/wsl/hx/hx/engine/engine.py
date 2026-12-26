@@ -571,6 +571,8 @@ class Engine:
         tests: dict | None = None
         try:
             async with lock:
+                if self.store.get_task(task_id)["status"] != READY:
+                    return  # enquanto esperava a vez, um patch do orquestrador entregou esta tarefa
                 self.store.update_task(task_id, status=RUNNING, started_at=task.get("started_at") or time.time())
                 self.bus.publish("tarefa", f"executando: {task['title']}", project_id=project["id"], task_id=task_id)
                 await gitops.ensure_repo(root, self.cfg.projects_dir)

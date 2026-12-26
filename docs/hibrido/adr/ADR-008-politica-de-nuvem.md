@@ -38,8 +38,8 @@ nuvem vira `nuvem_primeiro`; principal local vira `local_contingencia`, mas sem 
 porque isso ninguém autorizou. Tarefa criada pelo Claude ou pelo Codex pode voltar para eles.
 
 - Projeto novo criado a partir de um pedido local nasce `so_local`.
-- Anexo mandado num pedido local fica escondido da nuvem (lista, leitura e nome), mesmo num projeto aberto a ela.
-  Para liberar, anexe de novo num pedido de nuvem.
+- Projeto aberto que recebe um anexo num pedido local passa a `so_local`, com aviso. Esconder só o arquivo não
+  funciona: um comando de teste ou outra tarefa ainda o leria. Para liberar, mude o modo na aba Projetos.
 - O OpenCode fala pelo MCP, então fica fora de pedido privado mesmo com modelo local.
 - Tarefa parada antes de o resgate existir fica como está. Tarefa criada pelo MCP espera 10 minutos, porque quem
   pediu ainda pode estar revisando. Projeto de benchmark não é resgatado.
