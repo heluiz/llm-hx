@@ -9,7 +9,8 @@ no Predator):
 
 | Papel | Modelo | Por quê | Observação |
 |---|---|---|---|
-| Executor padrão | **Qwen3.6-35B-A3B** (oficial) | Já é o padrão do agente, com o molde corrigido (`agente/templates/`) e chamadas de ferramenta confiáveis | Continua o padrão |
+| Executor padrão | **Qwen4-35B-A3B** (oficial) | O mais forte em tarefas de agente entre os baixados; lê imagens | Pede cerca de 18 GB de RAM livres |
+| Reserva automática | **Qwen3.8-35B-A3B APEX**, depois o Qwen3.6-35B-A3B | Entra sozinha quando falta RAM para o padrão (`modelosReserva` no `config.json`) | O APEX pede cerca de 9 GB; medido em 26/12/2026 (5.3) |
 | Executor “código pesado” | Qwen3-Coder-30B-A3B | Especialista em código, já baixado pelo `INSTALAR-ATUALIZAR` | Bom para refatorações grandes |
 | Executor rápido | GPT-OSS-20B | MoE menor, responde rápido em tarefas simples | Para tarefas de baixa complexidade |
 | Candidato novo | **Qwen4-35B-A3B** (lançado em 03/12/2026, Apache-2.0, contexto nativo de 1M) | Feito para código agêntico | Os GGUF começam em ~21 GB (quantização mais baixa) mais as tabelas “engram”; a Unsloth recomenda 24 GB de GPU para 4 bits. Em 8 GB de VRAM + 32 GB de RAM só com as quantizações menores e offload — teste com `hx bench --cenarios C` antes de trocar |

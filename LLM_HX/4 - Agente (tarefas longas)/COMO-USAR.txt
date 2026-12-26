@@ -92,6 +92,12 @@ de abrir uma página.
                            Reserva do oficial: empatou com ele no teste
                            das tarefas grandes, 3/3 (atalho 10)
 
+ Se faltar RAM livre para o modelo padrão, o servidor avisa e liga
+ sozinho a primeira reserva que couber (o Qwen4 pede cerca de 18 GB; o
+ apex, 9 GB). Modelo escolhido por você no menu é sempre respeitado.
+ Para mudar: "modelosReserva" e "trocarModeloSeFaltarRam" no
+ 9 - Sistema\agente\config.json.
+
  Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
  baixados", sem número; depois de baixados, ganham número sozinhos.
