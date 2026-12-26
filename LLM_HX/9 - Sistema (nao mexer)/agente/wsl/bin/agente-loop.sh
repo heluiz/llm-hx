@@ -248,7 +248,8 @@ sinal_de_conclusao() {      # o agente diz que terminou: arquivo .agente/CONCLUI
 
 # ---------------------------------------------------------------- agente
 RE_TESTE='(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[a-z]+$|Tests?\.cs$'
-testes_mexidos() { git -c core.quotePath=false diff --name-only --diff-filter="$1" HEAD 2>/dev/null | grep -E "$RE_TESTE" | head -5 | tr '\n' ' '; }
+# Compara com o commit do inicio da TAREFA (nao com HEAD): rodada sem confirmacao e corrida interrompida tambem fazem commit.
+testes_mexidos() { git -c core.quotePath=false diff --no-renames --name-only --diff-filter="$1" "$BASE" 2>/dev/null | grep -E "$RE_TESTE"; }
 foto_da_pasta() { GIT_INDEX_FILE="$ESTADO/indice" git add -A 2>/dev/null; GIT_INDEX_FILE="$ESTADO/indice" git write-tree 2>/dev/null; }
 sem_prova() {   # por que "verificar.sh passou" nao prova nada (vazio = prova)
   if [ ! -f verificar.sh ]; then echo "o projeto nao tem verificar.sh"
@@ -413,7 +414,8 @@ gerar_relatorio() {   # $1 motivo do fim
 # ---------------------------------------------------------------- inicio
 T0=$SECONDS
 RODADA=0
-rm -f "$ESTADO/PARAR" "$SINAL" "$ESTADO/testes-alterados"
+rm -f "$ESTADO/PARAR" "$SINAL"
+[ "$(conta_plano "$RE_FEITA")" -eq 0 ] && rm -f "$ESTADO/testes-alterados"   # plano novo; senao, soma as corridas anteriores
 total=$(( $(conta_plano "$RE_PEND") + $(conta_plano "$RE_FEITA") + $(conta_plano "$RE_BLOQ") ))
 if [ "$total" -eq 0 ]; then erro "o PLAN.md nao tem nenhuma tarefa no formato '- [ ] ...'"; exit 2; fi
 [ -f verificar.sh ] || aviso "sem verificar.sh: o loop vai confiar so no que o agente disser (menos seguro)"
@@ -459,7 +461,10 @@ while :; do
     echo 0 > "$ESTADO/tentativas"
     FALHA_LOG=""
     AVISO_RODADA=""
+    rm -f "$ESTADO/base"
   fi
+  BASE="$(cat "$ESTADO/base" 2>/dev/null)"
+  git cat-file -e "$BASE^{commit}" 2>/dev/null || { BASE="$(git rev-parse HEAD)"; echo "$BASE" > "$ESTADO/base"; }
   tent=$(( $(cat "$ESTADO/tentativas" 2>/dev/null || echo 0) + 1 ))
   RODADA=$((RODADA + 1))
   seq_total=$(( $(cat "$ESTADO/contador" 2>/dev/null || echo 0) + 1 ))   # numero da rodada somando todas as corridas
@@ -490,9 +495,16 @@ while :; do
   fi
   [ $cod -eq 124 ] && registrar "  o agente estourou o limite de $MINUTOS min nesta rodada"
   # Rodada em que o agente nem trabalhou (erro do programa ou do modelo) nao gasta tentativa: senao, em um
-  # minuto de defeito a lista inteira viraria "bloqueada".
-  if [ $cod -ne 0 ] && [ $concluiu -eq 0 ] && [ $((SECONDS - inicio)) -lt 60 ] && [ "$foto" = "$(foto_da_pasta)" ]; then
+  # minuto de defeito a lista inteira viraria "bloqueada". O modelo local tambem as vezes so anuncia ("vou comecar
+  # lendo...") e encerra: ganha ate duas novas chances antes de contar como tentativa.
+  if [ $concluiu -eq 0 ] && [ $((SECONDS - inicio)) -lt 60 ] && { [ $cod -ne 0 ] || [ $VAZIAS -lt 2 ]; } \
+     && [ "$foto" = "$(foto_da_pasta)" ]; then
     VAZIAS=$((VAZIAS + 1))
+    if [ $cod -eq 0 ]; then
+      registrar "  o agente encerrou sem comecar o trabalho; chamando de novo (nao gasta tentativa)"
+      AVISO_RODADA="Voce so disse o que ia fazer e encerrou, sem mudar nada. Nao anuncie: comece ja chamando as ferramentas e so pare com a tarefa pronta."
+      continue
+    fi
     registrar "  o agente saiu sem fazer nada (codigo $cod): $(tr -d '\033' < "$LOG_AG" | sed -E 's/\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-200)"
     if [ $VAZIAS -ge 5 ]; then
       registrar "parado: o agente falhou $VAZIAS vezes seguidas sem trabalhar. Log: $LOG_AG"
@@ -504,7 +516,14 @@ while :; do
   fi
   VAZIAS=0
   apagados="$(testes_mexidos D)"
-  alterados="$(testes_mexidos M)"
+  if [ -n "$apagados" ]; then   # teste apagado volta antes da conferencia
+    git --literal-pathspecs checkout -q "$BASE" --pathspec-from-file=- <<< "$apagados" 2>/dev/null
+    # se a falta ja estava num commit, a volta tambem vai para um: senao iria para o stash com a tentativa ruim
+    "${GITC[@]}" --literal-pathspecs commit -qm "testes devolvidos" --pathspec-from-file=- <<< "$apagados" >/dev/null 2>&1
+    registrar "  testes apagados pelo agente voltaram: $(head -5 <<< "$apagados" | tr '\n' ' ')"
+    apagados="$(testes_mexidos D)"
+  fi
+  alterados="$(testes_mexidos M | head -5 | tr '\n' ' ')"
 
   if [ -f verificar.sh ]; then
     AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
@@ -516,7 +535,7 @@ while :; do
   fi
   if [ $vcod -eq 0 ] && [ -n "$apagados" ]; then
     vcod=1
-    printf '\nTestes que ja existiam foram apagados: %s\nTraga-os de volta (git show HEAD:arquivo > arquivo) e corrija o codigo.\n' "$apagados" >> "$LOG_VF"
+    printf '\nTestes que ja existiam foram apagados:\n%s\nTraga-os de volta (git show %s:arquivo > arquivo) e corrija o codigo.\n' "$apagados" "$BASE" >> "$LOG_VF"
   fi
   ULTIMA_VERIF="$LOG_VF"
   dur="$(duracao $((SECONDS - inicio)))"
@@ -527,7 +546,7 @@ while :; do
     marcar_feita "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: concluida - $tarefa" >/dev/null 2>&1 || true
-    echo 0 > "$ESTADO/tentativas"
+    echo 0 > "$ESTADO/tentativas"; rm -f "$ESTADO/base"
     FALHA_LOG=""
     AVISO_RODADA=""
     if [ -n "$motivo" ]; then ok_txt="o agente diz que terminou, SEM PROVA ($motivo)"; else ok_txt="tarefa concluida e verificada"; fi
@@ -571,7 +590,7 @@ while :; do
     } >> PROGRESS.md
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: bloqueada - $tarefa" >/dev/null 2>&1 || true
-    echo 0 > "$ESTADO/tentativas"
+    echo 0 > "$ESTADO/tentativas"; rm -f "$ESTADO/base"
     FALHA_LOG=""
     registrar "  tarefa BLOQUEADA ($motivo). Seguindo para a proxima."
   fi

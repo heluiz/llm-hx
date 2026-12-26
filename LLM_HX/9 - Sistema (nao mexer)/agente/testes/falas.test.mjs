@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
+import { fileURLToPath } from "node:url"
 import { HxFalas } from "../wsl/lib/hx-falas.js"
 
 const fala = (t, text, extra = {}) => ({ info: { role: "user", time: { created: t } }, parts: [{ type: "text", text, ...extra }] })
@@ -41,20 +42,22 @@ test("sem resumo, ou se o historico falhar, nada muda", async () => {
   assert.equal((await roda([], [resumo(1)], true)).texto, "RESUMO")
 })
 test("resumo depois de resposta terminada nao manda continuar; no meio do trabalho, sim", async () => {
-  const manda = async (finish, overflow = false) => {
-    const data = [fala(1, "x"), { info: { role: "assistant", finish, time: { created: 2 } }, parts: [] }, resumo(3)]
+  const manda = async (finish, overflow = false, ...depois) => {
+    const data = [fala(1, "x"), { info: { role: "assistant", finish, time: { created: 2 } }, parts: [] }, ...depois, resumo(4)]
     const h = await HxFalas({ client: { session: { messages: async () => ({ data }) } } })
     const saida = { enabled: true }
     await h["experimental.compaction.autocontinue"]({ sessionID: "s", overflow }, saida)
     return saida.enabled
   }
   assert.deepEqual([await manda("stop"), await manda("tool-calls"), await manda("stop", true)], [false, true, true])
+  assert.equal(await manda("stop", false, fala(3, "e mais isto")), true, "mensagem na fila ainda espera resposta")
+  assert.equal(await manda("stop", false, fala(3, "Continue", { synthetic: true })), false)
 })
 
 const gancho = (entrada, linhas = [], env = {}) => {
   const pasta = mkdtempSync(join(tmpdir(), "hx-falas-"))
   writeFileSync(join(pasta, "c.jsonl"), linhas.map((l) => JSON.stringify(l)).join("\n"))
-  return execFileSync("node", [new URL("../wsl/lib/qwen-falas.mjs", import.meta.url).pathname],
+  return execFileSync("node", [fileURLToPath(new URL("../wsl/lib/qwen-falas.mjs", import.meta.url))],
     { input: JSON.stringify({ transcript_path: join(pasta, "c.jsonl"), ...entrada }), env: { ...process.env, ...env }, encoding: "utf8" })
 }
 const dito = (text) => ({ type: "user", message: { role: "user", parts: [{ text }] } })
@@ -78,4 +81,6 @@ test("Qwen Code: antes do resumo manda so resumir; no modo sozinho volta o pedid
   const arq = join(mkdtempSync(join(tmpdir(), "hx-falas-")), "rodada.md")
   writeFileSync(arq, "faca a T01")
   assert.match(gancho({ ...depois, transcript_path: "" }, [], { AGENTE_HX_PEDIDO: arq }), /- faca a T01/)
+  writeFileSync(arq, "regras ".repeat(800) + "\nfaca a T02")   // com notas e log de falha o pedido passa de 4 mil caracteres
+  assert.match(gancho({ ...depois, transcript_path: "" }, [], { AGENTE_HX_PEDIDO: arq, AGENTE_HX_RODADA: "1-1" }), /faca a T02/)
 })

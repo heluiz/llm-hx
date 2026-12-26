@@ -16,7 +16,9 @@ export const HxFalas = async ({ client }) => {
       try {
         const r = await client.session.messages({ path: { id: input.sessionID } })
         const ultima = r.data.findLast((m) => m.info.role === "assistant" && !m.info.summary)
-        if (!input.overflow && ultima?.info.finish === "stop") output.enabled = false
+        // mensagem mandada enquanto ele respondia ainda espera resposta: ai continua
+        const esperando = ultima && doUsuario(r.data.filter((m) => m.info.time.created > ultima.info.time.created)).some((t) => t.trim())
+        if (!input.overflow && ultima?.info.finish === "stop" && !esperando) output.enabled = false
       } catch { }   // na duvida, continua como o OpenCode faria
     },
     "experimental.chat.messages.transform": async (_, output) => {

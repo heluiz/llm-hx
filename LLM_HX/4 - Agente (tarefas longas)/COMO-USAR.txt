@@ -331,8 +331,9 @@ de abrir uma página.
     Se falhar 4 vezes, a tarefa vira [!] (bloqueada) e ele segue para
     a próxima; a tentativa ruim fica guardada no git stash.
     "[x] ... (SEM PROVA: motivo)" = o agente disse que terminou, mas
-    não havia teste para conferir: olhe essa você mesmo. Apagar um
-    teste existente reprova a rodada; alterar um vai para o relatório.
+    não havia teste para conferir: olhe essa você mesmo. Teste que já
+    existia e o agente apagou volta antes da conferência; se ele
+    alterou um, isso aparece no relatório.
     Se o agente fechar com erro sem fazer nada 5 vezes seguidas, ele
     para e avisa, sem gastar as tentativas das tarefas.
  4. O loop desfaz qualquer mudança do agente em SPEC.md, PLAN.md,
@@ -417,9 +418,10 @@ de abrir uma página.
    copiaNinjaTrader      true = leva a cópia do Custom do NinjaTrader
                          para o nt8-compilar; false = não leva.
    contexto              65536 (64K). Abaixo de 32768 não funciona.
-                         131072 (128K): o agente lembra mais e resume
-                         a conversa menos vezes, mas usa mais placa de
-                         vídeo e cada resposta sai um pouco mais lenta.
+                         131072 (128K) não coube neste PC: funciona,
+                         mas pede uns 2 GB a mais de RAM e, com o
+                         agente aberto, sobrou menos de 0,5 GB para o
+                         Windows (medido com o APEX em 26/12/2026).
    cacheRam              3400: MB de RAM para guardar conversas já
                          lidas (sem isso o llama.cpp usaria 8 GB).
    tentativasPorTarefa   4. Mais tentativas = mais chances e mais tempo.

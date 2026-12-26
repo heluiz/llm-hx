@@ -28,6 +28,7 @@ FIM
 cat > "$B/home/.local/bin/qwen" <<'FIM'
 #!/usr/bin/env bash
 printf '%s\n' "$@" > "$B/args"; cp "$QWEN_CODE_SYSTEM_SETTINGS_PATH" "$B/cfg"
+[ ! -e "$B/semconversa" ] || case "$*" in *--continue*) echo "No conversation found to continue"; exit 1 ;; esac
 FIM
 chmod +x "$B"/home/.local/bin/*   # o kit poe esta pasta na frente do PATH
 porta="$(cat "$B/port")"; falhas=0
@@ -47,6 +48,8 @@ conversa --agente qwen --continuar 1
 confere 'grep -qx -- --continue "$B/args"' "o Qwen Code retoma a dele"
 confere 'jq -e ".context.fileName | index(\"MEMORIA.md\")" "$B/cfg" >/dev/null' "o Qwen Code le a MEMORIA.md"
 confere '[ "$(jq ".modelProviders.openai[0].generationConfig.contextWindowSize" "$B/cfg")" = 78136 ]' "o Qwen Code resume perto do fim do contexto, nao na metade"
+touch "$B/semconversa"; conversa --agente qwen --continuar 1; conversa --agente qwen --continuar 1
+confere '! grep -qx -- --continue "$B/args"' "se nao ha o que retomar, a vez seguinte abre conversa nova"
 linha="$(jq -r .ui.statusLine.command "$B/cfg")"
 confere '[ "$(sh -c "$linha")" = "30100 de 65536 tokens (45%)" ]' "linha de estado do Qwen Code mostra o contexto real"
 kill $SRV; sleep 0.3

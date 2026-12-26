@@ -26,8 +26,12 @@ case "$(basename "$PWD")" in
   erro) echo "Error: modelo fora do ar"; exit 1 ;;
   semverif|semtestes) echo x > novo.txt; pronto ;;
   apaga) rm -f tests/test_a.py; pronto ;;
+  renomeia) git mv tests/test_a.py guardado.txt; pronto ;;
+  alteradepois) case "$*" in *"voce nao confirmou"*) pronto ;; *) echo '# mudou' >> tests/test_a.py ;; esac ;;
   altera) echo '# mudou' >> tests/test_a.py; pronto ;;
   naoconfirma) case "$*" in *"voce nao confirmou"*) pronto ;; *) echo x > novo.txt ;; esac ;;
+  anuncia) case "$*" in *"Nao anuncie"*) echo x >> novo.txt; pronto ;; *) echo "Vou comecar lendo os arquivos." ;; esac ;;
+  soanuncia) echo "Vou comecar lendo os arquivos." ;;
   insiste) echo "$*" > .agente/visto; date +%N > lixo.txt ;;
 esac
 FIM
@@ -47,6 +51,15 @@ novo apaga true; corre apaga
 novo altera true; corre altera
 novo naoconfirma true; corre naoconfirma
 novo insiste false; corre insiste
+novo anuncia true; corre anuncia
+novo soanuncia true; corre soanuncia
+novo renomeia true; corre renomeia
+novo alteradepois true; corre alteradepois
+# corrida que para logo depois da rodada que apagou o teste; a seguinte retoma
+novo apagapara 'test -f tests/test_a.py && test -f pronto.txt'
+( cd "$B/proj/apagapara" && git add -A && git -c user.name=t -c user.email=t@t commit -qm i && git rm -q tests/test_a.py
+  mkdir -p .agente; echo 'T01: algo' > .agente/tarefa; git rev-parse HEAD > .agente/base; git -c user.name=t -c user.email=t@t commit -qm progresso
+  timeout 60 bash "$B/wsl/bin/agente-loop.sh" apagapara --tentativas 3 --porta "$(cat "$B/port")" > "$B/apagapara.log" 2>&1 ) & PIDS+=" $!"
 wait $PIDS
 falhas=0
 confere() { if eval "$2"; then echo "ok  $3"; else echo "FALHOU: $3"; tail -5 "$B/$1.log"; falhas=1; fi; }
@@ -55,9 +68,14 @@ confere erro '[ "$(cat "$B/erro.cod")" = 5 ] && [ "$(no erro PLAN.md | grep -c "
 confere semverif 'no semverif PLAN.md | grep -q "SEM PROVA: o projeto nao tem verificar.sh"' "sem verificar.sh: marcada SEM PROVA"
 confere semverif 'no semverif RELATORIO.md | grep -q "verificadas (0)"' "relatorio nao conta tarefa sem prova como verificada"
 confere semtestes 'no semtestes PLAN.md | grep -q "SEM PROVA: o projeto nao tem testes"' "projeto sem testes: marcada SEM PROVA"
-confere apaga 'no apaga PLAN.md | grep -q "BLOQUEADA" && [ -f "$B/proj/apaga/tests/test_a.py" ]' "teste apagado: nao passa e o teste volta"
+confere apaga 'grep -q "voltaram: tests/test_a.py" "$B/apaga.log" && [ -f "$B/proj/apaga/tests/test_a.py" ]' "teste apagado volta antes da conferencia"
+confere renomeia '[ -f "$B/proj/renomeia/tests/test_a.py" ]' "teste tirado de tests/ com git mv tambem volta"
+confere apagapara '[ -f "$B/proj/apagapara/tests/test_a.py" ]' "teste apagado numa corrida interrompida volta na seguinte"
+confere alteradepois 'no alteradepois RELATORIO.md | grep -q "tests/test_a.py"' "teste alterado em rodada sem confirmacao tambem aparece no relatorio"
 confere altera 'no altera RELATORIO.md | grep -q "tests/test_a.py"' "teste alterado aparece no relatorio"
 confere altera 'no altera RELATORIO.md | grep -q "verificadas (2)"' "tarefa com prova conta como verificada"
 confere naoconfirma '[ "$(no naoconfirma PLAN.md | grep -c "^- \[x\]")" = 2 ]' "quem nao confirmou recebe o motivo e conclui"
 confere insiste 'no insiste .agente/visto | grep -q "outra abordagem"' "na 3a tentativa pede outra abordagem"
+confere anuncia '[ "$(no anuncia PLAN.md | grep -c "^- \[x\]")" = 2 ] && ! grep -q "tentativa 2/" "$B/anuncia.log"' "quem so anuncia e encerra e chamado de novo sem gastar tentativa"
+confere soanuncia '[ "$(no soanuncia PLAN.md | grep -c BLOQUEADA)" = 2 ] && [ "$(cat "$B/soanuncia.cod")" != 124 ]' "quem nunca comeca acaba bloqueado: a fila nao trava"
 exit $falhas

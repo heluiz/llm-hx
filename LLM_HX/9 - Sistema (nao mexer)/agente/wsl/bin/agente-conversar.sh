@@ -188,6 +188,7 @@ elif [ -f "$ULTIMA" ]; then
 fi
 printf '%s\n' "$AGENTE" > .agente/conversa.aberta
 [ -z "$ROUTER_MODEL" ] && touch "$ULTIMA"   # ja no inicio: janela fechada no meio tambem da para retomar
+ABRIU=$SECONDS
 trap 'true' INT   # Ctrl+C e da conversa; este script so espera ela acabar
 if [ "$AGENTE" = opencode ]; then
   CFG="$ESTADO_DIR/opencode-conversa.json"
@@ -346,7 +347,10 @@ else
 fi
 trap - INT
 rm -f .agente/conversa.aberta
-[ -z "$ROUTER_MODEL" ] && touch "$ULTIMA"
+if [ ${#RETOMAR[@]} -gt 0 ] && [ "$rc" -ne 0 ] && [ "$rc" -ne 130 ] && [ $((SECONDS - ABRIU)) -lt 15 ]; then
+  rm -f "$ULTIMA"   # nada para retomar (ex.: abriu e saiu sem escrever): sem isto, o mesmo erro voltaria toda vez
+  aviso "nao deu para retomar a conversa anterior. Abra de novo: comeca uma nova."
+elif [ -z "$ROUTER_MODEL" ]; then touch "$ULTIMA"; fi
 [ "$rc" -eq 130 ] && rc=0
 
 # Guarda no git o que a conversa mudou: vira um ponto de volta (da para pedir "desfaca a ultima conversa").
