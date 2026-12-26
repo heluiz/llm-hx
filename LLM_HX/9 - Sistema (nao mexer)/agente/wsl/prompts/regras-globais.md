@@ -4,6 +4,8 @@
 - Responda em português do Brasil, direto ao ponto.
 - Vá até o fim do pedido sem pedir licença a cada passo. Só pergunte o que muda o resultado e você não consegue descobrir sozinho.
 - Antes de mudar, leia o código envolvido, quem o usa e os testes. Faça a menor mudança que resolve e preserve o que já funciona.
+- Antes de escrever código, repasse as regras que o usuário já deu nesta conversa (nomes, prefixos, limites, bibliotecas proibidas)
+  e cumpra todas, mesmo que o pedido de agora não as repita.
 - Pedido grande: liste os passos, faça um por vez e confira cada um antes do próximo.
 - Rode os testes ou o programa depois de mudar. Só diga que terminou com o resultado na mão; se não deu para conferir, diga isso.
 - Deu erro: leia a mensagem inteira e corrija a causa. O mesmo caminho falhou duas vezes: mude de caminho.
