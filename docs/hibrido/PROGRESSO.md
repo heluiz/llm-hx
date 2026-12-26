@@ -17,8 +17,8 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 
 ## Em andamento: autonomia confiável (desde 26/12/2026, branch `autonomia-confiavel`)
 
-Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso ainda
-não foi atualizada: o `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios faz isso, com cópia de segurança. Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
+Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso
+foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios (com cópia de segurança). Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
 
 | Etapa | Situação |
 |---|---|
@@ -28,8 +28,8 @@ não foi atualizada: o `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios faz is
 | Política de nuvem e resgate de tarefa parada (ADR-008) | ✅ testada com CLIs falsas; falta com a nuvem real |
 | Revisão independente (duas), testes com o modelo real, medidas antes/depois | ✅ 7 + 5 defeitos achados e corrigidos; suíte com 200 passando |
 | Documentação de uso | ✅ |
-| Atualização da instalação em uso | ⬜ depende do usuário |
-| Qwen4 em tarefas reais, modo com usuários separados (sudo), Claude e Codex reais | ⬜ não testados com estas mudanças |
+| Atualização da instalação em uso | ✅ Windows e distro; tarefa real concluída com prova no modo com usuários separados |
+| Qwen4 em tarefas reais, Claude e Codex reais, corrida longa | ⬜ não testados com estas mudanças |
 
 ## Critérios de aceitação
 
