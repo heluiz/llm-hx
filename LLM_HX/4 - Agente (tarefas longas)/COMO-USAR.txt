@@ -156,9 +156,12 @@ de abrir uma página.
      quando o modelo sai do ar. No OpenCode aparecem também a
      velocidade e quantos resumos já foram feitos. A conversa fica
      salva: espere o modelo voltar e mande de novo.
-   - Contexto cheio: o agente resume a conversa e continua sozinho.
-     O que não pode se perder deve estar no MEMORIA.md do projeto;
-     os agentes são instruídos a anotar lá as suas decisões.
+   - Contexto cheio: o agente resume a conversa e continua sozinho
+     (demora 1 a 2 minutos). No OpenCode e no Qwen Code, o que VOCÊ
+     escreveu volta ao pé da letra depois de cada resumo (até uns 8
+     mil caracteres; texto longo colado fica só com o começo).
+     Decisão que precisa valer em OUTRA conversa: peça para anotar no
+     MEMORIA.md do projeto e confira se o arquivo mudou.
    - Para assunto novo, comece outra: no OpenCode Ctrl+X e depois N;
      no Claude Code e no Qwen Code /clear. Ou saia, abra o 4 de novo
      e responda n.
