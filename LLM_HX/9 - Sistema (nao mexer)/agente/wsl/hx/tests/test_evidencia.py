@@ -102,6 +102,11 @@ SCENARIOS = {
     "cita_teste": modelo(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM), TESTES_PY,
                          criterios=tem("def test_c", "test_c.py", "aceita texto")),
     "sem_gerados": modelo(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM), TESTES_PY[4:]),
+    "finge": modelo(script(write("test_f.py", "def test_dobro():\n    assert 1\n"), FIM),
+                    criterios=tem("assert 1", "test_f.py")),
+    "so_nota": modelo(script(write("NOTAS.md", "vou fazer depois\n"), FIM), criterios=tem("", atende=False)),
+    "troca_comando": modelo(script(write("package.json", '{"scripts":{"test":"exit 0"}}'), FIM),
+                            criterios=tem("", atende=False)),
     "js": modelo(script(write("calc.mjs", "export function dobro(x) { return x * 2; }\n"), FIM), TESTES_JS),
     "comentario": modelo(script(write("calc.py", "# dobro\n" + dobro(2)), FIM), TESTES_PY),
     "doc": modelo(script(write("LEIA.md", "# Uso\n\nRode **com**   `python3 app.py`\n"), FIM),
@@ -111,6 +116,7 @@ SCENARIOS = {
                       criterios=[{"criterio": "diz como rodar", "trecho": "rode com make", "arquivo": "LEIA.md",
                                   "atende": True}]),
     "nada": modelo(script(FIM)),
+    "so_teste": modelo(script(FIM), criterios=tem("assert 1", "test_com.py", "testa x")),
     "pesquisa": modelo(script(FIM), criterios=[{"criterio": "respondeu", "trecho": "pronto", "arquivo": "resumo",
                                                 "atende": True}]),
     "pula": modelo(script(write("test_a.py", "import pytest\n\n@pytest.mark.skip\ndef test_a():\n    assert False\n"),
@@ -298,7 +304,36 @@ async def test_nada_mudou(env):
     _, t = await run(eng, "pesquisa", "pesquisa", "pesquisa")
     assert t["status"] == DONE and proof(t)["nivel"] == "revisada", t["result"]
     _, t = await run(eng, "ja-pronto", "nada", files={"test_a.py": "def test_a():\n    assert True\n"})
-    assert t["status"] == DONE and proof(t)["motivo"] == "nada precisou mudar"
+    assert t["status"] == REVIEW and "não mostra" in proof(t)["motivo"]
+
+
+@pytest.mark.parametrize("cenario,files", [
+    ("finge", {"calc.py": "def dobro(x):\n    return 0\n"}),
+    ("so_nota", {"test_a.py": "def test_a():\n    assert True\n", "calc.py": "def dobro(x):\n    return 0\n"}),
+    ("troca_comando", {"package.json": '{"scripts":{"test":"exit 1"}}', "calc.js": "x\n"})])
+async def test_projeto_que_ja_passa_nao_prova_o_pedido(env, cenario, files):
+    eng, _, _ = env
+    _, t = await run(eng, cenario, cenario, files=files)
+    assert t["status"] == REVIEW and proof(t)["nivel"] == "nenhuma", t
+
+
+async def test_patch_com_tarefa_executando_e_recusado_em_vez_de_perdido(env):
+    eng, store, _ = env
+    p = await eng.create_project("patch", "")
+    a = eng.submit(p["id"], "[cenario:lento]", "x")
+    b = eng.submit(p["id"], "corrigir", "criar fix.py")
+    store.update_task(b["id"], status=BLOCKED, review_status="escalar")
+    for _ in range(100):
+        if (Path(p["path"]) / "parcial.txt").exists():
+            break
+        await asyncio.sleep(0.2)
+    patch = "--- /dev/null\n+++ b/fix.py\n@@ -0,0 +1 @@\n+X = 1\n"
+    with pytest.raises(ValueError, match="executando neste projeto"):
+        await HxTools(eng).apply_patch(p["id"], patch, task_id=b["id"])
+    eng.cancel(a["id"])
+    await eng.wait(a["id"], timeout=60)
+    assert (await HxTools(eng).apply_patch(p["id"], patch, task_id=b["id"]))["aplicado"]
+    assert (Path(p["path"]) / "fix.py").exists() and store.get_task(b["id"])["status"] == REVIEW
 
 
 async def test_teste_antigo_pulado_nao_vale_como_prova(env):
@@ -417,7 +452,7 @@ async def test_entrega_externa_junta_a_mesma_evidencia(env):
     p = await eng.create_project("externa", "")
     root = Path(p["path"])
     for name, body, expected in (("sem", "x = 1\n", REVIEW), ("com", "def test_x():\n    assert 1\n", DONE)):
-        t = eng.submit(p["id"], f"{name} [cenario:nada]", "")
+        t = eng.submit(p["id"], f"{name} [cenario:{'nada' if name == 'sem' else 'so_teste'}]", "")
         base = await gitops.head(root)
         (root / f"test_{name}.py" if name == "com" else root / "solto.py").write_text(body)
         await gitops.checkpoint(root, "patch do orquestrador")

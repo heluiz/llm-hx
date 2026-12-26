@@ -52,7 +52,7 @@
 | Usar o Qwen4 (oficial ou Heretic) | Ligue `qwen4-35b-a3b` ou `qwen4-35b-a3b-heretic` (aba **Modelos** → *usar este*). Orquestrado pelo Claude/Codex, ou sozinho com **Modelo local com ferramentas (Qwen4)**. Ver [6.6](#66-qwen4) |
 | Acompanhar | **Kanban** (tarefas), **Agentes** (quem está fazendo o quê), **Mapa**, **Logs**, **Recursos** (CPU/GPU/RAM/VRAM), **Uso** (tokens e custos) |
 | Revisar | O orquestrador revisa sozinho; você pode aprovar/devolver no cartão da tarefa (com o diff) |
-| Escolher o que pode ir para a nuvem | Configurações → **Uso da nuvem** (todos os projetos) ou aba **Projetos**, coluna *uso da nuvem* (um só). Ver [6.7](#67-uso-da-nuvem-e-prova-de-conclusão) |
+| Escolher o que pode ir para a nuvem | Configurações → **Uso da nuvem** (o geral) ou aba **Projetos**, coluna *uso da nuvem* (um só). Ver [6.7](#67-uso-da-nuvem-e-prova-de-conclusão) |
 | Trocar de orquestrador | Configurações → papéis (primário, secundário, contingência, revisor). O projeto continua de onde parou |
 | Pausar / retomar | Botões no topo do painel (ou `hx parar` / `hx retomar` dentro da distro) |
 | **Parar tudo agora** | Botão vermelho, ou `3-PARADA-DE-EMERGENCIA.bat`. O trabalho em andamento vira patch e cada projeto volta ao último ponto seguro |
@@ -153,7 +153,7 @@ um arquivo de saída esperado, um binário para engenharia reversa.
 
 | Modo | O que acontece |
 |---|---|
-| Automático | Segue o orquestrador principal. Com o principal local, tarefa parada não vai à nuvem |
+| Automático (no projeto: *Igual ao geral*) | Segue o orquestrador principal. Com o principal local, tarefa parada não vai à nuvem |
 | Só no computador | Nada vai para a nuvem e o projeto não aparece para o Claude nem o Codex |
 | Econômico | Trabalha no computador; a nuvem só destrava tarefa que falhou duas vezes aqui (10% do orçamento) |
 | Computador, nuvem de reserva | Começa no computador; a nuvem ajuda se ele falhar |
@@ -161,7 +161,7 @@ um arquivo de saída esperado, um binário para engenharia reversa.
 | Nuvem primeiro | A nuvem planeja e revisa; o computador executa |
 
 Projeto *sensível* ou *secreto* é sempre “Só no computador”. Escolher o modelo local no chat também prende aquele
-pedido ao computador. Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
+pedido ao computador, com os anexos dele. Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
 
 **Prova de conclusão.** Uma tarefa só vira *concluída* com prova conferida pela plataforma, mostrada no cartão:
 *testes passaram*, *testes criados pelo pedido passaram* ou *revisada, sem testes* (documentos). Teste escrito pelo

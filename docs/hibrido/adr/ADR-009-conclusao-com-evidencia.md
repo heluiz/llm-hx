@@ -21,7 +21,8 @@ humano decidir, o que trocava conclusão falsa por fila parada.
    mudança, para saber os formatos que já existem.
 2. Teste que nem chega a testar (nome ou importação inexistente, erro de sintaxe) é descartado e não conta contra
    o código.
-3. Teste do projeto alterado, apagado ou marcado para pular não vale como prova sozinho.
+3. Teste do projeto alterado, apagado ou marcado para pular não vale como prova sozinho. Trocar o comando que roda os
+   testes (`package.json`, `Makefile`, `pyproject.toml`, `setup.cfg`) também não.
 4. O texto do agente nunca é evidência. Falha de teste do projeto nunca é revertida por opinião de modelo.
    Só o teste gerado aqui pode ser descartado, por um árbitro com raciocínio que vê o pedido, o teste e o fim da
    saída, e nunca recebe o código. Na dúvida, ou sem resposta, o teste vale. Depois do descarte ainda são
@@ -58,6 +59,13 @@ falhando. A mesma entrega e uma versão corrigida dela serviram para medir as al
 | Mais a busca literal (adotado) | 3 de 3, em 0 s | 2 de 3 |
 
 O revisor local às vezes aceita uma linha parecida no lugar do que falta. Por isso a busca literal vem antes dele.
+
+**Testes que já passavam não provam o pedido.** Se nada mudou, ou se só mudou documento, os testes do projeto passarem
+não diz nada sobre o que foi pedido. Sem mudança, a tarefa fica sem prova; documento vai ao revisor. Pedido de escrever
+testes conclui quando eles rodam, passam e o revisor acha neles o que foi pedido.
+
+**Patch do orquestrador** é aplicado e conferido com o projeto travado, e recusado se houver tarefa executando nele:
+quando ela falhasse, a volta atrás apagaria o patch e a conferência olharia para um projeto sem ele.
 
 **Limite conhecido.** Item esquecido que o pedido descreve sem citar nome de opção ou função depende do revisor e dos
 testes gerados, que juntos ainda deixam passar cerca de 1 em cada 5.

@@ -4,6 +4,8 @@ nenhum caminho pode alcançá-los quando o trabalho é só do computador."""
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
 
 import httpx
 import httpx2
@@ -17,7 +19,7 @@ from hx.orchestrators import politica
 from hx.orchestrators.base import OrchResult
 from hx.server.app import Platform
 from hx.store import BLOCKED, DONE, REVIEW
-from hx.tools_api import EXTERNO
+from hx.tools_api import EXTERNO, SO_LOCAL_ANEXO
 from test_api_mcp import server as _server  # noqa: F401 - mesmo servidor real dos testes do MCP
 
 MORTO = "http://127.0.0.1:9/v1"  # nunca fala com servidor de modelo de verdade
@@ -247,6 +249,37 @@ async def test_resgate_uma_vez_na_nuvem_uma_no_local_depois_pessoa(plat):
     plat.store.update_task(t["id"], status=BLOCKED, review_status="escalar", error="de novo")
     await resgatar(plat)
     assert plat.store.get_task(t["id"])["review_status"] == "precisa_humano" and len(nuvem(plat)) == 1
+
+
+async def test_projeto_quebrado_nao_trava_o_resgate_dos_outros(plat):
+    pares = [(pr, parada(plat, pr)) for pr in [await projeto(plat, "um"), await projeto(plat, "dois")]]
+    for _, t in pares:
+        plat.store.update_task(t["id"], result=json.dumps({"base": "abc"}))
+    primeiro = plat.store.list_projects()[0]["id"]
+    (quebrada,), (boa,) = [[t for pr, t in pares if (pr["id"] == primeiro) is v] for v in (True, False)]
+    shutil.rmtree(plat.store.get_project(primeiro)["path"])
+    await resgatar(plat)
+    assert plat.store.get_task(quebrada["id"])["review_status"] == "precisa_humano"
+    assert plat.store.get_setting(f"resgate:{boa['id']}") == "nuvem"
+
+
+async def test_projeto_e_anexo_de_pedido_local_nao_aparecem_para_a_nuvem(plat):
+    aberto = await projeto(plat, "aberto")
+    await plat.engine.attachments.add(aberto, "cliente.txt", SEGREDO.encode(), SO_LOCAL_ANEXO)
+    await plat.engine.attachments.add(aberto, "tela.txt", b"publico", "usuario")
+    token = engine_mod.SO_LOCAL.set(True)
+    await plat.tools.create_project(SEGREDO, SEGREDO)
+    engine_mod.SO_LOCAL.reset(token)
+    assert "cliente.txt" in str(await plat.tools.list_attachments(aberto["id"]))
+    token = EXTERNO.set(True)
+    visto = str([await plat.tools.list_projects(), await plat.tools.resume_project(aberto["id"]),
+                 await plat.tools.list_attachments(aberto["id"]), plat.orch._prompt("x", aberto, nuvem=True)])
+    assert SEGREDO not in visto and "cliente.txt" not in visto and "tela.txt" in visto
+    for chamada in (plat.tools.read_attachment(aberto["id"], "cliente.txt"),
+                    plat.tools.read_file(aberto["id"], "x/../anexos/cliente.txt")):
+        with pytest.raises(PermissionError):
+            await chamada
+    EXTERNO.reset(token)
 
 
 async def test_economico_tenta_no_computador_antes_da_nuvem(plat):

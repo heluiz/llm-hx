@@ -1,4 +1,4 @@
-:root {
+:root { color-scheme: dark;
   --bg: #07090b; --bg2: #0c1013; --panel: #10161a; --panel2: #141c21; --line: #1d2a30;
   --text: #d6e2e6; --muted: #7d8f96; --neon: #39ff88; --neon-dim: #1fae5c; --cyan: #33d6ff;
   --amber: #ffb84d; --red: #ff4d5e; --blue: #5aa2ff; --violet: #b58cff;

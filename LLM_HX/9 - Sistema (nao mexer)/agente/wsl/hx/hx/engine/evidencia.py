@@ -29,6 +29,8 @@ SEM_ARQUIVO = {"pesquisa", "revisao", "auditoria", "planejamento", "gestao"}
 TEST_TIMEOUT = 30
 
 _TEST_CONFIG = re.compile(r"^(conftest\.py|pytest\.ini|tox\.ini|verificar\.sh|(jest|vitest)\.config\.\w+)$")
+# decidem como os testes rodam, mas mudam também por motivo legítimo (dependência nova, por exemplo)
+_RUNNER = re.compile(r"(^|/)(package\.json|[Mm]akefile|pyproject\.toml|setup\.cfg)$")
 _TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$")
 _WEAKEN = re.compile(r"mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail|importorskip)\(|unittest\.skip|\.skipTest\(|"
                      r"\.(skip|only|todo)\(|\bx(it|describe|test)\(|\b(skip|todo|only):\s*true|\bt\.Skip(Now|f)?\(|"
@@ -97,17 +99,14 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
         if especialidade in SEM_ARQUIVO:
             return await _review(ask, task, {"resumo": resumo}, "o resumo entregue")
         if passed:
-            return _ev("testes", "nada precisou mudar", [verify.command])
+            return _ev("nenhuma", "nenhum arquivo mudou: os testes do projeto passam, mas isso não mostra que o "
+                                  "pedido já estava atendido")
         return _ev("nenhuma", "nenhum arquivo mudou", falha="nenhum arquivo mudou")
 
     kinds = {p: kind(p) for _, p in changes}
     code = [p for p, k in kinds.items() if k == "codigo"]
     tests = [p for s, p in changes if kinds[p] == "teste" and s != "D"]
     weak = await _weakened(root, base, ws, changes)
-    # verificação criada pela própria mudança, sem teste junto, não prova nada
-    own_check = "config" in kinds.values() and not tests
-    if passed and not weak and not code and (tests or not own_check):
-        return _ev("testes", "os testes do projeto passaram", [verify.command, *tests])
     if code:
         absent = await _absent(root, base, _request(task))
         if absent:
@@ -116,7 +115,8 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
                 seen.update(retorno=f"{MISSING}\n{seen['motivo']}",
                             testes={"testes": [], "falharam": [], "descartados": []})
             return seen
-        if passed and not weak and not tests and "config" not in kinds.values() and \
+        same_check = "config" not in kinds.values() and not any(_RUNNER.search(p) for p in kinds)
+        if passed and not weak and not tests and same_check and \
                 await _fixed(engine, task, root, base, changes, verify.command, cancel):
             ev = _ev("testes", "os testes do projeto falhavam antes e passaram com a mudança", [verify.command])
         else:
@@ -147,7 +147,7 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
         return ev
     if weak:
         return _ev("nenhuma", weak)
-    if set(kinds.values()) != {"outro"}:
+    if set(kinds.values()) != {"outro"} and not (tests and passed):
         return _ev("nenhuma", "mudou só testes ou a verificação, e nenhum teste do projeto provou a mudança")
     files: dict[str, str] = {}
     for status, path in changes:
@@ -162,7 +162,11 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
         files[path] = text
     if not files:
         return _ev("nenhuma", "a mudança só apagou arquivos")
-    return await _review(ask, task, files, "os arquivos entregues")
+    ev = await _review(ask, task, files, "os arquivos entregues")
+    if tests and ev["nivel"] != "nenhuma":  # o pedido era escrever testes: eles rodam e o revisor achou o que foi pedido
+        ev = _ev("testes", "os testes do projeto passaram e o revisor local conferiu o pedido",
+                 [verify.command, *tests, *ev["itens"]])
+    return ev
 
 
 _NAMED = re.compile(r"(?<![\w-])--[a-z][\w-]+|(?:fun[çc][ãa]o|classe|m[ée]todo|function|class|method)\s+[`'\"]?"
@@ -290,7 +294,8 @@ async def _review(ask: _Asker, task: dict, files: dict[str, str], what: str) -> 
                     continue
                 return _ev("nenhuma", f"a revisão citou um trecho que não existe na entrega: {c.get('criterio')}")
             found += 1
-            if kind(str(c["arquivo"])) == "teste":
+            # citar um teste só vale quando o pedido era mesmo de testes
+            if kind(str(c["arquivo"])) == "teste" and not (what and "test" in _request(task).lower()):
                 return _ev("nenhuma", f"o revisor só achou isto no nome de um teste, não no código: {c['criterio']}",
                            faltou=True)
         if not found:

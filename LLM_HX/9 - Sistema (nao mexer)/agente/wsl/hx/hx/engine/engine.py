@@ -337,38 +337,41 @@ class Engine:
             t = self.store.get_task(t["parent_id"]) if t.get("parent_id") else {}
         return False
 
+    def project_lock(self, project_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(project_id, asyncio.Lock())
+
     async def external_delivery(self, task_id: str, base: str, by: str) -> dict:
-        """Um patch do orquestrador já foi commitado para esta tarefa: junta a evidência e conclui."""
+        """Um patch do orquestrador já foi commitado para esta tarefa: junta a evidência e conclui.
+        Quem chama segura a trava do projeto (project_lock) desde antes do patch: sem ela, a volta atrás de outra
+        tarefa apagaria o patch antes da conferência."""
         t = self.store.get_task(task_id)
         if not t:
             raise ValueError("tarefa não encontrada")
         project = self.store.get_project(t["project_id"])
-        async with self._locks.setdefault(project["id"], asyncio.Lock()):
-            t = self.store.get_task(task_id) or t
-            if t["status"] in (RUNNING, WAITING_APPROVAL):
-                raise ValueError("a tarefa ainda está executando")
-            root = Path(project["path"])
-            verify = await run_verification(root, self.sandbox, timeout=self.cfg.limits.max_command_seconds)
-            summary = f"patch aplicado por {by}"
-            specialty = self.router.classify(t, project)["specialty"]
-            before = await self._unproven(t, root)
-            proof = await self._proof(t, project, root, base, summary, specialty, verify, antes=before)
-            commit = await gitops.checkpoint(root, f"hx: evidência da entrega [{task_id}]")
-            files = set(await gitops.changed_files(root, base)) | set(before["files"] if before else [])
-            base = before["base"] if before else base
-            result = {"summary": summary, "files": sorted(files),
-                      "diff_stat": await gitops.diff_stat(root, base), "commit": commit, "base": base,
-                      "verification": verify.as_dict(), "executor": "orquestrador", "model": by,
-                      "attempt": int(t.get("attempts") or 0), "tokens_local": 0, "evidencia": proof}
-            proven = proof["nivel"] != "nenhuma"
-            self.store.update_task(task_id, status=DONE if proven else REVIEW,
-                                   review_status=None if proven else "sem_evidencia",
-                                   result=json.dumps(result, ensure_ascii=False), error=None, finished_at=time.time())
-            for key in ("feedback", "executor"):
-                self.store.set_setting(f"{key}:{task_id}", "")
-            self.audit.record(by, "tarefa.entrega_externa", task_id, details={"nivel": proof["nivel"]})
-            self.bus.publish("tarefa", f"{'concluída' if proven else 'sem prova ainda'}: {t['title']}",
-                             project_id=project["id"], task_id=task_id)
+        if t["status"] in (RUNNING, WAITING_APPROVAL):
+            raise ValueError("a tarefa ainda está executando")
+        root = Path(project["path"])
+        verify = await run_verification(root, self.sandbox, timeout=self.cfg.limits.max_command_seconds)
+        summary = f"patch aplicado por {by}"
+        specialty = self.router.classify(t, project)["specialty"]
+        before = await self._unproven(t, root)
+        proof = await self._proof(t, project, root, base, summary, specialty, verify, antes=before)
+        commit = await gitops.checkpoint(root, f"hx: evidência da entrega [{task_id}]")
+        files = set(await gitops.changed_files(root, base)) | set(before["files"] if before else [])
+        base = before["base"] if before else base
+        result = {"summary": summary, "files": sorted(files),
+                  "diff_stat": await gitops.diff_stat(root, base), "commit": commit, "base": base,
+                  "verification": verify.as_dict(), "executor": "orquestrador", "model": by,
+                  "attempt": int(t.get("attempts") or 0), "tokens_local": 0, "evidencia": proof}
+        proven = proof["nivel"] != "nenhuma"
+        self.store.update_task(task_id, status=DONE if proven else REVIEW,
+                               review_status=None if proven else "sem_evidencia",
+                               result=json.dumps(result, ensure_ascii=False), error=None, finished_at=time.time())
+        for key in ("feedback", "executor"):
+            self.store.set_setting(f"{key}:{task_id}", "")
+        self.audit.record(by, "tarefa.entrega_externa", task_id, details={"nivel": proof["nivel"]})
+        self.bus.publish("tarefa", f"{'concluída' if proven else 'sem prova ainda'}: {t['title']}",
+                         project_id=project["id"], task_id=task_id)
         self._wake.set()
         return self.store.get_task(task_id) or t
 

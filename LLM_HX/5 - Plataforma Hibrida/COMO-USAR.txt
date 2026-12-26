@@ -134,8 +134,9 @@ As peças:
 ---------------------------------------------------------------------
  O QUE PODE IR PARA A NUVEM
 ---------------------------------------------------------------------
- Configurações -> "Uso da nuvem" (todos os projetos) ou aba Projetos,
- coluna "uso da nuvem" (só aquele projeto):
+ Configurações -> "Uso da nuvem" (o geral) ou aba Projetos,
+ coluna "uso da nuvem" (só aquele projeto; "Igual ao geral" segue
+ o de Configurações):
    Automático         segue o orquestrador principal
    Só no computador   nada sai daqui; o projeto nem aparece para o
                       Claude ou o Codex
@@ -145,7 +146,8 @@ As peças:
    Híbrido            pedido difícil começa na nuvem
    Nuvem primeiro     a nuvem planeja e revisa; aqui executa
  Projeto "sensível" ou "secreto" é sempre só no computador. Escolher o
- modelo local no Chat também prende aquele pedido ao computador.
+ modelo local no Chat também prende aquele pedido, e os arquivos
+ anexados a ele, ao computador.
 
 
 ---------------------------------------------------------------------

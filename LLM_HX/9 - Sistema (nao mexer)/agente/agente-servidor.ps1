@@ -177,6 +177,11 @@ if (-not $createdNew) {
     exit 1
 }
 if ($DonoPid -and (Get-Process -Name llama-server,llama-bench -ErrorAction SilentlyContinue)) { exit 24 }
+# Sobra de uma janela antiga na porta do agente: sai antes da trava, que recusa qualquer llama-server carregado.
+foreach ($leftover in (Get-AgLlamaProcs $port).Agent) {
+    Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $leftover.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
+}
 try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' }
 catch {
     if ($DonoPid) { exit 24 }
@@ -188,7 +193,6 @@ try {
 if (-not $DonoPid) { $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)" }
 $procs = Get-AgLlamaProcs $port
 if ($DonoPid -and (@($procs.Agent).Count + @($procs.Other).Count)) { exit 24 }
-foreach ($leftover in $procs.Agent) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }   # sobra de uma janela antiga
 if (@($procs.Other).Count -gt 0) {
     Write-Host 'ATENCAO: tem um modelo de chat aberto (atalhos de "1 - Texto"). Feche a janela dele:' -ForegroundColor Yellow
     Write-Host '         a placa de video aguenta um modelo por vez.' -ForegroundColor Yellow

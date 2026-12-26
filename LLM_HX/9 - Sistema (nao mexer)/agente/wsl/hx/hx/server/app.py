@@ -45,7 +45,7 @@ from ..security.audit import AuditLog
 from ..security.policy import CommandPolicy
 from ..security.redact import redact
 from ..store import Store
-from ..tools_api import HxTools
+from ..tools_api import SO_LOCAL_ANEXO, HxTools
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -425,8 +425,11 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                                                          str(b.get("classification") or "interno"),
                                                          b.get("orchestrator") or None)
                 project_id = project["id"]
+                # anexo de um pedido local não aparece para a nuvem, nem num pedido futuro
+                local = plat.orch.fontes().get(b.get("orchestrator") or "") == "local"
+                quem = SO_LOCAL_ANEXO if local else "usuario"
                 for uid in uploads:
-                    attached.append((await E.attachments.attach_upload(project, uid, "usuario"))["name"])
+                    attached.append((await E.attachments.attach_upload(project, uid, quem))["name"])
             res = await plat.orch.start(msg, project_id, b.get("orchestrator") or None,
                                         new_project_name=b.get("project_name") or None,
                                         classification=str(b.get("classification") or "interno"))

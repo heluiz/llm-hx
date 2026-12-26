@@ -261,7 +261,7 @@ class OrchestratorManager:
         parts = [ORCHESTRATOR_GUIDE, self._executor_note()]
         if project:
             parts.append(f"Projeto: {project['name']} (id {project['id']}, classificação {project['classification']}).")
-            note = self.engine.attachments.orchestrator_note(self.engine.attachments.list(project["id"]), project)
+            note = self.engine.attachments.orchestrator_note(self.tools.anexos(project["id"]), project)
             if note:
                 parts.append(note)
         if handoff_from:
@@ -463,7 +463,11 @@ class OrchestratorManager:
             if not paradas_aqui or any(t["status"] in (READY, RUNNING, WAITING_APPROVAL) for t in tasks) \
                     or any(r["status"] in (RUNNING, WAITING_MODEL) for r in self.store.list_orch_runs(project["id"], 30)):
                 continue
-            await self._rescue(project, paradas_aqui[0])
+            task = paradas_aqui[0]
+            try:
+                await self._rescue(project, task)
+            except Exception as exc:  # noqa: BLE001 - projeto com defeito (pasta apagada) não trava os outros
+                self.engine.needs_human(task["id"], f"Não consegui preparar uma nova tentativa: {str(exc)[:500]}")
 
     async def _rescue(self, project: dict, task: dict) -> None:
         key = f"resgate:{task['id']}"

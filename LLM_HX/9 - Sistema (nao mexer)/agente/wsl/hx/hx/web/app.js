@@ -555,7 +555,7 @@ RENDER.projects = async () => {
   const modos = (await GET('/api/settings')).nuvem_modos;
   $('#projects-table').innerHTML = '<tr><th>nome</th><th>classificação</th><th>tarefas</th><th>concluídas</th><th>pasta</th><th>criado</th><th>uso da nuvem</th><th></th></tr>' +
     S.projects.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.classification)}</td><td>${p.tarefas}</td><td>${p.concluidas}</td><td class="mono small">${esc(p.path)}</td><td>${ago(p.created_at)}</td>
-    <td><select data-nuvem="${esc(p.id)}" ${p.nuvem_travado ? 'disabled' : ''}>${modos.map((m) => `<option value="${esc(m.id)}" ${m.id === (p.nuvem_travado ? 'so_local' : p.nuvem_modo) ? 'selected' : ''}>${esc(m.nome)}</option>`).join('')}</select><div class="small">${esc((modos.find((m) => m.id === p.nuvem_efetivo) || {}).frase || '')}</div></td>
+    <td><select data-nuvem="${esc(p.id)}" ${p.nuvem_travado ? 'disabled' : ''}>${modos.map((m) => `<option value="${esc(m.id)}" ${m.id === (p.nuvem_travado ? 'so_local' : p.nuvem_modo) ? 'selected' : ''}>${m.id === 'automatico' ? 'Igual ao geral (Ajustes)' : esc(m.nome)}</option>`).join('')}</select><div class="small">${esc((modos.find((m) => m.id === p.nuvem_efetivo) || {}).frase || '')}</div></td>
     <td><button class="btn small" data-pick="${esc(p.id)}">abrir</button></td></tr>`).join('');
   const runs = await GET('/api/orchestrator-runs');
   $('#orch-runs-table').innerHTML = '<tr><th>quando</th><th>orquestrador</th><th>papel</th><th>status</th><th>tokens (origem)</th><th>custo est.</th><th>pedido</th></tr>' +

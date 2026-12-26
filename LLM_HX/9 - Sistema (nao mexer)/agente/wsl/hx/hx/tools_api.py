@@ -13,6 +13,7 @@ import asyncio
 import functools
 import inspect
 import json
+import os
 import re
 import time
 from contextvars import ContextVar
@@ -21,6 +22,7 @@ from typing import Any
 
 from .agents.registry import agent_states
 from .agents.tools import t_list_dir, t_read_file
+from .attachments import FOLDER as ATTACH_FOLDER
 from .attachments import AttachmentError
 from .engine import engine as engine_mod
 from .engine import gitops
@@ -33,6 +35,7 @@ from .store import DONE, FINAL_STATES, REVIEW, RUNNING, WAITING_APPROVAL
 
 # ligada quando quem chama a ferramenta está fora do computador (MCP ou orquestrador de nuvem em processo)
 EXTERNO: ContextVar[bool] = ContextVar("hx_externo", default=False)
+SO_LOCAL_ANEXO = "usuario:so_local"  # quem mandou o anexo junto de um pedido ao modelo local
 RECUSA = ("este trabalho fica só no computador (projeto sensível/secreto, modo 'Só no computador' ou pedido feito "
           "ao modelo local): não é acessível pelo Claude, pelo Codex nem pelo MCP")
 
@@ -108,10 +111,22 @@ class HxTools:
         t = self.store.get_task(task_id)
         return not t or not self.engine.is_local_only(t)
 
+    def anexos(self, project_id: str) -> list[dict]:
+        """Os anexos do projeto; para quem está fora, sem os que vieram num pedido só local."""
+        return [a for a in self.engine.attachments.list(project_id)
+                if not (EXTERNO.get() and a.get("created_by") == SO_LOCAL_ANEXO)]
+
+    def _anexos_ocultos(self, project_id: str) -> set[str]:
+        return {a["name"] for a in self.engine.attachments.list(project_id)} - \
+            {a["name"] for a in self.anexos(project_id)}
+
     def estado(self, project_id: str, max_chars: int = 12000) -> dict:
         """Estado do projeto; para quem está fora, sem as tarefas e decisões que ficam só no computador."""
         snap = self.engine.snapshot(project_id, max_chars)
         if EXTERNO.get():
+            if "anexos" in snap:
+                visiveis = {f"{ATTACH_FOLDER}/{a['name']}" for a in self.anexos(project_id)}
+                snap["anexos"] = [a for a in snap["anexos"] if a["caminho"] in visiveis]
             snap["tarefas"] = [t for t in snap["tarefas"] if self._visivel(t["id"])]
             ocultas = {(d["title"], d["content"][:400]) for d in self.store.list_memory(project_id, "decisao", limit=200)
                        if str(d.get("source") or "").startswith("so_local:")}
@@ -243,11 +258,16 @@ class HxTools:
         p = self._project(project)
         root = Path(p["path"])
         ctx = self.engine._ctx(root, {}, p, {"id": "orq"}, asyncio.Event())  # noqa: SLF001
-        return {"arquivos": await t_list_dir(ctx, path, depth)}
+        ocultos = tuple(f"{n} (" for n in self._anexos_ocultos(p["id"]))
+        lista = await t_list_dir(ctx, path, depth)
+        return {"arquivos": "\n".join(x for x in lista.split("\n") if not (ocultos and x.strip().startswith(ocultos)))}
 
     async def read_file(self, project: str, path: str, start_line: int = 1, max_lines: int = 200) -> dict:
         p = self._project(project)
         root = Path(p["path"])
+        alvo = os.path.realpath(os.path.join(root, path))
+        if alvo in {os.path.realpath(root / ATTACH_FOLDER / n) for n in self._anexos_ocultos(p["id"])}:
+            raise PermissionError(RECUSA)
         ctx = self.engine._ctx(root, {}, p, {"id": "orq"}, asyncio.Event())  # noqa: SLF001
         text = await t_read_file(ctx, path, start_line, min(int(max_lines or 200), 400))
         return {"conteudo": self._cloud_text(text, p, 30000)}
@@ -289,7 +309,7 @@ class HxTools:
         mgr = self.engine.attachments
         return {"pasta": "anexos/", "anexos": [
             {"id": a["id"], "nome": a["name"], "caminho": mgr.rel(a), "tipo": a["kind"], "detalhe": a.get("detail"),
-             "tamanho": a["size"], "sha256": a["sha256"]} for a in mgr.list(p["id"])]}
+             "tamanho": a["size"], "sha256": a["sha256"]} for a in self.anexos(p["id"])]}
 
     async def read_attachment(self, project: str, name: str, max_side: int = 1568) -> dict:
         """Ficha do anexo para o orquestrador. Imagem: a própria imagem (reduzida) na chave _imagem,
@@ -300,6 +320,8 @@ class HxTools:
             a = mgr.get(p["id"], name)
         except AttachmentError as exc:
             raise ValueError(str(exc)) from exc
+        if a["id"] not in {x["id"] for x in self.anexos(p["id"])}:
+            raise PermissionError(RECUSA)
         out: dict[str, Any] = {"nome": a["name"], "caminho": mgr.rel(a), "tipo": a["kind"], "detalhe": a.get("detail"),
                                "tamanho": a["size"], "sha256": a["sha256"]}
         if level_rank(p["classification"]) >= level_rank("sensivel"):
@@ -337,6 +359,8 @@ class HxTools:
         if classification not in ("publico", "interno", "pessoal", "sensivel", "secreto"):
             classification = "interno"
         p = await self.engine.create_project(name, description, classification, orchestrator=by)
+        if engine_mod.SO_LOCAL.get():  # nasce de um pedido local: nome e descrição também ficam aqui
+            self.store.set_setting(f"nuvem.modo:{p['id']}", "so_local")
         return {"id": p["id"], "nome": p["name"], "classificacao": p["classification"]}
 
     async def create_tasks(self, project: str, tasks: list[dict[str, Any]], by: str = "orquestrador",
@@ -421,6 +445,14 @@ class HxTools:
                 raise ValueError("a tarefa ainda está executando: espere ou cancele antes do patch")
         if len(patch) > 400_000:
             raise ValueError("patch grande demais: divida em partes")
+        lock = self.engine.project_lock(p["id"])
+        if lock.locked():
+            raise ValueError("há uma tarefa executando neste projeto: se ela falhar, o projeto volta atrás e o patch se "
+                             "perderia. Espere com hx_wait (ou cancele a tarefa) e mande de novo")
+        async with lock:
+            return await self._apply_patch(p, root, patch, message, by, task_id)
+
+    async def _apply_patch(self, p: dict, root: Path, patch: str, message: str, by: str, task_id: str) -> dict:
         jail = PathJail(root)
         for path in set(re.findall(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", patch, re.M)):
             if path != "/dev/null":
