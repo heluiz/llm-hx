@@ -46,12 +46,15 @@ TESTES_JS = [{"regra": f"dobro de {n}", "codigo": f"test('d', () => {{ assert.eq
              for n in (1, 2, 3)]
 
 
-def modelo(executor, testes=None, criterios=None):
+def modelo(executor, testes=None, criterios=None, arbitro=lambda teste: "teste_correto"):
     """Um cenário: o mesmo modelo faz o executor, o autor dos testes e o revisor."""
     def run(prompt, step, msgs):
         system = msgs[0]["content"]
         if "testes independentes" in system:
-            return ("text", json.dumps({"testes": testes}))
+            return ("text", json.dumps({"testes": testes(prompt) if callable(testes) else testes}))
+        if "árbitro" in system:
+            return ("text", json.dumps({"entrada_e_esperado": "-", "o_que_o_pedido_diz": "-",
+                                        "veredito": arbitro(prompt)}))
         if "revisor" in system and "## Entrega" in prompt:
             return ("text", json.dumps({"analise": "ok", "criterios": criterios}))
         return executor(prompt, step, msgs)
@@ -62,14 +65,29 @@ def devolvido(primeira, depois):
     return lambda prompt, step, msgs: (depois if "teste independente" in prompt else primeira)(prompt, step, msgs)
 
 
+ja_certo = {"agora": False}
 ERRADO = script(write("calc.py", dobro(3)), FIM)
 SCENARIOS = {
     "indep": modelo(script(write("calc.py", dobro(2)), FIM), TESTES_PY),
     "conserta": modelo(devolvido(ERRADO, script(write("calc.py", dobro(2)), FIM)), TESTES_PY),
     "teima": modelo(ERRADO, TESTES_PY),
+    # código certo e um teste que contradiz o pedido: o árbitro descarta só esse
+    "teste_ruim": modelo(script(write("calc.py", dobro(2)), FIM),
+                         [*TESTES_PY[:2], {"regra": "dobro de 3 é 9", "codigo": "def test_r():\n    assert dobro(3) == 9"}],
+                         arbitro=lambda teste: "teste_errado" if "== 9" in teste else "teste_correto"),
+    "sem_arbitro": modelo(script(write("calc.py", dobro(2)), FIM),
+                          [*TESTES_PY[:2], {"regra": "dobro de 3 é 9", "codigo": "def test_r():\n    assert dobro(3) == 9"}],
+                          arbitro=lambda teste: "não sei"),
+    "traduz": modelo(script(write("calc.py", dobro(2)), FIM),
+                     testes=lambda prompt: TESTES_PY if "## Atenção" in prompt else
+                     [{"regra": "r", "codigo": f"def test_x():\n    assert calc.double({n}) == {2 * n}"} for n in (1, 2, 3)]),
+    # na primeira vez não há teste que preste; na segunda o agente vê que está certo e não muda nada
+    "ja_certo": modelo(lambda prompt, step, msgs: (script(FIM) if "Confira a entrega" in prompt else
+                                                   script(write("calc.py", dobro(2)), FIM))(prompt, step, msgs),
+                       testes=lambda prompt: TESTES_PY if ja_certo["agora"] else TESTES_PY[4:]),
     "js": modelo(script(write("calc.mjs", "export function dobro(x) { return x * 2; }\n"), FIM), TESTES_JS),
     "comentario": modelo(script(write("calc.py", "# dobro\n" + dobro(2)), FIM), TESTES_PY),
-    "doc": modelo(script(write("LEIA.md", "# Uso\n\nRode com   python3 app.py\n"), FIM),
+    "doc": modelo(script(write("LEIA.md", "# Uso\n\nRode **com**   `python3 app.py`\n"), FIM),
                   criterios=[{"criterio": "diz como rodar", "trecho": "Rode com python3 app.py",
                               "arquivo": "LEIA.md", "atende": True}]),
     "inventa": modelo(script(write("LEIA.md", "# Uso\n"), FIM),
@@ -158,6 +176,47 @@ async def test_continuou_falhando_fica_em_revisao_sem_prova(env):
     assert "x * 3" in (Path(p["path"]) / "calc.py").read_text()  # o trabalho não é desfeito
     assert not list(Path(p["path"]).glob("tests/test_hx_*"))
     clean(p["path"])
+
+
+async def test_arbitro_descarta_teste_que_contradiz_o_pedido(env):
+    eng, store, fake = env
+    p, t = await run(eng, "teste-ruim", "teste_ruim")
+    assert t["status"] == DONE and t["attempts"] == 1, (t["error"], t["result"])
+    assert "dobro de 3 é 9" not in proof(t)["itens"] and "dobro de 3 é 9" in proof(t)["motivo"]
+    assert "== 9" not in next(Path(p["path"]).glob("tests/test_hx_*.py")).read_text()
+    pedidos = [r for r in fake.requests if "árbitro" in r["messages"][0]["content"]]
+    assert len(pedidos) == 1 and pedidos[0]["chat_template_kwargs"]["enable_thinking"] is True
+    assert "x * 2" not in pedidos[0]["messages"][1]["content"].split("## Fim da saída")[0]
+
+
+async def test_nome_traduzido_pelo_modelo_e_pedido_de_novo(env):
+    eng, _, fake = env
+    _, t = await run(eng, "traduz", "traduz")
+    assert t["status"] == DONE and proof(t)["nivel"] == "testes_independentes", t["result"]
+    asked = [r for r in fake.requests if "testes independentes" in r["messages"][0]["content"]]
+    assert len(asked) == 2 and "exatamente assim: dobro" in asked[1]["messages"][1]["content"]
+
+
+async def test_segunda_chance_sem_mudanca_confere_a_entrega_que_ja_existe(env):
+    eng, _, _ = env
+    ja_certo["agora"] = False
+    p, t = await run(eng, "ja-certo", "ja_certo", files={"calc.py": "def dobro(x):\n    return 0\n"})
+    assert t["status"] == REVIEW and proof(t)["nivel"] == "nenhuma"
+    original = json.loads(t["result"])["base"]
+    (Path(p["path"]) / "outra.txt").write_text("de outra tarefa")  # o projeto andou no meio
+    await gitops.checkpoint(Path(p["path"]), "outra tarefa")
+    ja_certo["agora"] = True
+    eng.retry(t["id"], "Confira a entrega")
+    t = await eng.wait(t["id"], timeout=90)
+    result = json.loads(t["result"])
+    assert t["status"] == DONE and t["attempts"] == 1 and proof(t)["nivel"] == "testes_independentes", t
+    assert result["base"] == original and "calc.py" in result["files"] and "outra.txt" not in result["files"]
+
+
+async def test_sem_veredito_do_arbitro_o_teste_continua_valendo(env):
+    eng, _, _ = env
+    _, t = await run(eng, "sem-arbitro", "sem_arbitro")
+    assert t["status"] == REVIEW and "dobro de 3" in proof(t)["motivo"]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="sem node")

@@ -12,7 +12,7 @@ para este pedido" (privacidade) e "local é o meu padrão" (economia, com socorr
 | Modo | Quem começa | Nuvem | Orçamento |
 |---|---|---|---|
 | `so_local` | local | nunca | 0 |
-| `economico` | local | só para destravar tarefa que falhou nos testes | 10% |
+| `economico` | local | só para destravar tarefa parada, depois de uma segunda chance no computador | 10% |
 | `local_contingencia` | local | também se o orquestrador local falhar | 100% |
 | `hibrido` | pela complexidade do pedido | sim | 100% |
 | `nuvem_primeiro` | nuvem | sim | 100% |
@@ -33,5 +33,15 @@ fica entre cerca de 58% e 92%. A literatura mostra regras simples empatando com 
 `02-pesquisa-e-matriz.md`). O histórico serve só de veto: o modelo é evitado numa especialidade quando até a
 estimativa otimista (limite superior de Wilson) fica abaixo de 50%. Queda do servidor não conta contra o modelo.
 
-**Consequências.** Quem não escolheu nada mantém o comportamento de antes: principal local vira
-`local_contingencia`, principal de nuvem vira `nuvem_primeiro`.
+**Consequências.** Quem não escolheu nada fica no `automatico`, que segue o orquestrador principal: principal de
+nuvem vira `nuvem_primeiro`; principal local vira `local_contingencia`, mas sem mandar tarefa parada à nuvem,
+porque isso ninguém autorizou. Tarefa criada pelo Claude ou pelo Codex pode voltar para eles.
+
+- Projeto novo criado a partir de um pedido local nasce `so_local`.
+- O OpenCode fala pelo MCP, então fica fora de pedido privado mesmo com modelo local.
+- Tarefa parada antes de o resgate existir fica como está. Tarefa criada pelo MCP espera 10 minutos, porque quem
+  pediu ainda pode estar revisando. Projeto de benchmark não é resgatado.
+
+**Limite conhecido.** Num projeto já aberto à nuvem, um pedido local esconde as tarefas e as decisões que criou,
+mas os arquivos que ele gravou continuam no projeto e um pedido de nuvem posterior pode lê-los. Para isolar tudo,
+use `so_local` no projeto.

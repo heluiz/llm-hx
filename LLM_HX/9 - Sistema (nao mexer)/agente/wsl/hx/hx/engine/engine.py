@@ -351,9 +351,12 @@ class Engine:
             verify = await run_verification(root, self.sandbox, timeout=self.cfg.limits.max_command_seconds)
             summary = f"patch aplicado por {by}"
             specialty = self.router.classify(t, project)["specialty"]
-            proof = await self._proof(t, project, root, base, summary, specialty, verify)
+            before = await self._unproven(t, root)
+            proof = await self._proof(t, project, root, base, summary, specialty, verify, antes=before)
             commit = await gitops.checkpoint(root, f"hx: evidência da entrega [{task_id}]")
-            result = {"summary": summary, "files": await gitops.changed_files(root, base),
+            files = set(await gitops.changed_files(root, base)) | set(before["files"] if before else [])
+            base = before["base"] if before else base
+            result = {"summary": summary, "files": sorted(files),
                       "diff_stat": await gitops.diff_stat(root, base), "commit": commit, "base": base,
                       "verification": verify.as_dict(), "executor": "orquestrador", "model": by,
                       "attempt": int(t.get("attempts") or 0), "tokens_local": 0, "evidencia": proof}
@@ -368,6 +371,17 @@ class Engine:
                              project_id=project["id"], task_id=task_id)
         self._wake.set()
         return self.store.get_task(task_id) or t
+
+    async def _unproven(self, task: dict, root: Path) -> dict | None:
+        """A entrega desta tarefa que ficou no projeto sem prova (a nova conferência vale para ela também)."""
+        try:
+            r = json.loads(task.get("result") or "{}")
+        except ValueError:
+            return None
+        if (r.get("evidencia") or {}).get("nivel") != "nenhuma" or not r.get("base") or not r.get("files"):
+            return None
+        code, _ = await gitops.git(root, "cat-file", "-e", f"{r['base']}^{{commit}}")
+        return r if code == 0 else None
 
     async def _proof(self, task: dict, project: dict, root: Path, base: str, summary: str, specialty: str,
                      verify, **kw: Any) -> dict:
@@ -558,6 +572,7 @@ class Engine:
                 self.bus.publish("tarefa", f"executando: {task['title']}", project_id=project["id"], task_id=task_id)
                 await gitops.ensure_repo(root, self.cfg.projects_dir)
                 feedback = self.store.get_setting(f"feedback:{task_id}", "") or ""
+                before = await self._unproven(task, root)
                 last_error = ""
                 start_attempt = int(task.get("attempts") or 0) + 1
                 max_att = int(task.get("max_attempts") or self.cfg.limits.max_attempts)
@@ -629,7 +644,7 @@ class Engine:
                     proof: dict[str, Any] = {}
                     if ok:
                         proof = await self._proof(task, project, root, base, res.summary, route.specialty, verify,
-                                                  cancel=cancel, testes=tests, run_id=run_id,
+                                                  cancel=cancel, testes=tests, run_id=run_id, antes=before,
                                                   pode_devolver=tests is None and attempt < max_att)
                         if cancel.is_set():
                             self.store.set_setting(f"cancelar:{task_id}", "")
@@ -666,8 +681,11 @@ class Engine:
                                                       and self.autonomy != "autonomo")
                         review_status = "sem_evidencia" if not proven else "pendente" if needs_review else None
                         proof = {k: proof[k] for k in ("nivel", "motivo", "itens")}
+                        if before:
+                            files = sorted({*files, *before["files"]})
+                            stat = await gitops.diff_stat(root, before["base"])
                         result = {"summary": res.summary, "files": files, "diff_stat": stat, "commit": commit,
-                                  "base": base, "verification": verify.as_dict() if verify else None,
+                                  "base": before["base"] if before else base, "verification": verify.as_dict() if verify else None,
                                   "executor": route.executor, "model": route.model, "attempt": attempt,
                                   "tokens_local": res.prompt_tokens + res.completion_tokens, "evidencia": proof}
                         self.store.update_task(task_id, status=REVIEW if needs_review else DONE,

@@ -168,9 +168,11 @@ function Get-AgModels {
             try { $tunedObj = Get-Content -Path $tunedPath -Raw | ConvertFrom-Json } catch { $tunedObj = $null }
         }
         $meta = Get-AgModelInfo $modelFolder.Name
-        # Qwen4: a tabela de n-gramas (10,7 GB) fica no SSD, fora da RAM
+        # Qwen4: a tabela de n-gramas (10,7 GB) fica no SSD, fora da RAM. O leitor de imagens fica na RAM.
+        $eyes = Get-ChildItem -Path $modelFolder.FullName -Filter 'mmproj*.gguf' -File | Select-Object -First 1
         $loadGb = $totalBytes / 1GB
         if ($meta.Preset -like 'qwen4*') { $loadGb = [math]::Max(0, $loadGb - 10.7) }
+        if ($eyes) { $loadGb += $eyes.Length / 1GB }
         $found += [pscustomobject]@{
             Dir = $modelFolder.Name; File = $mainFile; SizeGb = [math]::Round($totalBytes / 1GB, 1)
             CargaGb = [math]::Round($loadGb, 1)
@@ -180,11 +182,21 @@ function Get-AgModels {
     return $found
 }
 
+# RAM que o modelo ocupa sem o cache de conversas. O +3 GB (contexto e folga) vem de medida: o APEX ocupou
+# 9 a 10,5 GB, e a conta da 9,8.
+function Get-AgRamNeedGb($Model, [double]$VramGb) { return [math]::Max(0, $Model.CargaGb - $VramGb) + 3 }
+
+# Cache de conversas (--cache-ram): cresce ate o limite do config.json, mas deixa 2,5 GB livres para o Windows.
+function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {
+    if (($FreeGb -le 0) -or ($MaxMiB -le 0)) { return $MaxMiB }
+    return [int][math]::Min($MaxMiB, [math]::Max(256, ($FreeGb - $NeedGb - 2.5) * 1024))
+}
+
 # Modelo que nao cabe na RAM fica lento e deixa o PC sem memoria. Decide so com o que recebe (testavel).
-# RAM necessaria = o que o modelo carrega - VRAM + 2 GB (contexto e folga). Sem medida (0), nao mexe.
+# Sem medida (0), nao mexe.
 function Select-AgModeloPorRam($Models, $Escolhido, [double]$RamGb, [double]$VramGb, [string[]]$Reservas, [bool]$PodeTrocar) {
     $result = [pscustomobject]@{ Modelo = $Escolhido; Aviso = '' }
-    $needGb = $Escolhido.CargaGb - $VramGb + 2
+    $needGb = Get-AgRamNeedGb $Escolhido $VramGb
     if (($RamGb -le 0) -or ($VramGb -le 0) -or ($needGb -le $RamGb)) { return $result }
     $lack = 'Falta RAM para {0}: precisa de {1:N1} GB livres e ha {2:N1} GB.' -f $Escolhido.Dir, $needGb, $RamGb
     if (-not $PodeTrocar) {
@@ -193,7 +205,7 @@ function Select-AgModeloPorRam($Models, $Escolhido, [double]$RamGb, [double]$Vra
     }
     foreach ($name in $Reservas) {
         $spare = $Models | Where-Object { $_.Dir -eq $name } | Select-Object -First 1
-        if ($spare -and (($spare.CargaGb - $VramGb + 2) -le $RamGb)) {
+        if ($spare -and ((Get-AgRamNeedGb $spare $VramGb) -le $RamGb)) {
             $result.Modelo = $spare
             $result.Aviso = "$lack Usando a reserva $($spare.Dir)."
             return $result

@@ -491,7 +491,9 @@ class OrchestratorManager:
         erro = str(task.get("error") or (runs[0].get("error") if runs else "") or "sem detalhes")
         if "local" not in feitas:
             self.store.set_setting(key, " ".join([*feitas, "local"]))
-            pedido = ("Ainda não há prova de que funciona: escreva testes automatizados que comprovem o pedido e rode-os."
+            pedido = ("Ainda não há prova de que a entrega atende o pedido. Confira ponto por ponto e corrija o que faltar. "
+                      "Se for código, inclua testes automatizados e rode-os, a não ser que o pedido proíba. "
+                      "Se já estiver tudo certo, termine sem mudar nada."
                       if task.get("review_status") == "sem_evidencia" else "Tente uma abordagem diferente.")
             self.engine.retry(task["id"], f"Segunda chance. {pedido}\nO que aconteceu antes:\n{erro[-3000:]}",
                               by="resgate",

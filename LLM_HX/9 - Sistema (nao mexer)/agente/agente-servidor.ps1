@@ -139,11 +139,14 @@ $tplPaths = Get-AgTemplatePaths $model
 $tplState = Get-AgTemplateState $model
 function Get-StartArgs {
     $startArgs = @($baseArgs)
+    $freeMiB = $null
+    try { $freeMiB = [int]((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
+    if ($freeMiB -and ($vramGb -gt 0)) {
+        $startArgs[[array]::IndexOf($startArgs, '--cache-ram') + 1] = "$(Get-AgCacheRamMiB ($freeMiB / 1024) (Get-AgRamNeedGb $model $vramGb) $cacheRamMiB)"
+    }
     if ($tplState -eq 'corrigido') { $startArgs += @('--chat-template-file', $tplPaths.Jinja) }
     if ($tunedLoadMode) {
         # Modo "RAM" so se houver memoria livre agora (NinjaTrader aberto pode estar usando); senao fica no mmap.
-        $freeMiB = $null
-        try { $freeMiB = [int]((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
         if (($null -eq $freeMiB) -or ($freeMiB -ge $ramNeedMiB)) { $startArgs += @('--load-mode', $tunedLoadMode) }
     }
     return ,$startArgs

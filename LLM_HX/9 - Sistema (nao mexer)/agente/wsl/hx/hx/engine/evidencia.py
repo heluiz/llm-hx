@@ -76,11 +76,16 @@ async def _weakened(root: Path, base: str, ws: Workspace, changes: list[tuple[st
 
 async def coletar(engine, task: dict, project: dict, root: Path, base: str, resumo: str, especialidade: str,
                   verify, cancel: asyncio.Event | None = None, testes: dict | None = None,
-                  pode_devolver: bool = False, run_id: str = "") -> dict[str, Any]:
+                  pode_devolver: bool = False, run_id: str = "", antes: dict | None = None) -> dict[str, Any]:
     """{nivel, motivo, itens}. Extras: "falha" (a tentativa não vale) e "retorno" + "testes" (teste
-    independente falhou: devolver uma vez ao executor, sem desfazer o trabalho)."""
+    independente falhou: devolver uma vez ao executor, sem desfazer o trabalho).
+    `antes`: entrega desta tarefa que ficou sem prova. Vale a soma das duas, contra o código original."""
     ws = Workspace(root, engine.sandbox)
     changes = await gitops.changes(root, base)
+    if antes:
+        mine = {p for _, p in changes} | set(antes["files"])
+        base = antes["base"]
+        changes = [c for c in await gitops.changes(root, base) if c[1] in mine]
     passed = bool(verify and verify.ran and verify.passed)
     if verify and verify.ran and not verify.passed:
         return _ev("nenhuma", "os testes do projeto falharam")
@@ -157,15 +162,18 @@ class _Asker:
     def __init__(self, engine, task: dict, project: dict, cancel: asyncio.Event | None, run_id: str):
         self.engine, self.task, self.project, self.cancel, self.run_id = engine, task, project, cancel, run_id
 
-    async def __call__(self, system: str, user: str, schema: dict, max_tokens: int) -> dict:
+    async def __call__(self, system: str, user: str, schema: dict, max_tokens: int, thinking: bool = False) -> dict:
         reg = self.engine.registry
         ep, model = reg.resolve(None)
-        extra = {"chat_template_kwargs": model_profile(model).thinking_kwargs(False),
+        profile = model_profile(model)
+        samp = profile.sampling(True, "geral") if thinking else {}
+        temperature = float(samp.pop("temperature", 0.6)) if thinking else 0.2
+        extra = {**samp, "chat_template_kwargs": profile.thinking_kwargs(thinking),
                  "response_format": {"type": "json_schema", "json_schema": {"name": "resposta", "schema": schema}}}
         async with reg.slot(ep):
             call = asyncio.ensure_future(reg.client(ep).chat(
                 model, [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                temperature=0.2, max_tokens=max_tokens, extra=extra))
+                temperature=temperature, max_tokens=max_tokens, extra=extra))
             stop = asyncio.ensure_future((self.cancel or asyncio.Event()).wait())
             try:
                 await asyncio.wait({call, stop}, return_when=asyncio.FIRST_COMPLETED)
@@ -191,6 +199,11 @@ def _array(item: dict[str, str], lo: int, hi: int, extra: dict | None = None) ->
             "items": {"type": "object", "properties": props, "required": list(props)}, **(extra or {})}
 
 
+def _flat(text: str) -> str:
+    """Só o texto: o modelo costuma copiar o trecho sem as marcas do Markdown e com outra quebra de linha."""
+    return " ".join(re.sub(r"[`*_>#|]", "", text).split())
+
+
 async def _review(ask: _Asker, task: dict, files: dict[str, str], what: str) -> dict[str, Any]:
     schema = {"type": "object", "required": ["analise", "criterios"], "properties": {
         "analise": {"type": "string", "maxLength": 800},
@@ -204,9 +217,9 @@ async def _review(ask: _Asker, task: dict, files: dict[str, str], what: str) -> 
         items = list(data["criterios"])
         if not items:
             return _ev("nenhuma", "a revisão não apontou nenhum critério")
-        flat = {p: " ".join(t.split()) for p, t in files.items()}
+        flat = {p: _flat(t) for p, t in files.items()}
         for c in items:
-            quote = " ".join(str(c.get("trecho") or "").split())
+            quote = _flat(str(c.get("trecho") or ""))
             if c.get("atende") is not True:
                 return _ev("nenhuma", f"a revisão diz que não atende: {c.get('criterio')}")
             if len(quote) < 3 or quote not in flat.get(str(c.get("arquivo")), ""):
@@ -312,6 +325,25 @@ def _broken_test(python: bool, code: int, output: str, name: str) -> bool:
     return bool(frame and name in frame.group(1))
 
 
+async def _contradicts(ask: _Asker, task: dict, source: str, output: str) -> bool:
+    """O teste que falhou contradiz o pedido? Medido com o modelo local em 26/12/2026: cerca de 1 em cada 5
+    testes gerados está errado; com raciocínio o árbitro separa quase todos, sem raciocínio não."""
+    schema = {"type": "object", "required": ["entrada_e_esperado", "o_que_o_pedido_diz", "veredito"], "properties": {
+        "entrada_e_esperado": {"type": "string", "maxLength": 300},
+        "o_que_o_pedido_diz": {"type": "string", "maxLength": 300},
+        "veredito": {"type": "string", "enum": ["teste_correto", "teste_errado"]}}}
+    try:
+        data = await ask(
+            "Um teste falhou. Você é o árbitro: decida se o TESTE está de acordo com o pedido, sem supor nada sobre o "
+            "código. Refaça a conta do valor esperado a partir do pedido. Se o teste exige algo que o pedido não diz "
+            "ou contradiz, ele está errado.",
+            f"## Pedido\n{_request(task)}\n\n## Teste\n{source}\n\n## Fim da saída\n{output[-300:]}", schema, 4000,
+            thinking=True)
+        return data["veredito"] == "teste_errado"
+    except Exception:  # noqa: BLE001 - sem árbitro o teste vale: na dúvida, a tarefa não é dada como certa
+        return False
+
+
 async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, ws: Workspace,
                        changes: list[tuple[str, str]], code: list[str], saved: dict | None,
                        pode_devolver: bool, cancel: asyncio.Event | None) -> dict[str, Any]:
@@ -324,6 +356,7 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
     header: list[str] = []
     listing: list[str] = []
     used: set[str] = set()
+    public: set[str] = set()
     for i, path in enumerate(p for p in code if p not in deleted):
         source = await ws.cat(path) or ""
         if python:
@@ -335,11 +368,13 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
             if "." in mod:
                 package, _, leaf = mod.rpartition(".")
                 header.append(f"from {package} import {leaf}")
+            public.update(re.sub(r"^(class|async) ", "", n).split("(")[0].split(":")[0] for n in names)
             listing.append(f"Módulo {mod} ({path}):\n  " + "\n  ".join(names))
         else:
             js = _js_names(source)
             if not js:
                 continue
+            public.update(n for n, _ in js)
             header += [f"import * as _m{i} from {json.dumps('../' + path)};",
                        f"const m{i} = {{ ..._m{i}.default, ..._m{i} }};"]
             stem = re.sub(r"\W", "_", posixpath.basename(path).rsplit(".", 1)[0])
@@ -351,6 +386,7 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
     if not listing:
         return _ev("nenhuma", "não há função pública para testar nos arquivos mudados")
 
+    prep = _py_test if python else _js_test
     if saved is None:
         schema = {"type": "object", "required": ["testes"],
                   "properties": {"testes": _array({"regra": "200", "codigo": "1500"}, 3, 8)}}
@@ -358,23 +394,32 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
                "importados (use modulo.funcao ou funcao) e o pytest também" if python else
                "cada 'codigo' é UMA chamada test('nome', () => { ... }) do node:test com assert (node:assert/strict). "
                "test, assert e os nomes abaixo já estão importados")
+        exact = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, sorted(public))) + r")(?!\w)")
+        user = f"## Pedido\n{_request(task)}\n\n## Nomes públicos\n" + "\n".join(listing)[:8000]
+        raw: list[tuple[str, str]] = []
         try:
-            data = await ask(
-                "Escreva testes independentes para um pedido. Você não vê o código: teste só o que o PEDIDO diz, "
-                f"usando os nomes públicos informados. Escreva de 3 a 8 testes curtos; {how}. Sem rede.",
-                f"## Pedido\n{_request(task)}\n\n## Nomes públicos\n" + "\n".join(listing)[:8000], schema, 2500)
-            raw = [(str(t["regra"]), str(t["codigo"])) for t in data["testes"]][:8]
+            for _ in range(2):  # o modelo às vezes traduz o nome da função: pede de novo uma vez
+                data = await ask(
+                    "Escreva testes independentes para um pedido. Você não vê o código: teste só o que o PEDIDO diz, "
+                    "usando os nomes públicos informados, copiados letra por letra (não traduza nem invente nomes). "
+                    f"Escreva de 3 a 8 testes curtos; {how}. Sem rede.", user, schema, 2500)
+                raw = [(str(t["regra"]), str(t["codigo"])) for t in data["testes"]
+                       if exact.search(str(t["codigo"])) and prep(str(t["codigo"]), 0)][:8]
+                if len(raw) >= 2:
+                    break
+                user += ("\n\n## Atenção\nSua resposta anterior não serviu. Todo teste precisa de assert e de usar um "
+                         "destes nomes, exatamente assim: " + ", ".join(sorted(public))[:1000])
         except Exception as exc:  # noqa: BLE001 - modelo fora ou resposta torta: não derruba a tarefa
             return _ev("nenhuma", f"não consegui escrever os testes independentes: {str(exc)[:200]}")
-        saved = {"testes": raw, "falharam": []}
+        saved = {"testes": raw, "falharam": [], "descartados": []}
 
     if python:
         head = ["import pathlib", "import sys", "_raiz = pathlib.Path(__file__).resolve().parents[1]",
                 "sys.path[:0] = [str(_raiz), str(_raiz / 'src')]", "import pytest", *header]
-        ext, prep = ".py", _py_test
+        ext = ".py"
     else:
         head = ["import test from 'node:test';", "import assert from 'node:assert/strict';", *header]
-        ext, prep = ".test.mjs", _js_test
+        ext = ".test.mjs"
     head_text = "\n".join(head) + "\n\n"
     short = re.sub(r"\W", "", task["id"].split("_")[-1])[:8]
     tmp = f".hx/evidencia-{short}"
@@ -392,9 +437,13 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
     try:
         await gitops.git(root, "add", "-A", check=True)
         _, tree = await gitops.git(root, "write-tree", check=True)
-        extract = " && ".join(
-            f"mkdir -p {tmp}/{side} && git -c 'safe.directory=*' archive {shlex.quote(ref)} | tar -x -C {tmp}/{side}"
-            for side, ref in (("novo", tree.strip()), ("base", base)))
+        # os dois lados só diferem no que esta tarefa mudou (outra tarefa pode ter entrado no projeto no meio)
+        copy = "git -c 'safe.directory=*' archive {} | tar -x -C " + tmp
+        extract = " && ".join(f"mkdir -p {tmp}/{side} && {copy.format(tree.strip())}/{side}" for side in ("novo", "base"))
+        extract += "".join(f" && rm -f {shlex.quote(f'{tmp}/base/{p}')}" for s, p in changes if s == "A")
+        old = [shlex.quote(p) for s, p in changes if s != "A"]
+        if old:
+            extract += f" && {copy.format(' '.join([shlex.quote(base), '--', *old]))}/base"
         r = await engine.sandbox.shell(f"set -o pipefail; rm -rf {tmp} && {extract}", root, timeout=120,
                                        label="verificacao")
         if r.exit_code != 0:
@@ -404,7 +453,7 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
                 await ws.write(f"{tmp}/{side}/hx_plugin.py", _PLUGIN, allow_protected=True)
         for i, (rule, source) in enumerate(saved["testes"]):
             body = prep(source, i)
-            if not body:
+            if not body or i in saved["descartados"]:
                 continue
             name = f"tests/test_hx_t{i}{ext}"
             for side in ("novo", "base"):
@@ -418,6 +467,14 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
             elif (await run("base", name))[0] != 0:
                 base_failed = True
 
+        confirmed: list[tuple[int, str, str, str]] = []
+        for item in failed:
+            if item[0] in saved["falharam"] or not await _contradicts(ask, task, item[2], item[3]):
+                confirmed = [item]  # um teste confirmado já basta; os outros são julgados se ainda falharem
+                break
+            saved["descartados"].append(item[0])
+        failed = confirmed
+        valid = [v for v in valid if v[0] not in saved["descartados"]]
         if failed:
             _, rule, body, output = failed[0]
             saved["falharam"] = [i for i, *_ in failed]
@@ -440,7 +497,8 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
         if (await run("novo", final))[0] != 0:
             return _ev("nenhuma", "os testes independentes não passam quando rodam juntos", items)
         await ws.write(final, text)
-        return _ev("testes_independentes", "testes escritos só pelo pedido passaram e falhavam antes",
-                   [*items, final])
+        out = "; ".join(saved["testes"][i][0] for i in saved["descartados"])
+        return _ev("testes_independentes", "testes escritos só pelo pedido passaram e falhavam antes"
+                   + (f" (descartados por contradizer o pedido: {out})" if out else ""), [*items, final])
     finally:
         await engine.sandbox.shell(f"rm -rf {tmp}", root, timeout=60, label="verificacao")

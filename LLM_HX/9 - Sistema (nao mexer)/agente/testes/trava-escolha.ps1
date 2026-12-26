@@ -44,7 +44,7 @@ try {
     }
     $found = @(Get-AgModels)
     Assert (($found[0].SizeGb -eq 0.3) -and ($found[0].File.Name -eq 'm-00001-of-00002.gguf')) 'tamanho soma os shards (sem o mmproj)'
-    Assert ($found[0].CargaGb -eq 0) 'Qwen4: a tabela de n-gramas nao conta como RAM'
+    Assert ($found[0].CargaGb -eq 0.1) 'Qwen4: conta o leitor de imagens, nao a tabela de n-gramas'
 
     $list = @(@{Dir='grande'; CargaGb=33}, @{Dir='apex'; CargaGb=17}, @{Dir='q36'; CargaGb=21} | ForEach-Object { [pscustomobject]$_ })
     $spares = @('nao-baixado', 'apex', 'q36')
@@ -58,6 +58,10 @@ try {
     Assert (($r.Modelo.Dir -eq 'grande') -and ($r.Aviso -like '*mantido*')) 'escolha explicita: so avisa'
     $r = Select-AgModeloPorRam $list $list[0] 0 8 $spares $true
     Assert (($r.Modelo.Dir -eq 'grande') -and -not $r.Aviso) 'sem medida de RAM: nao mexe'
+    Assert ((Get-AgCacheRamMiB 30 10 3400) -eq 3400) 'cache: RAM sobrando usa o limite do config'
+    Assert ((Get-AgCacheRamMiB 13.5 10 3400) -eq 1024) 'cache: encolhe para deixar 2,5 GB livres'
+    Assert ((Get-AgCacheRamMiB 9 10 3400) -eq 256) 'cache: minimo'
+    Assert ((Get-AgCacheRamMiB 0 10 3400) -eq 3400) 'cache: sem medida usa o config'
     Write-Host 'TUDO OK'
 } finally {
     if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force }

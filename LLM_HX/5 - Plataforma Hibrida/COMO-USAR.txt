@@ -132,6 +132,34 @@ As peças:
 
 
 ---------------------------------------------------------------------
+ O QUE PODE IR PARA A NUVEM
+---------------------------------------------------------------------
+ Configurações -> "Uso da nuvem" (todos os projetos) ou aba Projetos,
+ coluna "uso da nuvem" (só aquele projeto):
+   Automático         segue o orquestrador principal
+   Só no computador   nada sai daqui; o projeto nem aparece para o
+                      Claude ou o Codex
+   Econômico          a nuvem só destrava tarefa que falhou de novo
+   Computador, nuvem  começa aqui; a nuvem ajuda se falhar
+     de reserva
+   Híbrido            pedido difícil começa na nuvem
+   Nuvem primeiro     a nuvem planeja e revisa; aqui executa
+ Projeto "sensível" ou "secreto" é sempre só no computador. Escolher o
+ modelo local no Chat também prende aquele pedido ao computador.
+
+
+---------------------------------------------------------------------
+ QUANDO UMA TAREFA ESTÁ PRONTA DE VERDADE
+---------------------------------------------------------------------
+ A tarefa só fica "concluída" com prova conferida pela plataforma, e o
+ cartão mostra qual: "testes passaram", "testes criados pelo pedido
+ passaram" ou "revisada, sem testes" (documentos).
+ Sem prova ela tenta de novo sozinha e as outras tarefas continuam.
+ Se mesmo assim não der, o cartão mostra "precisa de você", com o
+ motivo.
+
+
+---------------------------------------------------------------------
  PARAR
 ---------------------------------------------------------------------
  "3-PARADA-DE-EMERGENCIA"  derruba na hora todos os agentes e os
@@ -167,8 +195,8 @@ As peças:
      do pregão). Ligue o modelo; nada se perde.
  Orquestrador "indisponível"    a janela do 1-ABRIR-LLM-HX fechada,
      ou o Claude Code/Codex não está logado no Windows.
- Tarefa "bloqueada"             3 tentativas falharam: veja o erro no
-     cartão e use "repetir" com uma orientação.
+ Tarefa "precisa de você"       ela já tentou de novo sozinha: leia o
+     motivo no cartão e use "repetir" com uma orientação.
 
  Documentação completa (arquitetura, segurança, decisões, testes):
  pasta docs\hibrido do repositório.
