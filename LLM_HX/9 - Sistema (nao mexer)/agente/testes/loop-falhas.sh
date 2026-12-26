@@ -26,6 +26,7 @@ case "$(basename "$PWD")" in
   erro) echo "Error: modelo fora do ar"; exit 1 ;;
   semverif|semtestes) echo x > novo.txt; pronto ;;
   revisa) case "$*" in *"Confer"*) echo 'valor=2' > codigo.txt; echo t > tests/test_spec.py; pronto ;; *) echo 'valor=1' > codigo.txt; pronto ;; esac ;;
+  jafeito) case "$*" in *"Confer"*) echo x >> .agente/conferencias ;; esac; pronto ;;
   revisaruim) case "$*" in *"Confer"*) echo quebrado > codigo.txt; pronto ;; *) echo "bom $RANDOM" > codigo.txt; pronto ;; esac ;;
   apaga) rm -f tests/test_a.py; pronto ;;
   renomeia) git mv tests/test_a.py guardado.txt; pronto ;;
@@ -56,6 +57,7 @@ novo insiste false; corre insiste
 novo anuncia true; corre anuncia
 novo soanuncia true; corre soanuncia
 novo revisa true; corre revisa
+novo jafeito true; corre jafeito
 novo revisaruim '! grep -q quebrado codigo.txt'; corre revisaruim
 novo renomeia true; corre renomeia
 novo alteradepois true; corre alteradepois
@@ -74,6 +76,7 @@ confere semverif 'no semverif RELATORIO.md | grep -q "verificadas (0)"' "relator
 confere semtestes 'no semtestes PLAN.md | grep -q "SEM PROVA: o projeto nao tem testes"' "projeto sem testes: marcada SEM PROVA"
 confere apaga 'grep -q "voltaram: tests/test_a.py" "$B/apaga.log" && [ -f "$B/proj/apaga/tests/test_a.py" ]' "teste apagado volta antes da conferencia"
 confere revisa '[ "$(no revisa codigo.txt)" = "valor=2" ] && [ "$(no revisa PLAN.md | grep -c "^- \[x\]")" = 2 ] && ! no revisa PLAN.md | grep -q PROVA' "a conferencia independente corrige e a tarefa vale"
+confere jafeito '[ "$(no jafeito .agente/conferencias | wc -l)" = 2 ]' "tarefa que ja estava feita tambem passa pela conferencia"
 confere revisaruim 'no revisaruim codigo.txt | grep -q bom && no revisaruim PLAN.md | grep -q "SEM PROVA: a conferencia independente"' "conferencia que nao fecha: fica o trabalho bom, avisado, e a fila segue"
 confere renomeia '[ -f "$B/proj/renomeia/tests/test_a.py" ]' "teste tirado de tests/ com git mv tambem volta"
 confere apagapara '[ -f "$B/proj/apagapara/tests/test_a.py" ]' "teste apagado numa corrida interrompida volta na seguinte"

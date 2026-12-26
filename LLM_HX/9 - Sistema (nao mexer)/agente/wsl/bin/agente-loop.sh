@@ -279,16 +279,17 @@ conferir() {   # $1 log -> codigo do verificar.sh (0 se o projeto nao tem um)
 # Conferencia independente: quem escreve codigo e testes repete o mesmo engano nos dois. Um agente de contexto limpo
 # escreve testes so pela SPEC e corrige o que achar. 0 = de acordo; 1 = achou algo e nao fechou; 2 = servidor caiu.
 revisar() {   # $1 tarefa
-  local arquivos p i conferiu=0 log="${LOG_AG%-agente.log}-conferencia"
+  local arquivos outras p i conferiu=0 log="${LOG_AG%-agente.log}-conferencia"
   [ "${AGENTE_HX_REVISAO:-1}" = 1 ] && [ -f verificar.sh ] && [ -f "$PROMPT_REVISAO" ] || return 0
   git add -A >/dev/null 2>&1
   "${GITC[@]}" commit -qm "rodada $RODADA: feita, falta conferir - $1" >/dev/null 2>&1
   arquivos="$(git -c core.quotePath=false diff --name-only "$BASE" HEAD | grep -vE '^(PROGRESS|PLAN|RELATORIO)\.md$' | head -40)"
-  [ -n "$arquivos" ] || return 0
+  [ -n "$arquivos" ] || arquivos="(nenhum nesta rodada: o codigo ja estava la)"
+  outras="$(grep -E "$RE_PEND" PLAN.md | grep -vxF -- "$linha" | head -30)"
   BASE="$(git rev-parse HEAD)"   # daqui em diante os testes do primeiro agente tambem contam como ja existentes
   registrar "  passou nos testes do agente; conferindo com outro, de contexto limpo, so pela SPEC"
   p="$(cat "$PROMPT_REVISAO")"
-  p="${p//'{{RODADA}}'/"$RODADA"}"; p="${p//'{{TAREFA}}'/"$1"}"; p="${p//'{{ARQUIVOS}}'/"$arquivos"}"
+  p="${p//'{{RODADA}}'/"$RODADA"}"; p="${p//'{{TAREFA}}'/"$1"}"; p="${p//'{{ARQUIVOS}}'/"$arquivos"}"; p="${p//'{{OUTRAS}}'/"${outras:-(nenhuma)}"}"
   printf '%s\n' "$p" > "$PF"
   guardar_protegidos
   for i in 1 2 3; do   # o modelo local as vezes so anuncia e encerra: isso nao e conferir

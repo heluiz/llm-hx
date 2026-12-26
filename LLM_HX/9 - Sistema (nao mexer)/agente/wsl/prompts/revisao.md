@@ -9,7 +9,8 @@ o mesmo engano nos dois. Confira sem confiar nele.
 
 {{TAREFA}}
 
-Confira SÓ esta tarefa. Se outra parte da SPEC ainda não existe, é de outra tarefa: não a faça.
+Confira SÓ essa tarefa. Estas ainda vão ser feitas por outro agente; NÃO as faça, mesmo que faltem no código:
+{{OUTRAS}}
 
 Arquivos em que ele mexeu:
 {{ARQUIVOS}}
