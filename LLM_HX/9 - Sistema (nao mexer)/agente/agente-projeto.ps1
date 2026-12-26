@@ -203,6 +203,7 @@ switch ($Acao) {
             4 { Write-Host 'Parou no limite de rodadas (config.json, rodadasMaximas). Rode de novo para continuar.' -ForegroundColor Yellow }
             default { Write-Host "O agente saiu com codigo $loopExit. Veja as mensagens acima." -ForegroundColor Yellow }
         }
+        exit $loopExit
     }
     'conversar' {
         Assert-Instalado
@@ -228,12 +229,14 @@ switch ($Acao) {
         $pcFolder = $null
         if ($agentName -eq 'opencode') { $pcFolder = Select-PastaPc ([bool]$routerModel) }
         $oldRouterKey = $env:OPENROUTER_API_KEY
+        $folderOpened = $false
         try {
             if ($pcFolder) {
                 $openArgs = @('-d', $distro, '-u', 'root', '--cd', '~', '-e', "$AgWslKit/bin/agente-pasta.sh", 'abrir', $projName,
                               $pcFolder.Modo, (ConvertTo-AgB64 $pcFolder.Pasta)) + @($pcFolder.Ocultar | ForEach-Object { ConvertTo-AgB64 $_ })
                 $opened = Invoke-Wsl $openArgs
                 if ($opened.Code -ne 0) { throw "Nao consegui liberar a pasta: $($opened.Text)" }
+                $folderOpened = $true
                 $chatArgs += @('--pc', $pcFolder.Modo)
                 Write-Host 'Pasta liberada. O acesso termina quando esta conversa fechar.' -ForegroundColor Green
             }
@@ -253,7 +256,7 @@ switch ($Acao) {
         } finally {
             $env:OPENROUTER_API_KEY = $oldRouterKey
             $ErrorActionPreference = 'Stop'
-            if ($pcFolder) {
+            if ($folderOpened) {   # outra janela pode estar usando a pasta: so fecha quem abriu
                 $closed = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', "$AgWslKit/bin/agente-pasta.sh", 'fechar', $projName)
                 if ($closed.Code -eq 0) { Write-Host 'Acesso a pasta do PC encerrado.' -ForegroundColor Green }
                 else { Write-Host "ATENCAO: o acesso a pasta pode continuar aberto ($($closed.Text)). Para garantir: wsl --terminate $distro" -ForegroundColor Red }

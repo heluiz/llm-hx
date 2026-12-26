@@ -155,18 +155,52 @@ function Get-AgModels {
             Where-Object { ($_.Name -notmatch 'mmproj') -and ($_.Name -notmatch '^mtp') } |
             Sort-Object Length -Descending | Select-Object -First 1
         if (-not $mainFile) { continue }
+        # Modelo dividido (-00001-of-00002): o tamanho e a soma de todos os arquivos.
+        $totalBytes = $mainFile.Length
+        if ($mainFile.Name -match '^(.+)-\d{5}-of-\d{5}\.gguf$') {
+            $shardName = '^' + [regex]::Escape($Matches[1]) + '-\d{5}-of-\d{5}\.gguf$'
+            $totalBytes = (Get-ChildItem -Path $modelFolder.FullName -Filter '*.gguf' -File |
+                Where-Object { $_.Name -match $shardName } | Measure-Object Length -Sum).Sum
+        }
         $tunedObj = $null
         $tunedPath = Join-Path (Join-Path $AgRoot 'tuned') "$($modelFolder.Name).json"
         if (Test-Path $tunedPath) {
             try { $tunedObj = Get-Content -Path $tunedPath -Raw | ConvertFrom-Json } catch { $tunedObj = $null }
         }
         $meta = Get-AgModelInfo $modelFolder.Name
+        # Qwen4: a tabela de n-gramas (10,7 GB) fica no SSD, fora da RAM
+        $loadGb = $totalBytes / 1GB
+        if ($meta.Preset -like 'qwen4*') { $loadGb = [math]::Max(0, $loadGb - 10.7) }
         $found += [pscustomobject]@{
-            Dir = $modelFolder.Name; File = $mainFile; SizeGb = [math]::Round($mainFile.Length / 1GB, 1)
+            Dir = $modelFolder.Name; File = $mainFile; SizeGb = [math]::Round($totalBytes / 1GB, 1)
+            CargaGb = [math]::Round($loadGb, 1)
             Preset = $meta.Preset; Nota = $meta.Nota; Tuned = $tunedObj
         }
     }
     return $found
+}
+
+# Modelo que nao cabe na RAM fica lento e deixa o PC sem memoria. Decide so com o que recebe (testavel).
+# RAM necessaria = o que o modelo carrega - VRAM + 2 GB (contexto e folga). Sem medida (0), nao mexe.
+function Select-AgModeloPorRam($Models, $Escolhido, [double]$RamGb, [double]$VramGb, [string[]]$Reservas, [bool]$PodeTrocar) {
+    $result = [pscustomobject]@{ Modelo = $Escolhido; Aviso = '' }
+    $needGb = $Escolhido.CargaGb - $VramGb + 2
+    if (($RamGb -le 0) -or ($VramGb -le 0) -or ($needGb -le $RamGb)) { return $result }
+    $lack = 'Falta RAM para {0}: precisa de {1:N1} GB livres e ha {2:N1} GB.' -f $Escolhido.Dir, $needGb, $RamGb
+    if (-not $PodeTrocar) {
+        $result.Aviso = "$lack Modelo mantido (vai ficar lento)."
+        return $result
+    }
+    foreach ($name in $Reservas) {
+        $spare = $Models | Where-Object { $_.Dir -eq $name } | Select-Object -First 1
+        if ($spare -and (($spare.CargaGb - $VramGb + 2) -le $RamGb)) {
+            $result.Modelo = $spare
+            $result.Aviso = "$lack Usando a reserva $($spare.Dir)."
+            return $result
+        }
+    }
+    $result.Aviso = "$lack Nenhuma reserva cabe: mantido $($Escolhido.Dir) (vai ficar lento)."
+    return $result
 }
 
 # ---------- molde de conversa (chat template) corrigido

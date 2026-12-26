@@ -1,0 +1,65 @@
+# Teste curto: trava da placa (dois processos) e escolha do modelo pela RAM. Nao toca em C:\LLM nem na GPU.
+#   powershell -NoProfile -ExecutionPolicy Bypass -File trava-escolha.ps1
+$ErrorActionPreference = 'Stop'
+$kit = Split-Path $PSScriptRoot -Parent
+$tmp = Join-Path $env:TEMP ('hxw-teste-' + $PID)
+$env:LOCALAPPDATA = Join-Path $tmp 'local'
+$env:LLMHX_ROOT = Join-Path $tmp 'raiz'
+$lease = Join-Path (Split-Path $kit -Parent) 'gpu-lease.ps1'
+function Assert($Ok, $What) { if (-not $Ok) { throw "FALHOU: $What" }; Write-Host "ok  $What" }
+$holder = $null
+try {
+    . $lease
+    . (Join-Path $kit 'agente-comum.ps1')
+    # o teste nao depende do que esta carregado no PC
+    $script:fakeServer = @()
+    function Get-Process { $script:fakeServer }
+
+    $ready = Join-Path $tmp 'pronto'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $code = "function Get-Process { }; . '$lease'; `$h = Open-HxGpuLease 'x' 'legacy-voice'; Set-Content '$ready' ok; Start-Sleep 60"
+    $holder = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) -PassThru -WindowStyle Hidden
+    for ($i = 0; ($i -lt 100) -and -not (Test-Path $ready); $i++) { Start-Sleep -Milliseconds 200 }
+    $msg = ''
+    try { $h = Open-HxGpuLease 'x' 'legacy-chat'; Close-HxGpuLease $h } catch { $msg = $_.Exception.Message }
+    Assert ($msg -like '*ja esta em uso por a voz*') "segundo processo recusado: $msg"
+    Stop-Process -Id $holder.Id -Force
+    $holder.WaitForExit()
+    $h = Open-HxGpuLease 'x' 'legacy-chat'
+    Assert $h 'trava livre depois de matar o primeiro'
+    Close-HxGpuLease $h
+    $script:fakeServer = @('llama-server')
+    $msg = ''
+    try { $h = Open-HxGpuLease 'x' 'legacy-chat'; Close-HxGpuLease $h } catch { $msg = $_.Exception.Message }
+    Assert ($msg -like '*ja esta carregado*') 'llama-server orfao: recusado'
+    $script:fakeServer = @()
+    $h = Open-HxGpuLease 'x' 'legacy-image'
+    Assert $h 'trava livre depois de Close'
+    Close-HxGpuLease $h
+
+    $dirBig = Join-Path $env:LLMHX_ROOT 'models\qwen4-35b-a3b'
+    New-Item -ItemType Directory -Force -Path $dirBig | Out-Null
+    foreach ($f in @(@('m-00001-of-00002.gguf', 200MB), @('m-00002-of-00002.gguf', 100MB), @('mmproj-F16.gguf', 100MB))) {
+        $s = [IO.File]::Create((Join-Path $dirBig $f[0])); $s.SetLength($f[1]); $s.Dispose()
+    }
+    $found = @(Get-AgModels)
+    Assert (($found[0].SizeGb -eq 0.3) -and ($found[0].File.Name -eq 'm-00001-of-00002.gguf')) 'tamanho soma os shards (sem o mmproj)'
+    Assert ($found[0].CargaGb -eq 0) 'Qwen4: a tabela de n-gramas nao conta como RAM'
+
+    $list = @(@{Dir='grande'; CargaGb=33}, @{Dir='apex'; CargaGb=17}, @{Dir='q36'; CargaGb=21} | ForEach-Object { [pscustomobject]$_ })
+    $spares = @('nao-baixado', 'apex', 'q36')
+    $r = Select-AgModeloPorRam $list $list[0] 30 8 $spares $true
+    Assert (($r.Modelo.Dir -eq 'grande') -and -not $r.Aviso) 'cabe: mantem'
+    $r = Select-AgModeloPorRam $list $list[0] 20 8 $spares $true
+    Assert (($r.Modelo.Dir -eq 'apex') -and ($r.Aviso -like '*reserva apex*')) 'nao cabe: usa a 1a reserva que cabe'
+    $r = Select-AgModeloPorRam $list $list[0] 5 8 $spares $true
+    Assert (($r.Modelo.Dir -eq 'grande') -and ($r.Aviso -like '*Nenhuma reserva*')) 'nada cabe: mantem e avisa'
+    $r = Select-AgModeloPorRam $list $list[0] 20 8 $spares $false
+    Assert (($r.Modelo.Dir -eq 'grande') -and ($r.Aviso -like '*mantido*')) 'escolha explicita: so avisa'
+    $r = Select-AgModeloPorRam $list $list[0] 0 8 $spares $true
+    Assert (($r.Modelo.Dir -eq 'grande') -and -not $r.Aviso) 'sem medida de RAM: nao mexe'
+    Write-Host 'TUDO OK'
+} finally {
+    if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}

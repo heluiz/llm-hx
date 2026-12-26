@@ -11,6 +11,7 @@ param(
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
 . (Join-Path $PSScriptRoot '..\gpu-lease.ps1')
 $cfg = Get-AgConfig
+$autoPick = -not $Dir   # sem -Dir explicito: pode trocar pela reserva se faltar RAM
 if ($DonoPid) {
     $owner = Get-Process -Id $DonoPid -ErrorAction Stop
     if (Get-AgPauseReason) { exit 23 }
@@ -59,10 +60,21 @@ if ($Dir) {
     }
     $answer = Read-Host ('Numero do modelo [Enter = {0}]' -f $defaultPick)
     $pickNum = $defaultPick
-    if ($answer -match '^\s*\d+\s*$') { $pickNum = [int]$answer }
+    if ($answer -match '^\s*\d+\s*$') { $pickNum = [int]$answer; $autoPick = $false }
     if (($pickNum -lt 1) -or ($pickNum -gt $models.Count)) { throw "Opcao invalida: $answer" }
     $model = $models[$pickNum - 1]
 }
+
+# ---------- cabe na RAM? (so ao abrir a janela: nao troca o modelo no meio de uma sessao nem nas religadas)
+$freeRamGb = 0
+try { $freeRamGb = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch { }
+$vramGb = 0
+try { $vramGb = [double](@(& nvidia-smi.exe --query-gpu=memory.total --format=csv,noheader,nounits)[0]) / 1024 } catch { }
+$spareDirs = @('qwen38-35b-a3b-apex', 'qwen36-35b-a3b')
+if ($cfg.modelosReserva) { $spareDirs = @($cfg.modelosReserva) }
+$ramPick = Select-AgModeloPorRam $models $model $freeRamGb $vramGb $spareDirs ($autoPick -and ($cfg.trocarModeloSeFaltarRam -ne $false))
+$model = $ramPick.Modelo
+if ($ramPick.Aviso) { Write-Host $ramPick.Aviso -ForegroundColor Yellow }
 
 # ---------- argumentos (mesma base do run-model.ps1, com contexto do agente; visao se o modelo tiver o leitor)
 $port = [int]$cfg.porta
@@ -141,6 +153,9 @@ if ($Simular) {
     Write-Host "Modelo  : $($model.Dir)  ($($model.SizeGb) GB)"
     Write-Host "Comando : `"$serverExe`" $(ConvertTo-AgArgString (Get-StartArgs))"
     Write-Host "Pasta   : $($model.File.DirectoryName)"
+    $ramTxt = $ramPick.Aviso
+    if (-not $ramTxt) { $ramTxt = '{0:N1} GB livres, {1:N1} GB de VRAM: modelo mantido' -f $freeRamGb, $vramGb }
+    Write-Host "RAM     : $ramTxt"
     $visaoTxt = 'desligada (modelo sem leitor de imagens ou "visao": "desligada" no config.json)'
     if ($mmprojFile) { $visaoTxt = "$($mmprojFile.Name) na CPU, ate $imgTokens tokens por imagem" }
     Write-Host "Visao   : $visaoTxt"
@@ -159,7 +174,12 @@ if (-not $createdNew) {
     exit 1
 }
 if ($DonoPid -and (Get-Process -Name llama-server,llama-bench -ErrorAction SilentlyContinue)) { exit 24 }
-$hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer'
+try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' }
+catch {
+    if ($DonoPid) { exit 24 }
+    Write-Host $_.Exception.Message -ForegroundColor Yellow
+    exit 1
+}
 $srvProc = $null
 try {
 if (-not $DonoPid) { $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)" }
@@ -211,6 +231,11 @@ $cooldownUntil = [datetime]::MinValue
         elseif ($cfg.pausarSeNinjaTraderAberto -and (Get-Process -Name 'NinjaTrader' -ErrorAction SilentlyContinue)) { $reason = 'NinjaTrader aberto' }
         elseif ($now -lt $cooldownUntil) { $reason = ('o modelo caiu varias vezes; nova tentativa as {0:HH:mm}' -f $cooldownUntil) }
 
+        # A trava da placa foi solta na pausa: pega de novo antes de religar (ou espera quem estiver usando).
+        if (-not $reason -and -not $hxGpuLease) {
+            try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' } catch { $reason = $_.Exception.Message }
+        }
+
         $isRunning = ($null -ne $srvProc) -and (-not $srvProc.HasExited)
         if (($null -ne $srvProc) -and $srvProc.HasExited) {
             # caiu sozinho (nao fomos nos que paramos)
@@ -245,6 +270,8 @@ $cooldownUntil = [datetime]::MinValue
                 try { [void]$srvProc.WaitForExit(30000) } catch { }
                 $srvProc = $null
             }
+            Close-HxGpuLease $hxGpuLease   # pausado: imagem, voz ou chat podem usar a placa
+            $hxGpuLease = $null
             $state = "DESLIGADO - $reason"
             $readyShown = $false
             if ($DonoPid) { [Console]::WriteLine("HX_WAIT $reason") }
@@ -298,5 +325,10 @@ $cooldownUntil = [datetime]::MinValue
             Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue
             [void]$srvProc.WaitForExit(5000)
         }
-    } finally { Close-HxGpuLease $hxGpuLease }
+    } finally {
+        if (Get-Command Write-Status -ErrorAction SilentlyContinue) {
+            try { Write-Status 'servidor DESLIGADO - janela do servidor encerrada' 'Yellow' } catch { }
+        }
+        Close-HxGpuLease $hxGpuLease
+    }
 }

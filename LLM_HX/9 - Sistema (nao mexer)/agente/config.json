@@ -6,6 +6,8 @@
     "contexto": 65536,
     "cacheRam": 3400,
     "modeloPadrao": "qwen4-35b-a3b",
+    "modelosReserva": ["qwen38-35b-a3b-apex", "qwen36-35b-a3b"],
+    "trocarModeloSeFaltarRam": true,
     "agentePadrao": "opencode",
     "raciocinio": "padrao",
     "dcp": true,

@@ -218,6 +218,11 @@ if [ -x "$SV/bin/serena" ]; then
       ok "configuracao do Serena em ~/.serena (sem painel web, respostas curtas)"
     fi
   fi
+  # Python: o Serena usa o Pyright ja instalado (sem isso ele procura o uv, que a distro nao tem).
+  # So mexe na linha de fabrica: ajuste seu fica como esta.
+  if [ -f "$HOME_U/.serena/serena_config.yml" ] && [ -x /usr/local/bin/pyright-langserver ]; then
+    sed -i 's|^ls_specific_settings: {}$|ls_specific_settings: {python: {ls_path: /usr/local/bin/pyright-langserver}}|' "$HOME_U/.serena/serena_config.yml"
+  fi
 fi
 
 # ------------------------------------------------------------------ busca na web

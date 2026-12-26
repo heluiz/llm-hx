@@ -98,7 +98,22 @@ parar_agente() {   # o timeout roda o agente num grupo de processos proprio: der
   if [ -n "$AG_PID" ]; then kill -TERM -- "-$AG_PID" 2>/dev/null || kill -TERM "$AG_PID" 2>/dev/null; fi
   return 0
 }
-trap 'parar_agente; registrar "loop interrompido (janela fechada ou Ctrl+C)"; exit 130' INT TERM HUP
+MARCA=""
+limpar_rodada() {   # derruba o que o agente deixou rodando (ate com setsid/nohup), pela marca no ambiente
+  local d pid n=0
+  [ -n "$MARCA" ] || return 0
+  for d in /proc/[0-9]*; do
+    pid="${d#/proc/}"
+    [ "$pid" != "$$" ] && [ -O "$d" ] || continue
+    grep -qzxF -- "AGENTE_HX_RODADA=$MARCA" "$d/environ" 2>/dev/null || continue
+    # o SearXNG e dividido com as conversas de outros projetos e se desliga sozinho
+    grep -qaE 'searx\.webapp|agente-searxng' "$d/cmdline" 2>/dev/null && continue
+    kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
+  done
+  [ $n -gt 0 ] && registrar "  $n processo(s) deixado(s) na rodada foram encerrados"
+  return 0
+}
+trap 'parar_agente; limpar_rodada; registrar "loop interrompido (janela fechada ou Ctrl+C)"; exit 130' INT TERM HUP
 
 # ---------------------------------------------------------------- ferramentas
 if [ ! -f "$PROMPT_MODELO" ]; then erro "nao achei $PROMPT_MODELO (rode o instalador de novo)"; exit 2; fi
@@ -435,8 +450,10 @@ while :; do
   rm -f "$SINAL"
   guardar_protegidos
   inicio=$SECONDS
-  rodar_agente "$PF" "$LOG_AG"
+  MARCA="$$-$seq_total"
+  AGENTE_HX_RODADA="$MARCA" rodar_agente "$PF" "$LOG_AG"
   cod=$?
+  limpar_rodada
   restaurar_protegidos
   concluiu=0
   if sinal_de_conclusao; then concluiu=1; fi
@@ -449,8 +466,9 @@ while :; do
   [ $cod -eq 124 ] && registrar "  o agente estourou o limite de $MINUTOS min nesta rodada"
 
   if [ -f verificar.sh ]; then
-    timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
+    AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
     vcod=$?
+    limpar_rodada
   else
     echo "(projeto sem verificar.sh)" > "$LOG_VF"
     vcod=0
