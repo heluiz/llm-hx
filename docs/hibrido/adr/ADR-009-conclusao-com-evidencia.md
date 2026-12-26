@@ -61,3 +61,9 @@ O revisor local às vezes aceita uma linha parecida no lugar do que falta. Por i
 
 **Limite conhecido.** Item esquecido que o pedido descreve sem citar nome de opção ou função depende do revisor e dos
 testes gerados, que juntos ainda deixam passar cerca de 1 em cada 5.
+
+**Quando os testes que já existiam falhavam e passaram** com a mudança, sem o agente mexer neles, isso já é a prova:
+não se gera outros. Fica só o revisor de item faltando.
+
+**Custo medido** (APEX, 8 pedidos sem testes, um de cada vez): antes, 350 s e 155 mil tokens locais, todos os códigos
+certos e nenhum com prova. Agora, os 8 certos e com prova, em cerca do dobro do tempo.

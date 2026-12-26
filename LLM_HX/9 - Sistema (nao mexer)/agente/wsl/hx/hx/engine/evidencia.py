@@ -116,7 +116,11 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
                 seen.update(retorno=f"{MISSING}\n{seen['motivo']}",
                             testes={"testes": [], "falharam": [], "descartados": []})
             return seen
-        ev = await _independent(engine, ask, task, root, base, ws, changes, code, testes, pode_devolver, cancel)
+        if passed and not weak and not tests and "config" not in kinds.values() and \
+                await _fixed(engine, task, root, base, changes, verify.command, cancel):
+            ev = _ev("testes", "os testes do projeto falhavam antes e passaram com a mudança", [verify.command])
+        else:
+            ev = await _independent(engine, ask, task, root, base, ws, changes, code, testes, pode_devolver, cancel)
         proven = ev["nivel"] != "nenhuma"
         if proven or (passed and tests and not weak and not ev.get("reprovou")):
             # teste mostra se o que existe está certo; o revisor mostra o que ficou faltando. O teste escrito pelo
@@ -131,8 +135,8 @@ async def coletar(engine, task: dict, project: dict, root: Path, base: str, resu
                                 testes=ev.get("testes") or {"testes": [], "falharam": [], "descartados": []})
                 return seen
             if proven:
-                path, text = ev["arquivo"]
-                await ws.write(path, text)
+                if "arquivo" in ev:
+                    await ws.write(*ev["arquivo"])
                 return ev
             if seen["nivel"] == "nenhuma":
                 return seen
@@ -255,7 +259,7 @@ def _flat(text: str) -> str:
 async def _review(ask: _Asker, task: dict, files: dict[str, str], what: str) -> dict[str, Any]:
     """Confere a entrega contra o pedido. Sem `what`, é código já testado: só procura item que ficou faltando."""
     schema = {"type": "object", "required": ["analise", "criterios"], "properties": {
-        "analise": {"type": "string", "maxLength": 800},
+        "analise": {"type": "string", "maxLength": 800 if what else 300},
         "criterios": _array({"criterio": "200", "trecho": "300", "arquivo": "200", "atende": "bool"}, 1, 8)}}
     body = "\n\n".join(f"### arquivo: {p}\n{t[:12000]}" for p, t in files.items())[:36000]
     try:
@@ -264,25 +268,33 @@ async def _review(ask: _Asker, task: dict, files: dict[str, str], what: str) -> 
             (f"Confira se {what} atende o pedido. Para cada critério do pedido diga se atende e copie em 'trecho', "
              "letra por letra, o pedaço do arquivo que prova." if what else
              "Os testes já rodaram e passaram (deles você vê só os nomes): não avalie testes, estilo nem qualidade. "
-             "Procure só item do pedido que ficou FALTANDO. Para cada coisa que o pedido manda o código ou os documentos fazerem, copie em "
-             "'trecho', letra por letra, a linha do arquivo que faz aquilo. Marque atende=false só se não existir."),
+             "Procure só item do pedido que ficou FALTANDO. Para cada coisa que o pedido manda o código ou os "
+             "documentos fazerem, copie em 'trecho', letra por letra, a linha do arquivo que faz aquilo. Marque atende=false só se não existir."),
             f"## Pedido\n{_request(task)}\n\n## Entrega\n{body}", schema, 1500)
         items = list(data["criterios"])
         if not items:
             return _ev("nenhuma", "a revisão não apontou nenhum critério")
         flat = {p: _flat(t) for p, t in files.items()}
+        found = 0
         for c in items:
+            about_tests = "test" in str(c.get("criterio")).lower()
+            if about_tests and not what:
+                continue  # se os testes passam, a plataforma já mediu
             # linha a linha: o modelo junta linhas que no arquivo não estão coladas
             quote = [q for q in map(_flat, str(c.get("trecho") or "").splitlines()) if q.strip(". ")]
             if c.get("atende") is not True:
                 return _ev("nenhuma", f"a revisão diz que não atende: {c.get('criterio')}", faltou=True)
-            where = flat.get(str(c.get("arquivo")), "")
+            where = flat.get(str(c.get("arquivo"))) or (" ".join(flat.values()) if not what else "")
             if len("".join(quote)) < 3 or any(q not in where for q in quote):
-                return _ev("nenhuma", f"a revisão citou um trecho que não existe na entrega: {c.get('criterio')}",
-                           faltou=True)
-            if kind(str(c["arquivo"])) == "teste" and "test" not in str(c.get("criterio")).lower():
+                if not what:  # código testado: "não mexa no arquivo X" não tem linha para citar
+                    continue
+                return _ev("nenhuma", f"a revisão citou um trecho que não existe na entrega: {c.get('criterio')}")
+            found += 1
+            if kind(str(c["arquivo"])) == "teste":
                 return _ev("nenhuma", f"o revisor só achou isto no nome de um teste, não no código: {c['criterio']}",
                            faltou=True)
+        if not found:
+            return _ev("nenhuma", "a revisão não citou nenhum trecho que exista na entrega")
     except Exception as exc:  # noqa: BLE001 - modelo fora ou resposta torta: fica sem prova
         return _ev("nenhuma", f"não consegui revisar: {str(exc)[:200]}")
     return _ev("revisada", f"o revisor local conferiu {what}", [str(c["criterio"]) for c in items])
@@ -408,6 +420,36 @@ async def _contradicts(ask: _Asker, request: str, source: str, output: str) -> b
         return False
 
 
+async def _sides(engine, root: Path, base: str, changes: list[tuple[str, str]], tmp: str) -> str:
+    """Copia o projeto para tmp/novo e tmp/base; devolve o erro, se houver. Os dois lados só diferem no que esta
+    tarefa mudou (outra tarefa pode ter entrado no projeto no meio)."""
+    await gitops.git(root, "add", "-A", check=True)
+    _, tree = await gitops.git(root, "write-tree", check=True)
+    copy = "git -c 'safe.directory=*' archive {} | tar -x -C " + tmp
+    extract = " && ".join(f"mkdir -p {tmp}/{side} && {copy.format(tree.strip())}/{side}" for side in ("novo", "base"))
+    extract += "".join(f" && rm -f {shlex.quote(f'{tmp}/base/{p}')}" for s, p in changes if s == "A")
+    old = [shlex.quote(p) for s, p in changes if s != "A"]
+    if old:
+        extract += f" && {copy.format(' '.join([shlex.quote(base), '--', *old]))}/base"
+    r = await engine.sandbox.shell(f"set -o pipefail; rm -rf {tmp} && {extract}", root, timeout=120, label="verificacao")
+    return "" if r.exit_code == 0 else r.output[-300:] or "erro ao copiar"
+
+
+async def _fixed(engine, task: dict, root: Path, base: str, changes: list[tuple[str, str]], command: str,
+                 cancel: asyncio.Event | None) -> bool:
+    """Os testes que já existiam falhavam no código de antes e passam agora? Os dois lados rodam na mesma cópia:
+    dependência que só existe na pasta do projeto faria os dois falharem, e isso não conta."""
+    tmp = ".hx/evidencia-" + re.sub(r"\W", "", task["id"].split("_")[-1])[:8]
+    try:
+        if await _sides(engine, root, base, changes, tmp):
+            return False
+        codes = [(await engine.sandbox.shell(command, root / tmp / side, timeout=TEST_TIMEOUT, label="verificacao",
+                                             cancel=cancel)).exit_code for side in ("novo", "base")]
+        return codes[0] == 0 and codes[1] not in (0, 124)
+    finally:
+        await engine.sandbox.shell(f"rm -rf {tmp}", root, timeout=60, label="verificacao")
+
+
 async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, ws: Workspace,
                        changes: list[tuple[str, str]], code: list[str], saved: dict | None,
                        pode_devolver: bool, cancel: asyncio.Event | None) -> dict[str, Any]:
@@ -509,19 +551,9 @@ async def _independent(engine, ask: _Asker, task: dict, root: Path, base: str, w
         return r.exit_code, r.output
 
     try:
-        await gitops.git(root, "add", "-A", check=True)
-        _, tree = await gitops.git(root, "write-tree", check=True)
-        # os dois lados só diferem no que esta tarefa mudou (outra tarefa pode ter entrado no projeto no meio)
-        copy = "git -c 'safe.directory=*' archive {} | tar -x -C " + tmp
-        extract = " && ".join(f"mkdir -p {tmp}/{side} && {copy.format(tree.strip())}/{side}" for side in ("novo", "base"))
-        extract += "".join(f" && rm -f {shlex.quote(f'{tmp}/base/{p}')}" for s, p in changes if s == "A")
-        old = [shlex.quote(p) for s, p in changes if s != "A"]
-        if old:
-            extract += f" && {copy.format(' '.join([shlex.quote(base), '--', *old]))}/base"
-        r = await engine.sandbox.shell(f"set -o pipefail; rm -rf {tmp} && {extract}", root, timeout=120,
-                                       label="verificacao")
-        if r.exit_code != 0:
-            return _ev("nenhuma", f"não consegui preparar os testes independentes: {r.output[-300:]}")
+        error = await _sides(engine, root, base, changes, tmp)
+        if error:
+            return _ev("nenhuma", f"não consegui preparar os testes independentes: {error}")
         if python:
             for side in ("novo", "base"):
                 await ws.write(f"{tmp}/{side}/hx_plugin.py", _PLUGIN, allow_protected=True)

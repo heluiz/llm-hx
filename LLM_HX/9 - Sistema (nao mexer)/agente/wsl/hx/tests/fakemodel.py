@@ -52,10 +52,10 @@ class FakeModel:
         m = re.search(r"\[cenario:([\w-]+)\]", prompt)
         name = m.group(1) if m else "padrao"
         step = sum(1 for x in msgs if x.get("role") == "assistant")
-        review = re.search(r"## Entrega\n### arquivo: (.+)\n\s*(.+)", prompt)
+        review = re.search(r"### arquivo: ((?!test_).+)\n\s*(.+)", prompt.partition("## Entrega")[2])
         if self.revisor and review and "revisor" in str(msgs[0].get("content")):
             action: Action = ("text", json.dumps({"analise": "ok", "criterios": [
-                {"criterio": "pedido (testes)", "trecho": review[2], "arquivo": review[1], "atende": True}]}))
+                {"criterio": "pedido", "trecho": review[2], "arquivo": review[1], "atende": True}]}))
         else:
             action = self.scenarios[name](prompt, step, msgs)
         delay = 0

@@ -224,6 +224,15 @@ async def test_teste_do_proprio_agente_nao_esconde_item_que_falta(env, cenario, 
     assert t["status"] == REVIEW and proof(t)["nivel"] == "nenhuma" and motivo in proof(t)["motivo"], t
 
 
+async def test_teste_que_ja_existia_e_falhava_dispensa_os_gerados(env):
+    eng, _, fake = env
+    antes = {"calc.py": dobro(3), "test_c.py": PROPRIO}
+    p, t = await run(eng, "existia", "indep", files=antes)
+    assert t["status"] == DONE and proof(t)["nivel"] == "testes" and "falhavam antes" in proof(t)["motivo"], t
+    assert not any("testes independentes" in r["messages"][0]["content"] for r in fake.requests)
+    clean(p["path"])
+
+
 async def test_sem_testes_gerados_vale_o_teste_do_agente_mais_o_revisor(env):
     eng, _, _ = env
     _, t = await run(eng, "sem-gerados", "sem_gerados")
