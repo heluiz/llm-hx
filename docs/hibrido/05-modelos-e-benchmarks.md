@@ -198,6 +198,49 @@ Consumo durante estas medidas (214 amostras): processo do modelo com 10,7 a 13,0
 
 O Qwen4 oficial não entrou: ele pede 18 GB de RAM livres e havia 13,3. Com menos que isso, o servidor usa a reserva.
 
+### Conversa longa e modo sozinho: OpenCode × Qwen Code, no Predator (26/12/2026)
+
+Modelo `qwen38-35b-a3b-apex`, contexto de 65.536, sem nuvem, **uma corrida por linha** (diferenças pequenas podem ser só
+variação). "Antes" é o commit `e679d89`.
+
+*Conversa de 21 turnos* com regras, mudança de ideia, 14 lotes de registros, dois códigos e prova de memória (28 itens),
+reabrindo o programa a cada turno:
+
+| Agente | Versão | Nota | Tempo | O que aconteceu |
+|---|---|---|---|---|
+| OpenCode | antes | não terminou | — | laço: 10 resumos seguidos sem avançar |
+| OpenCode | nova, sem DCP (padrão) | 27/28 | 454 s | 3 resumos; memória 9/9 |
+| OpenCode | nova, com DCP | 26/28 | 518 s | texto interno do DCP em 2 respostas |
+| Qwen Code | antes | não terminou | — | um resumo saiu errado e apagou a memória toda |
+| Qwen Code | nova, 1ª versão | 28/28 | 850 s | memória 9/9, mas relia tudo a cada turno |
+| Qwen Code | nova, com o cache corrigido (padrão) | 26/28 | 610 s | memória 9/9; errou só o prefixo pedido nos dois códigos |
+
+*Modo sozinho* (tarefas grandes `g1` e `g3`, testes ocultos), **sem** a conferência independente:
+
+| Tarefa | Agente | Antes | Nova |
+|---|---|---|---|
+| g1 | OpenCode | 671 s, 10/10 | 472 s, 9/10 |
+| g1 | Qwen Code | 433 s, 10/10 | 589 s, 10/10 |
+| g3 | OpenCode | 442 s, 5/5 | não medido |
+| g3 | Qwen Code | 315 s, 5/5 | 350 s, 2 funções erradas |
+
+Nas duas corridas com erro, o loop marcou tudo como verificado: o agente repetiu o engano no código e nos testes dele. Por
+isso existe a conferência independente (`wsl/prompts/revisao.md`). Aplicada aos 3 erros reais, achou e corrigiu 2; custa de
+2 a 4 minutos por tarefa. A bateria completa **com** ela (g1, g3, web e NinjaScript) não terminou: faltou RAM no PC.
+
+*Contexto e velocidade do APEX* (senhas escondidas no texto; geração em tokens/s):
+
+| Tokens lidos | `-c 65536` | `-c 131072` |
+|---|---|---|
+| 8,6 mil | 4/4, 45,2 | 4/4, 43,8 |
+| 43,7 mil | 3/4, 41,8 | 3/4, 39,8 |
+| 68 mil | não cabe | 4/4, 36,5 |
+| 100 mil | não cabe | 4/4, 31,6 |
+| 128 mil | não cabe | 4/4, 28,4 |
+
+O contexto de 131.072 usa a mesma VRAM (6,9 GB) e cerca de 2 GB a mais de RAM. Com o agente aberto, a RAM livre caiu a
+458 MB e o modelo teve de ser desligado: fica em 65.536 neste PC.
+
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
 Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon
