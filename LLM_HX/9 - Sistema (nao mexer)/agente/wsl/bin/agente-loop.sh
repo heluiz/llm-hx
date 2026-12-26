@@ -136,6 +136,12 @@ if [ ${#_prot[@]} -gt 0 ] && [ -n "$(git status --porcelain -- "${_prot[@]}")" ]
   "${GITC[@]}" commit -qm "ajustes manuais no plano/especificacao" -- "${_prot[@]}" >/dev/null 2>&1 || true
 fi
 
+# Trabalho seu ainda sem commit: guarda agora, senao iria para o stash junto com a tentativa descartada.
+if [ -n "$(git status --porcelain)" ]; then
+  git add -A && "${GITC[@]}" commit -qm "trabalho manual antes do loop" >/dev/null 2>&1 \
+    || { erro "nao consegui guardar suas mudancas sem commit (git status); resolva antes de rodar"; exit 2; }
+fi
+
 # ---------------------------------------------------------------- servidor
 MODELO="local"
 CTX=65536
@@ -203,8 +209,11 @@ restaurar_protegidos() {   # desfaz o que o agente mexeu nos arquivos que so voc
   local f
   for f in "${PROTEGIDOS[@]}"; do
     if [ -f "$ANTES/$f" ] && ! cmp -s "$ANTES/$f" "$f" 2>/dev/null; then
+      # pode ter sido voce, e nao o agente: guarda a versao desfeita
+      local copia="$ESTADO/desfeitos/$(date +%Y%m%d-%H%M%S)-$f"
+      if [ -f "$f" ]; then mkdir -p "$ESTADO/desfeitos" && cp -p "$f" "$copia" || { registrar "  nao consegui guardar $f; mantido como esta"; continue; }; fi
       cp -p "$ANTES/$f" "$f"
-      registrar "  o agente mexeu em $f - desfeito (esse arquivo e seu/do loop)"
+      registrar "  $f mudou durante a rodada - desfeito (copia em .agente/desfeitos/)"
     fi
   done
   return 0
@@ -218,7 +227,7 @@ sinal_de_conclusao() {      # o agente diz que terminou: arquivo .agente/CONCLUI
   else
     novas="$(cat PROGRESS.md)"
   fi
-  grep -qE 'TAREFA_CONCLU(I|Í)DA' <<< "$novas"
+  grep -qE '^(> )?[[:space:]*_`#>-]*TAREFA_CONCLU(I|Í)DA[[:space:]*_`.]*$' <<< "$novas"   # linha propria: "NAO escrevo TAREFA_CONCLUIDA" nao vale
 }
 
 # ---------------------------------------------------------------- agente

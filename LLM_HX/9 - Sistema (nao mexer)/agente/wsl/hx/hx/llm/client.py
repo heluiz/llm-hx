@@ -166,12 +166,12 @@ class ChatClient:
                 if r.status_code >= 400:
                     raise ModelError(f"HTTP {r.status_code}: {r.text[:500]}")
                 return self._parse(r.json(), {t["function"]["name"] for t in tools or []})
-            except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as exc:
+            except httpx.TransportError as exc:  # inclui ReadError: servidor morto no meio da resposta
                 last_exc = exc
                 if attempt < self.retries:
                     await asyncio.sleep(3 * (attempt + 1))
                     continue
-        raise ModelError(f"servidor de modelos não respondeu ({self.base_url}): {last_exc}")
+        raise ModelError(f"servidor de modelos não respondeu ({self.base_url}): {last_exc or type(last_exc).__name__}")
 
     @staticmethod
     def _parse(data: dict[str, Any], known_tools: set[str]) -> ChatResult:
