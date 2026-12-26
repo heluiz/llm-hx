@@ -1,13 +1,15 @@
 // node --test falas.test.mjs : as falas do usuario voltam depois de um resumo (OpenCode: hx-falas.js; Qwen Code: qwen-falas.mjs).
 import assert from "node:assert"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import test from "node:test"
+import test, { after } from "node:test"
 import { fileURLToPath } from "node:url"
 import { HxFalas } from "../wsl/lib/hx-falas.js"
 
+const TMP = mkdtempSync(join(tmpdir(), "hx-falas-"))
+after(() => rmSync(TMP, { recursive: true }))
 const fala = (t, text, extra = {}) => ({ info: { role: "user", time: { created: t } }, parts: [{ type: "text", text, ...extra }] })
 const resumo = (t) => ({ info: { id: "r" + t, sessionID: "s", role: "assistant", summary: true, time: { created: t } }, parts: [{ type: "reasoning", text: "preciso resumir" }, { type: "text", text: "RESUMO" }] })
 const roda = async (historico, visiveis, falha) => {
@@ -55,7 +57,7 @@ test("resumo depois de resposta terminada nao manda continuar; no meio do trabal
 })
 
 const gancho = (entrada, linhas = [], env = {}) => {
-  const pasta = mkdtempSync(join(tmpdir(), "hx-falas-"))
+  const pasta = mkdtempSync(join(TMP, "c"))
   writeFileSync(join(pasta, "c.jsonl"), linhas.map((l) => JSON.stringify(l)).join("\n"))
   return execFileSync("node", [fileURLToPath(new URL("../wsl/lib/qwen-falas.mjs", import.meta.url))],
     { input: JSON.stringify({ transcript_path: join(pasta, "c.jsonl"), ...entrada }), env: { ...process.env, ...env }, encoding: "utf8" })
@@ -78,7 +80,7 @@ test("Qwen Code: resumo bom nao e repetido; retomar conversa nunca resumida nao 
 })
 test("Qwen Code: antes do resumo manda so resumir; no modo sozinho volta o pedido da rodada", () => {
   assert.match(gancho({ hook_event_name: "PreCompact" }), /NAO responda[\s\S]*state_snapshot/)
-  const arq = join(mkdtempSync(join(tmpdir(), "hx-falas-")), "rodada.md")
+  const arq = join(TMP, "rodada.md")
   writeFileSync(arq, "faca a T01")
   assert.match(gancho({ ...depois, transcript_path: "" }, [], { AGENTE_HX_PEDIDO: arq }), /- faca a T01/)
   writeFileSync(arq, "regras ".repeat(800) + "\nfaca a T02")   // com notas e log de falha o pedido passa de 4 mil caracteres
