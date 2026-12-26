@@ -227,9 +227,9 @@ de abrir uma página.
    Python          bibliotecas para criar Word, Excel e PDF
    Qwen Code       o 3º agente (opção 3 no 3-RODAR e no 4-CONVERSAR)
    DCP             plugin do OpenCode que tira do contexto o que já
-                   não serve (leitura repetida, erro antigo) e resume
-                   trechos longos: a conversa dura mais antes de
-                   encher os 64K
+                   não serve. DESLIGADO: no teste de conversa longa
+                   com o modelo local, ficou mais lento e textos
+                   internos dele apareceram nas respostas
    Serena          MCP que acha e edita código por símbolo (função,
                    classe): o agente lê menos arquivo inteiro. No
                    Claude Code e no Qwen Code ele pede confirmação,
@@ -242,8 +242,7 @@ de abrir uma página.
                    (veja NINJASCRIPT mais abaixo)
 
  Onde funciona: nos dois modos (chat e sozinho), com as skills, o
- Pyright e o comando rea no terminal. O DCP vale no OpenCode, nos dois
- modos. Serena e busca na web: só no chat (padrão); para ligar também
+ Pyright e o comando rea no terminal. Serena e busca na web: só no chat (padrão); para ligar também
  no modo sozinho, troque para "sempre" no config.json (veja AJUSTES).
  O MCP do REA fica DESLIGADO: ele descreve 207 ferramentas em todo
  pedido, uns 60 mil tokens, quase todo o contexto de 64 mil do modelo.
@@ -411,8 +410,8 @@ de abrir uma página.
    modeloPadrao          o modelo que vem marcado no 1-LIGAR-SERVIDOR.
    agentePadrao          "opencode", "claude" ou "qwen" (vem marcado no
                          3 e no 4).
-   dcp                   true = plugin DCP no OpenCode (poda o
-                         contexto); false desliga.
+   dcp                   false (padrão) ou true = plugin DCP no
+                         OpenCode (veja PLUGINS).
    serena, buscaWeb      "conversa" (só no chat, padrão), "sempre"
                          (chat e modo sozinho) ou "nunca".
    copiaNinjaTrader      true = leva a cópia do Custom do NinjaTrader

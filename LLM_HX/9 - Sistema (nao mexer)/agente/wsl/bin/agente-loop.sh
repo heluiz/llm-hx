@@ -5,7 +5,7 @@
 #   agente-loop.sh <projeto> [--agente opencode|claude|qwen] [--tentativas 4] [--minutos 60]
 #                            [--rodadas 400] [--porta 8090] [--turnos 80] [--verificacao 30]
 #                            [--web 0|1] [--serena 0|1] [--dcp 0|1]
-# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
+# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 0)
 #
 # Cada rodada: espera o servidor -> pega a 1a tarefa "- [ ]" -> chama o agente ->
 # desfaz mexidas nos arquivos protegidos -> roda verificar.sh -> commit ou nova tentativa.
@@ -29,7 +29,7 @@ TURNOS=80
 VERIF_MIN=30
 USA_WEB=0
 USA_SERENA=0
-USA_DCP=1
+USA_DCP=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
     --verificacao) VERIF_MIN="${2:-}"; shift 2 || shift ;;
     --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
-    --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    --dcp) USA_DCP="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) erro "opcao desconhecida: $1"; exit 2 ;;
     *) PROJETO="$1"; shift ;;

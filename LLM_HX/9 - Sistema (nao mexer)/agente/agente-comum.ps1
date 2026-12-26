@@ -372,7 +372,7 @@ function Get-AgLlamaProcs([int]$PortNumber) {
 }
 
 # Ferramentas do agente no config.json (chaves novas podem faltar no config.json de quem ja instalou):
-#   "dcp": true/false            plugin DCP no OpenCode (poda o contexto)
+#   "dcp": true/false            plugin DCP no OpenCode (poda o contexto); desligado: no modelo local vaza lembrete dele na resposta
 #   "serena" e "buscaWeb":       "conversa" (so no chat), "sempre" (chat e agente sozinho) ou "nunca"
 # Devolve os argumentos para o agente-loop.sh (Modo 'loop') ou agente-conversar.sh (Modo 'conversa').
 function ConvertTo-AgLiga([string]$ModeValue, [string]$Modo) {
@@ -382,8 +382,8 @@ function ConvertTo-AgLiga([string]$ModeValue, [string]$Modo) {
     return '0'
 }
 function Get-AgFerramentasArgs($CfgObj, [string]$Modo) {
-    $dcpValue = '1'
-    if (@('false', 'nao', 'nunca', '0') -contains (Get-AgCfgValue $CfgObj 'dcp' 'True').Trim().ToLower()) { $dcpValue = '0' }
+    $dcpValue = '0'
+    if (@('true', 'sim', 'sempre', '1') -contains (Get-AgCfgValue $CfgObj 'dcp' 'False').Trim().ToLower()) { $dcpValue = '1' }
     return @('--dcp', $dcpValue,
              '--serena', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'serena' 'conversa') $Modo),
              '--web', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'buscaWeb' 'conversa') $Modo))

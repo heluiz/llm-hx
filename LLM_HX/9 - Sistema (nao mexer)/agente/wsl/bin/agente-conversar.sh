@@ -5,7 +5,7 @@
 #                                 [--web 0|1] [--serena 0|1] [--dcp 0|1] [--openrouter modelo:free]
 #                                 [--continuar 0|1]
 # --continuar: retoma a ultima conversa deste projeto com o mesmo agente (sem a opcao, pergunta)
-# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
+# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 0)
 # O projeto "rascunho" e criado na hora se nao existir (pasta livre para testes).
 set -uo pipefail
 AQUI="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"   # resolve o atalho de /usr/local/bin
@@ -19,7 +19,7 @@ AGENTE="opencode"
 PORTA=8090
 USA_WEB=0
 USA_SERENA=0
-USA_DCP=1
+USA_DCP=0
 PC_MODO=""
 ROUTER_MODEL=""
 CONTINUAR=""
@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
     --porta) PORTA="${2:-}"; shift 2 || shift ;;
     --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
-    --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    --dcp) USA_DCP="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --continuar) CONTINUAR="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --pc) PC_MODO="${2:-}"; shift 2 || shift ;;
     --nemotron-api) ROUTER_MODEL="nvidia/nemotron-3.5-super-vl:free"; shift ;;

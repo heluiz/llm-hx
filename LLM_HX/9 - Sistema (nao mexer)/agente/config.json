@@ -10,7 +10,7 @@
     "trocarModeloSeFaltarRam": true,
     "agentePadrao": "opencode",
     "raciocinio": "padrao",
-    "dcp": true,
+    "dcp": false,
     "serena": "conversa",
     "buscaWeb": "conversa",
     "copiaNinjaTrader": true,
