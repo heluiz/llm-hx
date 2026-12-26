@@ -38,6 +38,9 @@ export const HxFalas = async ({ client }) => {
       const resumo = output.messages.findLast((m) => m.info.role === "assistant" && m.info.summary === true)
       const parte = resumo?.parts.findLast((p) => p.type === "text")
       if (!parte) return
+      // O raciocinio de como fazer o resumo ("preciso produzir um resumo...") voltava ao historico, e o modelo o imitava
+      // em circulos ate acabar a resposta. Fica so o resumo.
+      resumo.parts = resumo.parts.filter((p) => p.type !== "reasoning")
       if (!prontas.has(resumo.info.id)) {
         try {
           const r = await client.session.messages({ path: { id: resumo.info.sessionID } })

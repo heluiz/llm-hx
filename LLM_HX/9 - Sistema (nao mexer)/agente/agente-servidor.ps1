@@ -134,6 +134,13 @@ if ($mmprojFile) {
     if ($imgTokens -match '^\d+$') { $baseArgs += @('--image-max-tokens', $imgTokens) }
 }
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
+else {
+    # Freio: as vezes o modelo pensa em circulos ate gastar a resposta inteira (medido: 8.192 tokens, 3 minutos, nada
+    # respondido). No trabalho normal ele pensa ate uns 2.400. No teto, para de pensar e responde.
+    $thinkMax = '4096'
+    if ($model.Preset -like 'qwen4*') { $thinkMax = '12288' }   # resposta de ate 16.384 no Qwen4
+    $baseArgs += @('--reasoning-budget', $thinkMax, '--reasoning-budget-message', ' Chega de pensar: vou agir agora.')
+}
 
 $tplPaths = Get-AgTemplatePaths $model
 $tplState = Get-AgTemplateState $model

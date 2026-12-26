@@ -4,7 +4,7 @@ import test from "node:test"
 import { HxFalas } from "../wsl/lib/hx-falas.js"
 
 const fala = (t, text, extra = {}) => ({ info: { role: "user", time: { created: t } }, parts: [{ type: "text", text, ...extra }] })
-const resumo = (t) => ({ info: { id: "r" + t, sessionID: "s", role: "assistant", summary: true, time: { created: t } }, parts: [{ type: "text", text: "RESUMO" }] })
+const resumo = (t) => ({ info: { id: "r" + t, sessionID: "s", role: "assistant", summary: true, time: { created: t } }, parts: [{ type: "reasoning", text: "preciso resumir" }, { type: "text", text: "RESUMO" }] })
 const roda = async (historico, visiveis, falha) => {
   let buscas = 0
   const client = { session: { messages: async () => { buscas++; if (falha) throw new Error("x"); return { data: historico } } } }
@@ -13,6 +13,7 @@ const roda = async (historico, visiveis, falha) => {
   for (let i = 0; i < 2; i++) {
     const messages = structuredClone(visiveis)
     await h({}, { messages })
+    assert.ok(!messages[0].parts.some((p) => p.type === "reasoning"), "o raciocinio do resumo nao volta ao modelo")
     textos.push(messages[0].parts[0].text)
   }
   assert.equal(textos[0], textos[1], "o texto precisa ser igual entre pedidos (cache do servidor)")
