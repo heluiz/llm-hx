@@ -140,7 +140,9 @@ config_qwen() {
          statusLine: {type: "command", command: $linha, refreshInterval: 3, hideContextIndicator: true}},
     # antes do resumo automatico: so resumir; depois dele e ao retomar: as falas do usuario de volta (lib/qwen-falas.mjs)
     hooks: ({hooks: [{type: "command", command: $falas, name: "hx-falas", timeout: 20}]}
-            | {PreCompact: [.], SessionStart: [. + {matcher: "compact|resume"}]}),
+            | {PreCompact: [.], SessionStart: [. + {matcher: "compact|resume"}]}
+            + (if $modo == "loop" then {Stop: [.]} else {} end)),   # sozinho: nao deixa encerrar so com um anuncio
+    stopHookBlockingCap: 4,
     memory: {enableManagedAutoMemory: false, enableManagedAutoDream: false, enableAutoSkill: false},
     skills: {disabledLevels: ["bundled"], directories: ["~/.claude/skills"]},
     context: {fileName: ["AGENTS.md", "QWEN.md", "MEMORIA.md"]},

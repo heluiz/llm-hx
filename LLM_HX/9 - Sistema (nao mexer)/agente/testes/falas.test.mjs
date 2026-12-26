@@ -78,6 +78,13 @@ test("Qwen Code: resumo bom nao e repetido; retomar conversa nunca resumida nao 
   const antes = [dito("contrato"), dito("pergunta aberta")]
   assert.equal(gancho({ ...depois, source: "resume" }, [...antes, compactou("<state_snapshot>x"), dito("nova")]), gancho(depois, antes))
 })
+test("Qwen Code sozinho: nao encerra sem confirmar a tarefa; na conversa e depois de confirmada, encerra", () => {
+  const para = { hook_event_name: "Stop" }, AGENTE_HX_PEDIDO = join(TMP, "prompt.md")
+  assert.equal(JSON.parse(gancho(para, [], { AGENTE_HX_PEDIDO })).decision, "block")
+  assert.equal(gancho(para, [], { AGENTE_HX_PEDIDO: "" }), "")
+  writeFileSync(join(TMP, "CONCLUIDA"), "T01")
+  assert.equal(gancho(para, [], { AGENTE_HX_PEDIDO }), "")
+})
 test("Qwen Code: antes do resumo manda so resumir; no modo sozinho volta o pedido da rodada", () => {
   assert.match(gancho({ hook_event_name: "PreCompact" }), /NAO responda[\s\S]*state_snapshot/)
   const arq = join(TMP, "rodada.md")
