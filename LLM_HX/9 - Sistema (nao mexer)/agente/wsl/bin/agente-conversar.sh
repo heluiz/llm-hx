@@ -3,6 +3,8 @@
 # projeto, usando o llama-server local ou o OpenRouter gratuito. Voce digita os pedidos e acompanha cada passo.
 #   agente-conversar.sh <projeto> [--agente opencode|claude|qwen] [--porta 8090]
 #                                 [--web 0|1] [--serena 0|1] [--dcp 0|1] [--openrouter modelo:free]
+#                                 [--continuar 0|1]
+# --continuar: retoma a ultima conversa deste projeto com o mesmo agente (sem a opcao, pergunta)
 # --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
 # O projeto "rascunho" e criado na hora se nao existir (pasta livre para testes).
 set -uo pipefail
@@ -20,6 +22,7 @@ USA_SERENA=0
 USA_DCP=1
 PC_MODO=""
 ROUTER_MODEL=""
+CONTINUAR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --agente) AGENTE="${2:-}"; shift 2 || shift ;;
@@ -27,12 +30,13 @@ while [ $# -gt 0 ]; do
     --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    --continuar) CONTINUAR="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --pc) PC_MODO="${2:-}"; shift 2 || shift ;;
     --nemotron-api) ROUTER_MODEL="nvidia/nemotron-3.5-super-vl:free"; shift ;;
     --openrouter)
       [ -n "${2:-}" ] || { erro "Informe o modelo do OpenRouter."; exit 2; }
       ROUTER_MODEL="$2"; shift 2 ;;
-    -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
     -*) erro "opcao desconhecida: $1"; exit 2 ;;
     *) PROJETO="$1"; shift ;;
   esac
@@ -158,13 +162,32 @@ echo "Esc interrompe a resposta | Ctrl+D sai da conversa (no Claude Code tambem 
 sleep "${AGENTE_HX_PAUSA_SEG:-3}"
 
 [ "$USA_SERENA" = 1 ] && serena_redetectar
-# Janela fechada no meio? So avisa: reabrir sozinho mandaria a parte local da conversa para a nuvem.
-if [ -f .agente/conversa.aberta ] && [ "$(cat .agente/conversa.aberta 2>/dev/null)" = "$AGENTE" ] && [ "$AGENTE" = opencode ]; then
-  aviso "a ultima conversa deste projeto foi interrompida. Para retomar, digite /sessions no OpenCode e escolha a primeira."
-  [ -n "$ROUTER_MODEL" ] && aviso "retomar com um modelo do OpenRouter envia o historico inteiro para ele, inclusive a parte que foi local."
-  sleep "${AGENTE_HX_PAUSA_SEG:-3}"
+# Retomar a ultima conversa. So com o modelo local: no OpenRouter, o historico inteiro (inclusive a parte
+# que foi local) iria para a nuvem; la a retomada fica por conta de voce, em /sessions.
+ULTIMA=".agente/ultima-conversa-$AGENTE"
+RETOMAR=()
+if [ -n "$ROUTER_MODEL" ]; then
+  if [ -f .agente/conversa.aberta ]; then
+    aviso "a ultima conversa deste projeto foi interrompida. Para retomar, digite /sessions no OpenCode e escolha a primeira."
+    aviso "retomar com um modelo do OpenRouter envia o historico inteiro para ele, inclusive a parte que foi local."
+    sleep "${AGENTE_HX_PAUSA_SEG:-3}"
+  fi
+elif [ -f "$ULTIMA" ]; then
+  if [ -z "$CONTINUAR" ] && [ -t 0 ]; then
+    read -r -p "Continuar a ultima conversa deste projeto ($(date -r "$ULTIMA" '+%d/%m %H:%M'))? [Enter = sim, n = nova] " resposta
+    case "$resposta" in [nN]*) CONTINUAR=0 ;; *) CONTINUAR=1 ;; esac
+  fi
+  if [ "$CONTINUAR" = 1 ]; then
+    RETOMAR=(--continue)
+    if [ "$AGENTE" = opencode ]; then   # a sessao mais recente pode ser uma rodada do modo sozinho: pula essas
+      sessao="$(opencode session list --format json -n 200 2>/dev/null | jq -r --arg d "$P" \
+        '[.[] | select(.directory == $d and (.title | startswith("HX rodada") | not))][0].id // empty' 2>/dev/null)"
+      if [ -n "$sessao" ]; then RETOMAR=(--session "$sessao"); else RETOMAR=(); aviso "nao achei a conversa anterior; abrindo uma nova."; fi
+    fi
+  fi
 fi
 printf '%s\n' "$AGENTE" > .agente/conversa.aberta
+[ -z "$ROUTER_MODEL" ] && touch "$ULTIMA"   # ja no inicio: janela fechada no meio tambem da para retomar
 trap 'true' INT   # Ctrl+C e da conversa; este script so espera ela acabar
 if [ "$AGENTE" = opencode ]; then
   CFG="$ESTADO_DIR/opencode-conversa.json"
@@ -267,14 +290,16 @@ if [ "$AGENTE" = opencode ]; then
       | "Reservas gratuitas: " + ([$all[$m].options.models[] | $all[.].name] | join(" -> "))' "$CFG"
   fi
   TUI_ENV=()
-  if [ -n "${AGENTE_HX_ROTA:-}" ] && [ -f "$AQUI/../lib/hx-status.tsx" ]; then
+  if { [ -n "${AGENTE_HX_ROTA:-}" ] || [ -z "$ROUTER_MODEL" ]; } && [ -f "$AQUI/../lib/hx-status.tsx" ]; then
     # Interface: linha com o modelo efetivo, a cota e o motivo das esperas (o seu tui.json continua valendo).
+    # No modo local: contexto usado, velocidade, resumos feitos e aviso quando o modelo sai do ar.
     TUI_CFG="$ESTADO_DIR/tui-conversa.json"
     jq -n --arg p "file://$(readlink -f "$AQUI/../lib/hx-status.tsx")" '{"$schema": "https://opencode.ai/tui.json", plugin: [$p]}' > "$TUI_CFG" \
       && TUI_ENV=(OPENCODE_TUI_CONFIG="$TUI_CFG")
+    [ -z "$ROUTER_MODEL" ] && TUI_ENV+=(AGENTE_HX_LOCAL="$URL")
   fi
   env "${TUI_ENV[@]}" OPENCODE_CONFIG="$CFG" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
-    opencode "$P" --model "$OC_PROVIDER/$MODELO" 8>&-
+    opencode "$P" --model "$OC_PROVIDER/$MODELO" "${RETOMAR[@]}" 8>&-
   rc=$?
 elif [ "$AGENTE" = qwen ]; then
   # Qwen Code: tudo num arquivo de configuracao proprio (modelo local, sem telemetria, sem atualizar sozinho).
@@ -283,7 +308,7 @@ elif [ "$AGENTE" = qwen ]; then
   config_qwen "$QCFG" conversa "$MCP_JSON"
   env -u OPENAI_API_KEY -u OPENAI_BASE_URL -u OPENAI_MODEL \
     QWEN_CODE_SYSTEM_SETTINGS_PATH="$QCFG" AGENTE_HX_LLAMA_KEY="local" QWEN_STREAM_MAX_LIFETIME_MS=0 \
-    qwen --approval-mode auto-edit --model "$MODELO" 8>&-
+    qwen --approval-mode auto-edit --model "$MODELO" "${RETOMAR[@]}" 8>&-
   rc=$?
 else
   # Pula a tela de boas-vindas (tema/login) e a pergunta "confia nesta pasta?": aqui ele so fala com o modelo local.
@@ -316,11 +341,12 @@ else
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 \
     CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1 \
     API_TIMEOUT_MS=1800000 BASH_DEFAULT_TIMEOUT_MS=600000 BASH_MAX_TIMEOUT_MS=1800000 MAX_MCP_OUTPUT_TOKENS=8000 \
-    claude --model "$MODELO" --permission-mode acceptEdits "${MCP_ARGS[@]}" --disallowedTools "${ESCONDIDAS[@]}" 8>&-
+    claude --model "$MODELO" "${RETOMAR[@]}" --permission-mode acceptEdits "${MCP_ARGS[@]}" --disallowedTools "${ESCONDIDAS[@]}" 8>&-
   rc=$?
 fi
 trap - INT
 rm -f .agente/conversa.aberta
+[ -z "$ROUTER_MODEL" ] && touch "$ULTIMA"
 [ "$rc" -eq 130 ] && rc=0
 
 # Guarda no git o que a conversa mudou: vira um ponto de volta (da para pedir "desfaca a ultima conversa").

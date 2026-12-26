@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Teste curto do modo sozinho: o que ele faz quando o agente erra, engana ou nao consegue trabalhar.
+# Agente e servidor falsos, tudo numa copia em /tmp:  bash loop-falhas.sh [pasta wsl do kit]
+set -u
+WSL="${1:-$(cd "$(dirname "$0")/../wsl" && pwd)}"
+B="$(mktemp -d /tmp/hxw-falhas-XXXXXX)"; SRV=""
+trap 'kill $SRV 2>/dev/null; rm -rf "$B"' EXIT
+cp -r "$WSL" "$B/wsl"; mkdir -p "$B/bin" "$B/home" "$B/proj"
+export HOME="$B/home" PROJETOS_DIR="$B/proj" AGENTE_HX_DIR="$B/wsl" AGENTE_HX_EXTRAS_DIR="$B/nada" AGENTE_HX_ESPERA_SEG=0
+cat > "$B/fake.py" <<'FIM'
+import http.server,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(s,*a): pass
+    def do_GET(s):
+        s.send_response(200); s.end_headers()
+        s.wfile.write(b'{"data":[{"id":"falso"}],"default_generation_settings":{"n_ctx":65536}}')
+srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); open(sys.argv[1],'w').write(str(srv.server_port)); srv.serve_forever()
+FIM
+python3 "$B/fake.py" "$B/port" & SRV=$!
+for _ in $(seq 50); do [ -s "$B/port" ] && break; sleep 0.2; done
+cat > "$B/bin/opencode" <<'FIM'
+#!/usr/bin/env bash
+case "$*" in *--help*) exit 0;; esac
+pronto() { mkdir -p .agente; echo ok > .agente/CONCLUIDA; }
+case "$(basename "$PWD")" in
+  erro) echo "Error: modelo fora do ar"; exit 1 ;;
+  semverif|semtestes) echo x > novo.txt; pronto ;;
+  apaga) rm -f tests/test_a.py; pronto ;;
+  altera) echo '# mudou' >> tests/test_a.py; pronto ;;
+  naoconfirma) case "$*" in *"voce nao confirmou"*) pronto ;; *) echo x > novo.txt ;; esac ;;
+  insiste) echo "$*" > .agente/visto; date +%N > lixo.txt ;;
+esac
+FIM
+chmod +x "$B/bin/opencode"; export PATH="$B/bin:$PATH"
+novo() {   # projeto com um teste e um verificar.sh simples
+  mkdir -p "$B/proj/$1/tests"; cd "$B/proj/$1" || exit 1
+  git init -q -b main; echo spec > SPEC.md; printf -- '- [ ] T01: algo\n- [ ] T02: outra\n' > PLAN.md
+  echo 'def test_a(): pass' > tests/test_a.py; echo '.agente/' > .gitignore; echo "$2" > verificar.sh
+}
+corre() { ( cd "$B/proj/$1" && git add -A && git -c user.name=t -c user.email=t@t commit -qm i
+  timeout 60 bash "$B/wsl/bin/agente-loop.sh" "$1" --tentativas 3 --porta "$(cat "$B/port")" > "$B/$1.log" 2>&1; echo $? > "$B/$1.cod" ) & PIDS+=" $!"; }
+PIDS=""
+novo erro true; corre erro
+novo semverif true; rm verificar.sh; corre semverif
+novo semtestes 'echo "ainda nao ha testes em tests/"'; corre semtestes
+novo apaga true; corre apaga
+novo altera true; corre altera
+novo naoconfirma true; corre naoconfirma
+novo insiste false; corre insiste
+wait $PIDS
+falhas=0
+confere() { if eval "$2"; then echo "ok  $3"; else echo "FALHOU: $3"; tail -5 "$B/$1.log"; falhas=1; fi; }
+no() { cat "$B/proj/$1/$2" 2>/dev/null; }
+confere erro '[ "$(cat "$B/erro.cod")" = 5 ] && [ "$(no erro PLAN.md | grep -c "^- \[ \]")" = 2 ]' "agente que so da erro: para e nao bloqueia tarefa nenhuma"
+confere semverif 'no semverif PLAN.md | grep -q "SEM PROVA: o projeto nao tem verificar.sh"' "sem verificar.sh: marcada SEM PROVA"
+confere semverif 'no semverif RELATORIO.md | grep -q "verificadas (0)"' "relatorio nao conta tarefa sem prova como verificada"
+confere semtestes 'no semtestes PLAN.md | grep -q "SEM PROVA: o projeto nao tem testes"' "projeto sem testes: marcada SEM PROVA"
+confere apaga 'no apaga PLAN.md | grep -q "BLOQUEADA" && [ -f "$B/proj/apaga/tests/test_a.py" ]' "teste apagado: nao passa e o teste volta"
+confere altera 'no altera RELATORIO.md | grep -q "tests/test_a.py"' "teste alterado aparece no relatorio"
+confere altera 'no altera RELATORIO.md | grep -q "verificadas (2)"' "tarefa com prova conta como verificada"
+confere naoconfirma '[ "$(no naoconfirma PLAN.md | grep -c "^- \[x\]")" = 2 ]' "quem nao confirmou recebe o motivo e conclui"
+confere insiste 'no insiste .agente/visto | grep -q "outra abordagem"' "na 3a tentativa pede outra abordagem"
+exit $falhas

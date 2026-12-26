@@ -195,11 +195,12 @@ troca_linha() {
   fi
   if ! chmod --reference=PLAN.md "$tmp" || ! mv -f "$tmp" PLAN.md; then rm -f "$tmp"; return 1; fi
 }
-marcar_feita() {
-  local linha=$1 cr="" base nova
+marcar_feita() {   # $2 = motivo, quando nada provou a tarefa
+  local linha=$1 motivo=${2:-} cr="" base nova
   [[ "$linha" == *$'\r' ]] && cr=$'\r'
   base="${linha%$'\r'}"
   nova="$(printf '%s' "$base" | sed -E 's/\[[[:space:]]\]/[x]/')"
+  [ -n "$motivo" ] && nova+="  (SEM PROVA: $motivo)"
   troca_linha "$linha" "$nova$cr"
 }
 marcar_bloqueada() {
@@ -246,6 +247,14 @@ sinal_de_conclusao() {      # o agente diz que terminou: arquivo .agente/CONCLUI
 }
 
 # ---------------------------------------------------------------- agente
+RE_TESTE='(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[a-z]+$|Tests?\.cs$'
+testes_mexidos() { git -c core.quotePath=false diff --name-only --diff-filter="$1" HEAD 2>/dev/null | grep -E "$RE_TESTE" | head -5 | tr '\n' ' '; }
+foto_da_pasta() { GIT_INDEX_FILE="$ESTADO/indice" git add -A 2>/dev/null; GIT_INDEX_FILE="$ESTADO/indice" git write-tree 2>/dev/null; }
+sem_prova() {   # por que "verificar.sh passou" nao prova nada (vazio = prova)
+  if [ ! -f verificar.sh ]; then echo "o projeto nao tem verificar.sh"
+  elif grep -q "ainda nao ha testes" "$LOG_VF" 2>/dev/null; then echo "o projeto nao tem testes"; fi
+}
+
 montar_prompt() {   # $1 tarefa (texto) $2 tentativa $3 log da ultima verificacao com falha (ou vazio)
   local tarefa=$1 tent=$2 falha_log=${3:-} falha="" notas="" p
   if [ -n "$falha_log" ] && [ -s "$falha_log" ]; then
@@ -257,6 +266,13 @@ A verificacao (bash verificar.sh) falhou. Ultimas linhas da saida:
 $(tail -n 60 "$falha_log" | cut -c1-400 | tail -c 6000)
 \`\`\`
 Comece corrigindo isso."
+  elif [ -n "$AVISO_RODADA" ]; then
+    falha="## O que faltou na tentativa anterior
+
+$AVISO_RODADA"
+  fi
+  if [ "$tent" -ge 3 ]; then
+    falha+=$'\n\nJa sao varias tentativas. Nao repita o mesmo caminho: leia em PROGRESS.md o que foi tentado, ache a causa com um teste pequeno e use outra abordagem.'
   fi
   if [ -f PROGRESS.md ]; then notas="$(tail -n 30 PROGRESS.md | tail -c 4000)"; fi
   p="$(cat "$PROMPT_MODELO")"
@@ -322,7 +338,7 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
     env -u HX_TOOLS_URL -u HX_TOOLS_TOKEN -u HX_TOOLS_URLS -u HX_TOOLS_DOCS -u HX_TOOLS_AUDIT -u AGENTE_HX_MCP_FILE \
       OPENCODE_CONFIG="$cfg" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
       timeout --kill-after=60 "$limite" \
-      opencode run --model "llamacpp/$MODELO" "${OC_SKIP[@]}" "$(cat "$pf")" < /dev/null > "$lg" 2>&1 9>&- &
+      opencode run --model "llamacpp/$MODELO" "${OC_SKIP[@]}" --title "HX rodada $RODADA" "$(cat "$pf")" < /dev/null > "$lg" 2>&1 9>&- &
   elif [ "$AGENTE" = qwen ]; then
     local qcfg="$ESTADO/qwen-settings.json"
     config_qwen "$qcfg" loop "$MCP_JSON"
@@ -372,8 +388,13 @@ gerar_relatorio() {   # $1 motivo do fim
     printf -- '- Fim: %s (%s)\n' "$(ts)" "$motivo"
     printf -- '- Rodadas nesta corrida: %s · tempo: %s\n' "$RODADA" "$(duracao $((SECONDS - T0)))"
     printf -- '- Modelo: %s (contexto %s) · agente: %s\n\n' "$MODELO" "$CTX" "$AGENTE"
-    printf '## Concluídas (%s)\n\n' "$(conta_plano "$RE_FEITA")"
-    grep -E "$RE_FEITA" PLAN.md | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    printf '## Concluídas e verificadas (%s)\n\n' "$(grep -E "$RE_FEITA" PLAN.md | grep -vcF '(SEM PROVA:')"
+    grep -E "$RE_FEITA" PLAN.md | grep -vF '(SEM PROVA:' | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    if grep -E "$RE_FEITA" PLAN.md | grep -qF '(SEM PROVA:'; then
+      printf '\n## O agente diz que terminou, mas nada provou — confira\n\n'
+      grep -E "$RE_FEITA" PLAN.md | grep -F '(SEM PROVA:' | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    fi
+    if [ -s "$ESTADO/testes-alterados" ]; then printf '\n## Testes que já existiam e o agente alterou — confira\n\n'; cat "$ESTADO/testes-alterados"; fi
     printf '\n## Bloqueadas (%s)\n\n' "$(conta_plano "$RE_BLOQ")"
     grep -E "$RE_BLOQ" PLAN.md | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
     printf '\n## Pendentes (%s)\n\n' "$(conta_plano "$RE_PEND")"
@@ -392,7 +413,7 @@ gerar_relatorio() {   # $1 motivo do fim
 # ---------------------------------------------------------------- inicio
 T0=$SECONDS
 RODADA=0
-rm -f "$ESTADO/PARAR" "$SINAL"
+rm -f "$ESTADO/PARAR" "$SINAL" "$ESTADO/testes-alterados"
 total=$(( $(conta_plano "$RE_PEND") + $(conta_plano "$RE_FEITA") + $(conta_plano "$RE_BLOQ") ))
 if [ "$total" -eq 0 ]; then erro "o PLAN.md nao tem nenhuma tarefa no formato '- [ ] ...'"; exit 2; fi
 [ -f verificar.sh ] || aviso "sem verificar.sh: o loop vai confiar so no que o agente disser (menos seguro)"
@@ -406,6 +427,8 @@ extras_txt=""
 registrar "tarefas: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes, $(conta_plano "$RE_BLOQ") bloqueadas"
 
 FALHA_LOG=""
+AVISO_RODADA=""
+VAZIAS=0
 while :; do
   if [ -f "$ESTADO/PARAR" ]; then
     rm -f "$ESTADO/PARAR"
@@ -435,6 +458,7 @@ while :; do
     printf '%s' "$tarefa" > "$ESTADO/tarefa"
     echo 0 > "$ESTADO/tentativas"
     FALHA_LOG=""
+    AVISO_RODADA=""
   fi
   tent=$(( $(cat "$ESTADO/tentativas" 2>/dev/null || echo 0) + 1 ))
   RODADA=$((RODADA + 1))
@@ -450,6 +474,7 @@ while :; do
   rm -f "$SINAL"
   guardar_protegidos
   inicio=$SECONDS
+  foto="$(foto_da_pasta)"
   MARCA="$$-$seq_total"
   AGENTE_HX_RODADA="$MARCA" rodar_agente "$PF" "$LOG_AG"
   cod=$?
@@ -464,6 +489,22 @@ while :; do
     continue
   fi
   [ $cod -eq 124 ] && registrar "  o agente estourou o limite de $MINUTOS min nesta rodada"
+  # Rodada em que o agente nem trabalhou (erro do programa ou do modelo) nao gasta tentativa: senao, em um
+  # minuto de defeito a lista inteira viraria "bloqueada".
+  if [ $cod -ne 0 ] && [ $concluiu -eq 0 ] && [ $((SECONDS - inicio)) -lt 60 ] && [ "$foto" = "$(foto_da_pasta)" ]; then
+    VAZIAS=$((VAZIAS + 1))
+    registrar "  o agente saiu sem fazer nada (codigo $cod): $(tr -d '\033' < "$LOG_AG" | sed -E 's/\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-200)"
+    if [ $VAZIAS -ge 5 ]; then
+      registrar "parado: o agente falhou $VAZIAS vezes seguidas sem trabalhar. Log: $LOG_AG"
+      gerar_relatorio "o agente nao conseguiu trabalhar; nenhuma tarefa foi bloqueada por isso"
+      exit 5
+    fi
+    sleep "${AGENTE_HX_ESPERA_SEG:-$((VAZIAS * 15))}"
+    continue
+  fi
+  VAZIAS=0
+  apagados="$(testes_mexidos D)"
+  alterados="$(testes_mexidos M)"
 
   if [ -f verificar.sh ]; then
     AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
@@ -473,16 +514,24 @@ while :; do
     echo "(projeto sem verificar.sh)" > "$LOG_VF"
     vcod=0
   fi
+  if [ $vcod -eq 0 ] && [ -n "$apagados" ]; then
+    vcod=1
+    printf '\nTestes que ja existiam foram apagados: %s\nTraga-os de volta (git show HEAD:arquivo > arquivo) e corrija o codigo.\n' "$apagados" >> "$LOG_VF"
+  fi
   ULTIMA_VERIF="$LOG_VF"
   dur="$(duracao $((SECONDS - inicio)))"
 
   if [ $vcod -eq 0 ] && [ $concluiu -eq 1 ]; then
-    marcar_feita "$linha" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
+    motivo="$(sem_prova)"
+    [ -n "$alterados" ] && printf -- '- %s: %s\n' "$tarefa" "$alterados" >> "$ESTADO/testes-alterados"
+    marcar_feita "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: concluida - $tarefa" >/dev/null 2>&1 || true
     echo 0 > "$ESTADO/tentativas"
     FALHA_LOG=""
-    registrar "  OK em $dur: tarefa concluida e verificada (commit feito). Agora: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes"
+    AVISO_RODADA=""
+    if [ -n "$motivo" ]; then ok_txt="o agente diz que terminou, SEM PROVA ($motivo)"; else ok_txt="tarefa concluida e verificada"; fi
+    registrar "  OK em $dur: $ok_txt (commit feito). Agora: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes"
     continue
   fi
 
@@ -494,6 +543,7 @@ while :; do
       "${GITC[@]}" commit -qm "rodada $RODADA: progresso - $tarefa" >/dev/null 2>&1 || true
     fi
     FALHA_LOG=""
+    AVISO_RODADA="A verificacao passou, mas voce nao confirmou que terminou. O que foi feito esta na pasta. Compare com a SPEC.md: se falta algo, termine; se nao falta, crie .agente/CONCLUIDA."
     registrar "  em $dur: verificacao passou, mas o agente nao confirmou que terminou (tentativa $tent/$TENTATIVAS)"
   else
     FALHA_LOG="$LOG_VF"

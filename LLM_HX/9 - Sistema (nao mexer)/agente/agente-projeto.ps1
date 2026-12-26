@@ -201,6 +201,7 @@ switch ($Acao) {
             0 { Write-Host 'Terminou: todas as tarefas foram processadas. Leia o RELATORIO.md na pasta do projeto (8-ABRIR-PROJETOS).' -ForegroundColor Green }
             3 { Write-Host 'Parado a pedido. O RELATORIO.md mostra onde parou; rode de novo para continuar.' -ForegroundColor Green }
             4 { Write-Host 'Parou no limite de rodadas (config.json, rodadasMaximas). Rode de novo para continuar.' -ForegroundColor Yellow }
+            5 { Write-Host 'Parou porque o agente nao conseguiu trabalhar (veja o motivo acima). Nenhuma tarefa foi perdida: corrija e rode de novo.' -ForegroundColor Yellow }
             default { Write-Host "O agente saiu com codigo $loopExit. Veja as mensagens acima." -ForegroundColor Yellow }
         }
         exit $loopExit
