@@ -18,6 +18,8 @@ try {
     const resumos = linhas.filter((l) => l.subtype === "chat_compression")
       .map((l) => texto(l.systemPayload?.compressedHistory?.[0]))
     if (e.source !== "compact" && !resumos.length) process.exit(0)   // retomou uma conversa que nunca foi resumida
+    // ao retomar, so ate o ultimo resumo: o resto esta no historico, e o texto igual ao de antes aproveita o cache do servidor
+    if (e.source !== "compact") linhas = linhas.slice(0, linhas.findLastIndex((l) => l.subtype === "chat_compression"))
     const ditas = linhas.filter((l) => l.type === "user" && !l.subtype).map((l) => texto(l.message))
     // modo sozinho: nao grava a conversa; o pedido da rodada esta num arquivo
     if (!ditas.length && process.env.AGENTE_HX_PEDIDO) ditas.push(readFileSync(process.env.AGENTE_HX_PEDIDO, "utf8"))
