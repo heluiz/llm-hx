@@ -1,5 +1,9 @@
-// node --test falas.test.mjs : o plugin hx-falas.js reapresenta as falas do usuario depois de um resumo.
+// node --test falas.test.mjs : as falas do usuario voltam depois de um resumo (OpenCode: hx-falas.js; Qwen Code: qwen-falas.mjs).
 import assert from "node:assert"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 import { HxFalas } from "../wsl/lib/hx-falas.js"
 
@@ -45,4 +49,31 @@ test("resumo depois de resposta terminada nao manda continuar; no meio do trabal
     return saida.enabled
   }
   assert.deepEqual([await manda("stop"), await manda("tool-calls"), await manda("stop", true)], [false, true, true])
+})
+
+const gancho = (entrada, linhas = [], env = {}) => {
+  const pasta = mkdtempSync(join(tmpdir(), "hx-falas-"))
+  writeFileSync(join(pasta, "c.jsonl"), linhas.map((l) => JSON.stringify(l)).join("\n"))
+  return execFileSync("node", [new URL("../wsl/lib/qwen-falas.mjs", import.meta.url).pathname],
+    { input: JSON.stringify({ transcript_path: join(pasta, "c.jsonl"), ...entrada }), env: { ...process.env, ...env }, encoding: "utf8" })
+}
+const dito = (text) => ({ type: "user", message: { role: "user", parts: [{ text }] } })
+const compactou = (text) => ({ type: "system", subtype: "chat_compression", systemPayload: { compressedHistory: [{ role: "user", parts: [{ text }] }] } })
+const depois = { hook_event_name: "SessionStart", source: "compact" }
+
+test("Qwen Code: se o modelo respondeu em vez de resumir, voltam as falas e o ultimo resumo que prestou", () => {
+  const s = gancho(depois, [dito("contrato HXZ-4871"), compactou("<state_snapshot>criei paginas.py</state_snapshot>"), dito("agora 41 itens"), compactou("Servico mapa caiu.")])
+  assert.match(s, /contrato HXZ-4871\n- agora 41 itens/)
+  assert.match(s, /criei paginas\.py/)
+})
+test("Qwen Code: resumo bom nao e repetido; retomar conversa nunca resumida nao acrescenta nada", () => {
+  const s = gancho(depois, [dito("contrato"), compactou("<state_snapshot>x</state_snapshot>")])
+  assert.ok(s.includes("- contrato") && !s.includes("state_snapshot"))
+  assert.equal(gancho({ ...depois, source: "resume" }, [dito("oi")]), "")
+})
+test("Qwen Code: antes do resumo manda so resumir; no modo sozinho volta o pedido da rodada", () => {
+  assert.match(gancho({ hook_event_name: "PreCompact" }), /NAO responda[\s\S]*state_snapshot/)
+  const arq = join(mkdtempSync(join(tmpdir(), "hx-falas-")), "rodada.md")
+  writeFileSync(arq, "faca a T01")
+  assert.match(gancho({ ...depois, transcript_path: "" }, [], { AGENTE_HX_PEDIDO: arq }), /- faca a T01/)
 })

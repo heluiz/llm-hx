@@ -345,7 +345,7 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
     env -u HX_TOOLS_URL -u HX_TOOLS_TOKEN -u HX_TOOLS_URLS -u HX_TOOLS_DOCS -u HX_TOOLS_AUDIT -u AGENTE_HX_MCP_FILE \
       -u OPENAI_API_KEY -u OPENAI_BASE_URL -u OPENAI_MODEL \
       QWEN_CODE_SYSTEM_SETTINGS_PATH="$qcfg" AGENTE_HX_LLAMA_KEY="${AGENTE_HX_API_KEY:-local}" \
-      QWEN_CODE_SUPPRESS_YOLO_WARNING=1 QWEN_STREAM_MAX_LIFETIME_MS=0 NO_COLOR=1 \
+      AGENTE_HX_PEDIDO="$(realpath "$pf")" QWEN_CODE_SUPPRESS_YOLO_WARNING=1 QWEN_STREAM_MAX_LIFETIME_MS=0 NO_COLOR=1 \
       timeout --kill-after=60 "$limite" \
       qwen --yolo --model "$MODELO" --max-session-turns "$TURNOS" --output-format text "$(cat "$pf")" \
         < /dev/null > "$lg" 2>&1 9>&- &

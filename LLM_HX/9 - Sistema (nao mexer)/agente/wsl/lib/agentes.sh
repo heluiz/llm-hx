@@ -128,7 +128,7 @@ config_qwen() {
   linha="s=\$(curl -sf -m 2 $URL/slots) && printf %s \"\$s\" | jq -r '.[0] | (.n_prompt_tokens + (.next_token[0].n_decoded // 0)) as \$u | \"\(\$u) de \(.n_ctx) tokens (\(\$u * 100 / .n_ctx | floor)%)\"' || echo 'modelo local fora do ar'"
   esc="$(printf '%s\n' "${BUSCAWEB_ESCONDIDAS[@]}" | jq -R . | jq -sc .)"
   jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$(janela_qwen "$CTX" "$SAIDA")" --argjson saida "$SAIDA" \
-        --arg modo "$2" --arg linha "$linha" --argjson mcp "$3" --argjson esc "$esc" '{
+        --arg modo "$2" --arg linha "$linha" --arg falas "node '$AGENTE_HX_DIR/lib/qwen-falas.mjs'" --argjson mcp "$3" --argjson esc "$esc" '{
     "$version": 4,
     modelProviders: {openai: [{id: $m, name: ("llama-server (Predator): " + $m), envKey: "AGENTE_HX_LLAMA_KEY",
                                baseUrl: $url,
@@ -141,6 +141,9 @@ config_qwen() {
               gitCoAuthor: {commit: false, pr: false}, outputLanguage: "Portuguese (Brazil)", chatRecording: ($modo == "conversa")},
     ui: {enableUserFeedback: false, enableFollowupSuggestions: false, hideTips: true, enableWelcomeBack: false,
          statusLine: {type: "command", command: $linha, refreshInterval: 3, hideContextIndicator: true}},
+    # antes do resumo automatico: so resumir; depois dele e ao retomar: as falas do usuario de volta (lib/qwen-falas.mjs)
+    hooks: ({hooks: [{type: "command", command: $falas, name: "hx-falas", timeout: 20}]}
+            | {PreCompact: [.], SessionStart: [. + {matcher: "compact|resume"}]}),
     memory: {enableManagedAutoMemory: false, enableManagedAutoDream: false, enableAutoSkill: false},
     skills: {disabledLevels: ["bundled"], directories: ["~/.claude/skills"]},
     context: {fileName: ["AGENTS.md", "QWEN.md", "MEMORIA.md"]},
