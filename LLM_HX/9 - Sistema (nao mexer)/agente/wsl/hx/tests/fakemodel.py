@@ -31,7 +31,8 @@ MODEL_ID = "fake-coder"
 
 class FakeModel:
     def __init__(self, scenarios: dict[str, Scenario], model_id: str = MODEL_ID, vision: bool = False,
-                 reasoning: str = ""):
+                 reasoning: str = "", revisor: bool = True):
+        self.revisor = revisor  # aprova a revisão do código citando uma linha real da entrega
         self.scenarios = scenarios
         self.requests: list[dict[str, Any]] = []
         self.server: uvicorn.Server | None = None
@@ -51,7 +52,12 @@ class FakeModel:
         m = re.search(r"\[cenario:([\w-]+)\]", prompt)
         name = m.group(1) if m else "padrao"
         step = sum(1 for x in msgs if x.get("role") == "assistant")
-        action = self.scenarios[name](prompt, step, msgs)
+        review = re.search(r"## Entrega\n### arquivo: (.+)\n\s*(.+)", prompt)
+        if self.revisor and review and "revisor" in str(msgs[0].get("content")):
+            action: Action = ("text", json.dumps({"analise": "ok", "criterios": [
+                {"criterio": "pedido (testes)", "trecho": review[2], "arquivo": review[1], "atende": True}]}))
+        else:
+            action = self.scenarios[name](prompt, step, msgs)
         delay = 0
         if action[0] == "devagar":  # ("devagar", segundos, ação)
             delay, action = action[1], action[2]

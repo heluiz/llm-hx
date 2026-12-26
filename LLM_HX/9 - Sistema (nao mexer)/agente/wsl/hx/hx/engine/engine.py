@@ -662,7 +662,7 @@ class Engine:
                                                   completion_tokens=res.completion_tokens, tool_calls=res.tool_calls,
                                                   diff_stat=stat, log_path=res.transcript, error=feedback[:4000])
                             run_id = ""
-                            self.bus.publish("tarefa", f"teste independente falhou, devolvida ao agente: "
+                            self.bus.publish("tarefa", f"a conferência não aprovou, devolvida ao agente: "
                                              f"{task['title']}", "warn", project["id"], task_id, route.agent_id)
                             continue
                         ok = not proof.get("falha")

@@ -46,6 +46,10 @@ TESTES_JS = [{"regra": f"dobro de {n}", "codigo": f"test('d', () => {{ assert.eq
              for n in (1, 2, 3)]
 
 
+def tem(trecho="return", arquivo="calc.py", criterio="dobra", atende=True):
+    return [{"criterio": criterio, "trecho": trecho, "arquivo": arquivo, "atende": atende}]
+
+
 def modelo(executor, testes=None, criterios=None, arbitro=lambda teste: "teste_correto"):
     """Um cenário: o mesmo modelo faz o executor, o autor dos testes e o revisor."""
     def run(prompt, step, msgs):
@@ -56,13 +60,17 @@ def modelo(executor, testes=None, criterios=None, arbitro=lambda teste: "teste_c
             return ("text", json.dumps({"entrada_e_esperado": "-", "o_que_o_pedido_diz": "-",
                                         "veredito": arbitro(prompt)}))
         if "revisor" in system and "## Entrega" in prompt:
-            return ("text", json.dumps({"analise": "ok", "criterios": criterios}))
+            js = "calc.mjs" if "calc.mjs" in prompt else "calc.py"
+            return ("text", json.dumps({"analise": "ok", "criterios": criterios or tem(arquivo=js)}))
         return executor(prompt, step, msgs)
     return run
 
 
-def devolvido(primeira, depois):
-    return lambda prompt, step, msgs: (depois if "teste independente" in prompt else primeira)(prompt, step, msgs)
+def devolvido(primeira, depois, marca="teste independente"):
+    return lambda prompt, step, msgs: (depois if marca in prompt else primeira)(prompt, step, msgs)
+
+
+PROPRIO = "import calc\n\n\ndef test_c():\n    assert calc.dobro(1) == 2\n"
 
 
 ja_certo = {"agora": False}
@@ -85,6 +93,15 @@ SCENARIOS = {
     "ja_certo": modelo(lambda prompt, step, msgs: (script(FIM) if "Confira a entrega" in prompt else
                                                    script(write("calc.py", dobro(2)), FIM))(prompt, step, msgs),
                        testes=lambda prompt: TESTES_PY if ja_certo["agora"] else TESTES_PY[4:]),
+    # o agente traz o próprio teste, que passa, mas esqueceu parte do pedido
+    "esquece_opcao": modelo(devolvido(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM),
+                                      script(write("calc.py", dobro(2) + "OPCOES = ['--pendentes']\n"), FIM),
+                                      "um item do pedido"), TESTES_PY),
+    "falta_item": modelo(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM), TESTES_PY,
+                         criterios=tem("", criterio="aceita texto", atende=False)),
+    "cita_teste": modelo(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM), TESTES_PY,
+                         criterios=tem("def test_c", "test_c.py", "aceita texto")),
+    "sem_gerados": modelo(script(write("calc.py", dobro(2)), write("test_c.py", PROPRIO), FIM), TESTES_PY[4:]),
     "js": modelo(script(write("calc.mjs", "export function dobro(x) { return x * 2; }\n"), FIM), TESTES_JS),
     "comentario": modelo(script(write("calc.py", "# dobro\n" + dobro(2)), FIM), TESTES_PY),
     "doc": modelo(script(write("LEIA.md", "# Uso\n\nRode **com**   `python3 app.py`\n"), FIM),
@@ -106,7 +123,7 @@ SCENARIOS = {
 
 @pytest.fixture
 async def env(cfg):
-    fake = FakeModel(SCENARIOS)
+    fake = FakeModel(SCENARIOS, revisor=False)
     cfg.endpoints = [Endpoint(name="fake", kind="llamacpp", base_url=fake.start())]
     cfg.limits.max_attempts = 2
     store = Store(cfg.db_path)
@@ -187,6 +204,30 @@ async def test_arbitro_descarta_teste_que_contradiz_o_pedido(env):
     pedidos = [r for r in fake.requests if "árbitro" in r["messages"][0]["content"]]
     assert len(pedidos) == 1 and pedidos[0]["chat_template_kwargs"]["enable_thinking"] is True
     assert "x * 2" not in pedidos[0]["messages"][1]["content"].split("## Fim da saída")[0]
+
+
+async def test_opcao_citada_no_pedido_que_nao_existe_no_codigo_volta(env):
+    eng, _, _ = env
+    p = await eng.create_project("esquece", "")
+    t = eng.submit(p["id"], "Fazer [cenario:esquece_opcao]", "a função dobro(x) devolve o dobro de x; opção --pendentes. "
+                   "Não use --verbose.", specialty="programacao")
+    t = await eng.wait(t["id"], timeout=90)
+    assert t["status"] == DONE and t["attempts"] == 2 and proof(t)["nivel"] == "testes_independentes", t
+    erro = eng.store.list_runs(t["id"])[-1]["error"]
+    assert "--pendentes" in erro and "--verbose" not in erro
+
+
+@pytest.mark.parametrize("cenario,motivo", [("falta_item", "não atende: aceita texto"), ("cita_teste", "nome de um teste")])
+async def test_teste_do_proprio_agente_nao_esconde_item_que_falta(env, cenario, motivo):
+    eng, _, _ = env
+    _, t = await run(eng, cenario, cenario)
+    assert t["status"] == REVIEW and proof(t)["nivel"] == "nenhuma" and motivo in proof(t)["motivo"], t
+
+
+async def test_sem_testes_gerados_vale_o_teste_do_agente_mais_o_revisor(env):
+    eng, _, _ = env
+    _, t = await run(eng, "sem-gerados", "sem_gerados")
+    assert t["status"] == DONE and proof(t)["nivel"] == "testes" and "revisor" in proof(t)["motivo"], t
 
 
 async def test_nome_traduzido_pelo_modelo_e_pedido_de_novo(env):

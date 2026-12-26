@@ -10,12 +10,15 @@ humano decidir, o que trocava conclusão falsa por fila parada.
 
 | Nível | Quando | Resultado |
 |---|---|---|
-| `testes` | os testes do projeto passaram e a mudança trouxe ou alterou testes | concluída |
-| `testes_independentes` | testes escritos só a partir do pedido passaram, e pelo menos um falha no código de antes | concluída |
+| `testes` | os testes do projeto passaram, a mudança trouxe testes e o revisor achou cada item do pedido no código | concluída |
+| `testes_independentes` | testes escritos só a partir do pedido passaram, pelo menos um falha no código de antes e o revisor não achou item faltando | concluída |
 | `revisada` | mudança sem código: sintaxe conferida e critérios atendidos com citação encontrada no arquivo | concluída |
 | `nenhuma` | nada disso | em revisão, `sem_evidencia` |
 
-1. Quem escreve o teste independente não vê o código, só o pedido e os nomes públicos.
+0. Opção (`--assim`) ou função que o pedido cita pelo nome e não existe em nenhum arquivo de código devolve a tarefa
+   na hora, por busca literal, sem perguntar a modelo nenhum.
+1. Quem escreve o teste independente não vê a solução: recebe o pedido, os nomes públicos e o código de **antes** da
+   mudança, para saber os formatos que já existem.
 2. Teste que nem chega a testar (nome ou importação inexistente, erro de sintaxe) é descartado e não conta contra
    o código.
 3. Teste do projeto alterado, apagado ou marcado para pular não vale como prova sozinho.
@@ -42,5 +45,19 @@ Os testes gerados não deixaram passar defeito, mas 10 de 54 estavam errados e r
 
 A amostra é pequena e de um modelo só. Teste errado que escapa do árbitro não aprova nada: a tarefa vai ao resgate.
 
-**Limite conhecido.** Testes escritos pelo próprio agente junto com a mudança valem o nível `testes`. A plataforma
-não confere se eles falhariam no código de antes.
+**Teste do próprio agente não basta.** A primeira versão aceitava. No benchmark `t3-tarefas` o agente não fez a opção
+`--pendentes`, escreveu um teste que passava mesmo assim, e a tarefa saiu como concluída com 2 dos 4 testes ocultos
+falhando. A mesma entrega e uma versão corrigida dela serviram para medir as alternativas:
+
+| Conferência | Entrega defeituosa barrada | Entrega certa aprovada |
+|---|---|---|
+| Só os testes do agente | 0 de 1 | não medido |
+| Testes independentes, sem o código de antes | 4 de 4 | 0 de 4 |
+| Testes independentes, com o código de antes | 3 de 4 | 4 de 4 |
+| Mais o revisor de item faltando | 11 de 14 | 5 de 5 |
+| Mais a busca literal (adotado) | 3 de 3, em 0 s | 2 de 3 |
+
+O revisor local às vezes aceita uma linha parecida no lugar do que falta. Por isso a busca literal vem antes dele.
+
+**Limite conhecido.** Item esquecido que o pedido descreve sem citar nome de opção ou função depende do revisor e dos
+testes gerados, que juntos ainda deixam passar cerca de 1 em cada 5.

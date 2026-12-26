@@ -164,5 +164,6 @@ Projeto *sensível* ou *secreto* é sempre “Só no computador”. Escolher o m
 pedido ao computador. Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
 
 **Prova de conclusão.** Uma tarefa só vira *concluída* com prova conferida pela plataforma, mostrada no cartão:
-*testes passaram*, *testes criados pelo pedido passaram* ou *revisada, sem testes* (documentos). Sem prova, ela
+*testes passaram*, *testes criados pelo pedido passaram* ou *revisada, sem testes* (documentos). Teste escrito pelo
+próprio agente não basta: a plataforma ainda procura item do pedido que ficou faltando. Sem prova, ela
 ganha até duas novas chances (uma na nuvem, se o modo permitir, e uma no computador) e só então pede você.
