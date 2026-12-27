@@ -22,7 +22,9 @@
 - `State.SetDefaults`: só valores padrão e `AddPlot`. `State.Configure`: `AddDataSeries` (só se a SPEC pedir outra série) e
   `SetStopLoss`/`SetProfitTarget`. `State.DataLoaded`: criar os indicadores (`sma = SMA(Periodo);`).
 - Estratégia: traduza cada frase da SPEC em uma condição. "Alcança a média" vindo de
-  baixo é `Close[0] >= media[0]`, não `CrossBelow`. Não acrescente condição que a SPEC não pede: ela pode impedir toda entrada.
+  baixo é `Close[0] >= media[0]`, não `CrossBelow` nem `CrossAbove` (que não disparam se o preço só encosta ou já está acima).
+  Em `CrossAbove`/`CrossBelow` passe a série inteira (`faixa.Inferior`), sem `[0]`: com `[0]` a barra anterior é comparada com o valor de hoje.
+  Não acrescente condição que a SPEC não pede: ela pode impedir toda entrada.
 
 ## Jeito de trabalhar
 - Namespace igual ao do NinjaTrader: `NinjaTrader.NinjaScript.Indicators` (ou `.Strategies`, `.AddOns`...).
