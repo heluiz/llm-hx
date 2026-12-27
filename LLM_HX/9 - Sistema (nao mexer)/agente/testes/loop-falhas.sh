@@ -5,7 +5,7 @@ set -u
 WSL="${1:-$(cd "$(dirname "$0")/../wsl" && pwd)}"
 B="$(mktemp -d /tmp/hxw-falhas-XXXXXX)"; SRV=""
 trap 'kill $SRV 2>/dev/null; rm -rf "$B"' EXIT
-cp -r "$WSL" "$B/wsl"; mkdir -p "$B/bin" "$B/home" "$B/proj"
+cp -r "$WSL" "$B/wsl"; mkdir -p "$B/bin" "$B/home/.local/bin" "$B/proj"
 export HOME="$B/home" PROJETOS_DIR="$B/proj" AGENTE_HX_DIR="$B/wsl" AGENTE_HX_EXTRAS_DIR="$B/nada" AGENTE_HX_ESPERA_SEG=0
 cat > "$B/fake.py" <<'FIM'
 import http.server,sys
@@ -24,7 +24,7 @@ case "$*" in *--help*) exit 0;; esac
 pronto() { mkdir -p .agente; echo ok > .agente/CONCLUIDA; }
 case "$(basename "$PWD")" in
   erro) echo "Error: modelo fora do ar"; exit 1 ;;
-  semverif|semtestes) echo x > novo.txt; pronto ;;
+  semverif|semtestes|socompila) echo x > novo.txt; pronto ;;
   revisa) case "$*" in *"Confer"*) echo 'valor=2' > codigo.txt; echo t > tests/test_spec.py; pronto ;; *) echo 'valor=1' > codigo.txt; pronto ;; esac ;;
   jafeito) case "$*" in *"Confer"*) echo x >> .agente/conferencias ;; esac; pronto ;;
   revisaruim) case "$*" in *"Confer"*) echo quebrado > codigo.txt; pronto ;; *) echo "bom $RANDOM" > codigo.txt; pronto ;; esac ;;
@@ -38,7 +38,8 @@ case "$(basename "$PWD")" in
   insiste) echo "$*" > .agente/visto; date +%N > lixo.txt ;;
 esac
 FIM
-chmod +x "$B/bin/opencode"; export PATH="$B/bin:$PATH"
+printf '#!/bin/sh\nexit 0\n' > "$B/home/.local/bin/nt8-compilar"   # o kit poe esta pasta na frente
+chmod +x "$B/bin/opencode" "$B/home/.local/bin/nt8-compilar"; export PATH="$B/bin:$PATH"
 novo() {   # projeto com um teste e um verificar.sh simples
   mkdir -p "$B/proj/$1/tests"; cd "$B/proj/$1" || exit 1
   git init -q -b main; echo spec > SPEC.md; printf -- '- [ ] T01: algo\n- [ ] T02: outra\n' > PLAN.md
@@ -58,6 +59,7 @@ novo anuncia true; corre anuncia
 novo soanuncia true; corre soanuncia
 novo revisa true; corre revisa
 novo jafeito true; corre jafeito
+novo socompila "nt8-compilar ."; corre socompila
 novo revisaruim '! grep -q quebrado codigo.txt'; corre revisaruim
 novo renomeia true; corre renomeia
 novo alteradepois true; corre alteradepois
@@ -76,6 +78,7 @@ confere semverif 'no semverif RELATORIO.md | grep -q "verificadas (0)"' "relator
 confere semtestes 'no semtestes PLAN.md | grep -q "SEM PROVA: o projeto nao tem testes"' "projeto sem testes: marcada SEM PROVA"
 confere apaga 'grep -q "voltaram: tests/test_a.py" "$B/apaga.log" && [ -f "$B/proj/apaga/tests/test_a.py" ]' "teste apagado volta antes da conferencia"
 confere revisa '[ "$(no revisa codigo.txt)" = "valor=2" ] && [ "$(no revisa PLAN.md | grep -c "^- \[x\]")" = 2 ] && ! no revisa PLAN.md | grep -q PROVA' "a conferencia independente corrige e a tarefa vale"
+confere socompila 'no socompila PLAN.md | grep -q "SEM PROVA: so compilou"' "NinjaScript que so compilou: marcada SEM PROVA"
 confere jafeito '[ "$(no jafeito .agente/conferencias | wc -l)" = 2 ]' "tarefa que ja estava feita tambem passa pela conferencia"
 confere revisaruim 'no revisaruim codigo.txt | grep -q bom && no revisaruim PLAN.md | grep -q "SEM PROVA: a conferencia independente"' "conferencia que nao fecha: fica o trabalho bom, avisado, e a fila segue"
 confere renomeia '[ -f "$B/proj/renomeia/tests/test_a.py" ]' "teste tirado de tests/ com git mv tambem volta"

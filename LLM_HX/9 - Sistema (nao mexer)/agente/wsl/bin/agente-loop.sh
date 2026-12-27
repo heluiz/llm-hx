@@ -313,7 +313,10 @@ revisar() {   # $1 tarefa
 }
 sem_prova() {   # por que "verificar.sh passou" nao prova nada (vazio = prova)
   if [ ! -f verificar.sh ]; then echo "o projeto nao tem verificar.sh"
-  elif grep -q "ainda nao ha testes" "$LOG_VF" 2>/dev/null; then echo "o projeto nao tem testes"; fi
+  elif grep -q "ainda nao ha testes" "$LOG_VF" 2>/dev/null; then echo "o projeto nao tem testes"
+  elif grep -qE '^[^#]*nt8-compilar' verificar.sh && ! grep -qE '^[^#]*(pytest|dotnet test|node --test)' verificar.sh; then
+    echo "so compilou; confira no grafico ou no Strategy Analyzer"   # NinjaScript errado tambem compila
+  fi
 }
 
 montar_prompt() {   # $1 tarefa (texto) $2 tentativa $3 log da ultima verificacao com falha (ou vazio)

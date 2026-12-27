@@ -11,7 +11,18 @@
 - `bash verificar.sh` roda o `nt8-compilar`: compila este projeto junto com a cópia do NinjaTrader
   (C# 12, .NET Framework 4.8), como o NinjaTrader faz. Precisa terminar sem erro. É assim que o loop decide se a tarefa passou.
 - Erro apontado em `NinjaTrader/...` quase sempre é efeito do seu código (nome repetido, namespace novo, membro removido).
-- Não há testes automáticos de NinjaScript: descreva em `PROGRESS.md` como conferir no gráfico.
+- Compilar NÃO prova que funciona, e não há testes automáticos de NinjaScript: descreva em `PROGRESS.md` como conferir no gráfico.
+
+## O que compila e quebra no gráfico (confira um por um antes de encerrar)
+- Antes de escrever, leia o `@*.cs` mais parecido e siga a estrutura dele: faixas = `Indicators/@Bollinger.cs`; cruzamento =
+  `Strategies/@SampleMACrossOver.cs`; mais de uma série = `Strategies/@SampleMultiTimeFrame.cs`.
+- Série de um plot é `public Series<double> Nome => Values[n];` (`[Browsable(false)]` e `[XmlIgnore]`), com n na ordem dos `AddPlot`.
+  `{ get; set; }` fica nula e dá erro na primeira barra. `new Series<double>(this)` não aparece no gráfico.
+- Parâmetro: `[Range(mínimo, máximo), NinjaScriptProperty]`, `[Display(...)]` e `{ get; set; }` simples. Nada de plot, cor ou barra no `set`.
+- `State.SetDefaults`: só valores padrão e `AddPlot`. `State.Configure`: `AddDataSeries` (só se a SPEC pedir outra série) e
+  `SetStopLoss`/`SetProfitTarget`. `State.DataLoaded`: criar os indicadores (`sma = SMA(Periodo);`).
+- Estratégia: traduza cada frase da SPEC em uma condição. "Alcança a média" vindo de
+  baixo é `Close[0] >= media[0]`, não `CrossBelow`. Não acrescente condição que a SPEC não pede: ela pode impedir toda entrada.
 
 ## Jeito de trabalhar
 - Namespace igual ao do NinjaTrader: `NinjaTrader.NinjaScript.Indicators` (ou `.Strategies`, `.AddOns`...).

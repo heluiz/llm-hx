@@ -25,7 +25,8 @@ Arquivos em que ele mexeu:
    DIFERENTES entre si: se dois coincidem, o teste não mostra qual deles o código usou. Faça a conta pela SPEC.
 3. Rode `bash verificar.sh`. Se um teste falhar, releia a frase da SPEC: se o código está errado, corrija o código; se a
    sua conta está errada, corrija o seu teste.
-4. Projeto sem testes (por exemplo NinjaScript): compare o código com cada frase da SPEC e corrija o que estiver errado.
+4. NinjaScript ou projeto sem testes: não escreva teste que só procura texto no código. Leia o código linha a linha contra cada
+   frase da SPEC e contra a lista "O que compila e quebra" do `AGENTS.md`, se houver, e corrija o que estiver errado.
 5. Só mexa no que contraria a SPEC. Não reescreva, não embeleze, não adiante outras tarefas, não apague testes.
 6. Se corrigiu algo, conte em duas linhas no fim de `PROGRESS.md`, com o título `## Conferência da rodada {{RODADA}}`.
 7. No fim, com `bash verificar.sh` passando, crie o arquivo `.agente/CONCLUIDA`.
