@@ -121,7 +121,9 @@ if ($model.Preset -like 'qwen4*') {   # qwen4 e qwen4h (Heretic)
     if ($model.Tuned -and ($null -ne $model.Tuned.mtp)) { $mtpN = [int]$model.Tuned.mtp }
     if ($mtpN -gt 0) { $baseArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
 } else {
-    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+    # Pontos de retorno da conversa: o padrao (32, de 63 MB no APEX) gasta 2 GB de RAM. Com 8, a conversa de 21 turnos
+    # teve a mesma nota, tempo e releitura. No Qwen4 fica o padrao: nao foi medido.
+    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--ctx-checkpoints', '8')
 }
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
 $baseArgs += (Get-AgLoraArgs $model)   # adaptador LoRA, se houver (o servidor roda na pasta do modelo)

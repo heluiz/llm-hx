@@ -215,18 +215,33 @@ reabrindo o programa a cada turno:
 | Qwen Code | nova, 1ª versão | 28/28 | 850 s | memória 9/9, mas relia tudo a cada turno |
 | Qwen Code | nova, com o cache corrigido (padrão) | 26/28 | 610 s | memória 9/9; errou só o prefixo pedido nos dois códigos |
 
-*Modo sozinho* (tarefas grandes `g1` e `g3`, testes ocultos), **sem** a conferência independente:
+*Modo sozinho* (testes ocultos). "Sem conferência" é a primeira versão nova; "Final" tem a conferência independente ligada
+(`web` no commit `1c7a217`; `g1`, `g3` e NinjaScript com dicas no `9ade655`):
 
-| Tarefa | Agente | Antes | Nova |
-|---|---|---|---|
-| g1 | OpenCode | 671 s, 10/10 | 472 s, 9/10 |
-| g1 | Qwen Code | 433 s, 10/10 | 589 s, 10/10 |
-| g3 | OpenCode | 442 s, 5/5 | não medido |
-| g3 | Qwen Code | 315 s, 5/5 | 350 s, 2 funções erradas |
+| Tarefa | Agente | Antes | Sem conferência | Final |
+|---|---|---|---|---|
+| g1 | OpenCode | 671 s, 10/10 | 472 s, 9/10 | 1.539 s, 10/10 |
+| g1 | Qwen Code | 433 s, 10/10 | 589 s, 10/10 | 1.268 s, 10/10 |
+| g3 | OpenCode | 442 s, 5/5 | não medido | 1.279 s, 5/5 (1 alarme falso) |
+| g3 | Qwen Code | 315 s, 5/5 | 350 s, 2 funções erradas | 710 s, 5/5 |
+| web | OpenCode | não medido | não medido | 568 s, 8/10 (SPEC ambígua) |
+| web | Qwen Code | não medido | não medido | 577 s, 10/10 |
 
 Nas duas corridas com erro, o loop marcou tudo como verificado: o agente repetiu o engano no código e nos testes dele. Por
-isso existe a conferência independente (`wsl/prompts/revisao.md`). Aplicada aos 3 erros reais, achou e corrigiu 2; custa de
-2 a 4 minutos por tarefa. A bateria completa **com** ela (g1, g3, web e NinjaScript) não terminou: faltou RAM no PC.
+isso existe a conferência independente (`wsl/prompts/revisao.md`). Aplicada aos 3 erros reais, achou e corrigiu 2. Ela custa
+tempo: em geral de 1 a 5 minutos por tarefa. No alarme falso custou 12: o APEX errou a grafia do nome da função no teste
+dele e não conseguiu corrigir; o código certo ficou, marcado SEM PROVA.
+
+*NinjaScript* (indicador de faixas e estratégia; 12 pontos conferidos no texto do código e lidos um a um, **sem abrir no
+gráfico**):
+
+| Agente | Sem as dicas do modelo de projeto | Com as dicas |
+|---|---|---|
+| OpenCode | 1.293 s (com uma queda do modelo), 6/12 | 1.427 s, 12/12 |
+| Qwen Code | 1.006 s, 6/12 | 981 s, 12/12 |
+
+Sem as dicas os dois compilavam e não funcionariam no gráfico, e saíam como "verificada". Agora o que só compilou sai SEM
+PROVA. Mesmo com 12/12 sobrou um desvio em cada um (saída por cruzamento; `CrossAbove` com `[0]`), visto só na leitura.
 
 *Contexto e velocidade do APEX* (senhas escondidas no texto; geração em tokens/s):
 
@@ -240,6 +255,17 @@ isso existe a conferência independente (`wsl/prompts/revisao.md`). Aplicada aos
 
 O contexto de 131.072 usa a mesma VRAM (6,9 GB) e cerca de 2 GB a mais de RAM. Com o agente aberto, a RAM livre caiu a
 458 MB e o modelo teve de ser desligado: fica em 65.536 neste PC.
+
+*Pontos de retorno* (`--ctx-checkpoints`): o llama.cpp guarda até 32 por conversa, com 63 MB de RAM cada no APEX. A conversa
+de 21 turnos foi repetida com 8:
+
+| Agente | 32 pontos | 8 pontos |
+|---|---|---|
+| OpenCode | 27/28, 454 s, 372 mil tokens lidos | 27/28, 455 s, 373 mil |
+| Qwen Code | 26/28, 610 s, 401 mil | 26/28, 561 s, 376 mil |
+
+A RAM máxima do modelo caiu de 12,3 para 10,4 GB; cerca de 1,5 GB vem dos pontos (24 a menos, conta) e o resto do leitor de
+imagens, desligado só no teste. O `agente-servidor.ps1` usa 8, menos no Qwen4, que não foi medido.
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
