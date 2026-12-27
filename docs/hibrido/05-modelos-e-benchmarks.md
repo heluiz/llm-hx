@@ -267,15 +267,17 @@ de 21 turnos foi repetida com 8:
 A RAM máxima do modelo caiu de 12,3 para 10,4 GB; cerca de 1,5 GB vem dos pontos (24 a menos, conta) e o resto do leitor de
 imagens, desligado só no teste. O `agente-servidor.ps1` usa 8, menos no Qwen4, que não foi medido.
 
-*Qwen4 oficial neste PC (27/12/2026, bateria interrompida por falta de memória: 1 de 10 corridas).* Com os argumentos do uso
+*Qwen4 oficial neste PC (27/12/2026, bateria interrompida por falta de memória: 2 de 10 corridas).* Com os argumentos do uso
 diário (sem o leitor de imagens) chegou a 19,4 GB de RAM e deixou 0,1 GB livre. Com um teto de RAM no processo, só no teste:
 
 | Teto | Geração (8,6 mil tokens) | RAM livre |
 |---|---|---|
 | 14 GB | 30,0 tokens/s | cerca de 5 GB com o laboratório da distro parado; com ele ligado, não coube |
+| 13 GB | 30,9 tokens/s | mínimo de 3,9 GB em 36 minutos com o agente, laboratório parado |
 | 11 GB | 23,0 tokens/s | cerca de 4 GB com o laboratório ligado (mínimo 2,5) |
 
-Página web com o OpenCode, teto de 11 GB: 10/10 em 3.077 s (o APEX fez 8/10 em 568 s). O Heretic ainda não foi testado.
+Página web com o OpenCode, teto de 11 GB: 10/10 em 3.077 s (o APEX fez 8/10 em 568 s). Com o Qwen Code, teto de 13 GB: 10/10 em
+2.174 s (o APEX fez 10/10 em 577 s). O Heretic ainda não foi testado.
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
