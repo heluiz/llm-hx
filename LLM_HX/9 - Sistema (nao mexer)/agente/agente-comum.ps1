@@ -184,7 +184,12 @@ function Get-AgModels {
 
 # RAM que o modelo ocupa sem o cache de conversas. O +3 GB (contexto e folga) vem de medida: o APEX ocupou
 # 9 a 10,5 GB, e a conta da 9,8.
-function Get-AgRamNeedGb($Model, [double]$VramGb) { return [math]::Max(0, $Model.CargaGb - $VramGb) + 3 }
+# Qwen4: com o limite de 10 GB (Set-AgTetoRam) bastam 18 GB livres; os 8 a mais sao da distro com os servicos ligados.
+function Get-AgRamNeedGb($Model, [double]$VramGb) {
+    $needGb = [math]::Max(0, $Model.CargaGb - $VramGb) + 3
+    if ($Model.Preset -like 'qwen4*') { $needGb = [math]::Min($needGb, 18) }
+    return $needGb
+}
 
 # Cache de conversas (--cache-ram): cresce ate o limite do config.json, mas deixa 2,5 GB livres para o Windows.
 function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {

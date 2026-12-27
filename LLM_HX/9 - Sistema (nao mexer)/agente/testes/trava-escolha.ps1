@@ -58,6 +58,8 @@ try {
     Assert (($r.Modelo.Dir -eq 'grande') -and ($r.Aviso -like '*mantido*')) 'escolha explicita: so avisa'
     $r = Select-AgModeloPorRam $list $list[0] 0 8 $spares $true
     Assert (($r.Modelo.Dir -eq 'grande') -and -not $r.Aviso) 'sem medida de RAM: nao mexe'
+    Assert ((Get-AgRamNeedGb ([pscustomobject]@{ CargaGb = 29; Preset = 'qwen4h' }) 8) -eq 18) 'Qwen4 com limite de RAM: pede no maximo 18 GB livres'
+    Assert ((Get-AgRamNeedGb ([pscustomobject]@{ CargaGb = 29; Preset = 'qwen' }) 8) -eq 24) 'outros modelos: a conta nao muda'
     Assert ((Get-AgCacheRamMiB 30 10 3400) -eq 3400) 'cache: RAM sobrando usa o limite do config'
     Assert ((Get-AgCacheRamMiB 13.5 10 3400) -eq 1024) 'cache: encolhe para deixar 2,5 GB livres'
     Assert ((Get-AgCacheRamMiB 9 10 3400) -eq 256) 'cache: minimo'

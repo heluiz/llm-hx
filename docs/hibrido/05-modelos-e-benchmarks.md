@@ -267,17 +267,35 @@ de 21 turnos foi repetida com 8:
 A RAM máxima do modelo caiu de 12,3 para 10,4 GB; cerca de 1,5 GB vem dos pontos (24 a menos, conta) e o resto do leitor de
 imagens, desligado só no teste. O `agente-servidor.ps1` usa 8, menos no Qwen4, que não foi medido.
 
-*Qwen4 oficial neste PC (27/12/2026, bateria interrompida por falta de memória: 2 de 10 corridas).* Com os argumentos do uso
-diário (sem o leitor de imagens) chegou a 19,4 GB de RAM e deixou 0,1 GB livre. Com um teto de RAM no processo, só no teste:
+*Qwen4 neste PC (27/12/2026).* Sem limite de RAM, o oficial (sem o leitor de imagens) chegou a 19,4 GB e deixou 0,1 GB livre.
+Com um limite rígido no processo, o que passa dele volta ao cache do Windows e é relido do SSD. Medida com 8,6 mil tokens:
 
-| Teto | Geração (8,6 mil tokens) | RAM livre |
+| Modelo | Limite | Geração |
 |---|---|---|
-| 14 GB | 30,0 tokens/s | cerca de 5 GB com o laboratório da distro parado; com ele ligado, não coube |
-| 13 GB | 30,9 tokens/s | mínimo de 3,9 GB em 36 minutos com o agente, laboratório parado |
-| 11 GB | 23,0 tokens/s | cerca de 4 GB com o laboratório ligado (mínimo 2,5) |
+| Oficial | 14 GB | 30,0 tokens/s |
+| Oficial | 13 GB | 30,9 tokens/s |
+| Oficial | 11 GB | 23,0 tokens/s |
+| Oficial | 10 GB | 25,3 tokens/s |
+| Heretic | 10 GB | 32,5 tokens/s |
 
-Página web com o OpenCode, teto de 11 GB: 10/10 em 3.077 s (o APEX fez 8/10 em 568 s). Com o Qwen Code, teto de 13 GB: 10/10 em
-2.174 s (o APEX fez 10/10 em 577 s). O Heretic ainda não foi testado.
+O `agente-servidor.ps1` passou a usar 10 GB nos dois. Bateria, uma corrida por tarefa, laboratório da distro parado (menos na
+primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou de 9 a 13 GB:
+
+| Tarefa | Agente | APEX | Qwen4 oficial | Qwen4 Heretic |
+|---|---|---|---|---|
+| web | OpenCode | 8/10, 568 s | 10/10, 3.077 s | 8/10, 2.162 s |
+| web | Qwen Code | 10/10, 577 s | 10/10, 2.174 s | 10/10, 1.163 s |
+| NinjaScript | OpenCode | 12/12, 1.427 s | 12/12, 1.829 s | não medido |
+| NinjaScript | Qwen Code | 12/12, 981 s | 12/12, 2.195 s | não medido |
+| g3 | OpenCode | 5/5, 1.279 s | 5/5, 2.664 s | não medido |
+| g3 | Qwen Code | 5/5, 710 s | 5/5, 2.707 s | não medido |
+| g1 | OpenCode | 10/10, 1.539 s | 10/10, 4.550 s | não medido |
+| g1 | Qwen Code | 10/10, 1.268 s | 10/10, 4.111 s | não medido |
+| conversa de 21 turnos | OpenCode | 27/28, 455 s | 28/28, 2.397 s | não medido |
+| conversa de 21 turnos | Qwen Code | 26/28, 561 s | 28/28, 3.294 s | não medido |
+
+Os dois 8/10 são o mesmo erro (risco planejado em vez do risco dos contratos), que a SPEC permitia. O pior turno de conversa do
+oficial levou de 5 min 30 s a 7 min 8 s; o do APEX, cerca de 1 min 30 s.
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
