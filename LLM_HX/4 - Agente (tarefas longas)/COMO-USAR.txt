@@ -334,6 +334,9 @@ de abrir uma página.
     não havia teste para conferir: olhe essa você mesmo. Teste que já
     existia e o agente apagou volta antes da conferência; se ele
     alterou um, isso aparece no relatório.
+    NinjaScript sai sempre "SEM PROVA: so compilou": código errado
+    também compila. Confira no gráfico e no Strategy Analyzer antes
+    de usar, e nunca direto na conta real.
     Passou nos testes? Outro agente, começando do zero, confere a
     tarefa só pela SPEC, com testes dele, e corrige o que achar
     (aparece "conferindo com outro"). Leva uns 2 a 4 minutos a mais
