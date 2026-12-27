@@ -260,6 +260,10 @@ devolver_testes() {   # teste apagado volta antes da conferencia
   "${GITC[@]}" --literal-pathspecs commit -qm "testes devolvidos" --pathspec-from-file=- <<< "$lista" >/dev/null 2>&1
   registrar "  testes apagados pelo agente voltaram: $(head -5 <<< "$lista" | tr '\n' ' ')"
 }
+anotar_alterados() {   # $1 tarefa: testes que ja existiam antes dela e mudaram vao para o relatorio
+  local lista; lista="$(testes_mexidos M | head -5 | tr '\n' ' ')"
+  [ -z "$lista" ] || printf -- '- %s: %s\n' "$1" "$lista" >> "$ESTADO/testes-alterados"
+}
 conferir() {   # $1 log -> codigo do verificar.sh (0 se o projeto nao tem um)
   local c=0 apagados
   if [ -f verificar.sh ]; then
@@ -277,12 +281,16 @@ conferir() {   # $1 log -> codigo do verificar.sh (0 se o projeto nao tem um)
   return $c
 }
 # Conferencia independente: quem escreve codigo e testes repete o mesmo engano nos dois. Um agente de contexto limpo
-# escreve testes so pela SPEC e corrige o que achar. 0 = de acordo; 1 = achou algo e nao fechou; 2 = servidor caiu.
+# escreve testes so pela SPEC e corrige o que achar. 0 = de acordo; 1 = achou algo e nao fechou;
+# 2 = servidor caiu; 3 = a conferencia nao aconteceu.
 revisar() {   # $1 tarefa
   local arquivos outras p i conferiu=0 log="${LOG_AG%-agente.log}-conferencia"
   [ "${AGENTE_HX_REVISAO:-1}" = 1 ] && [ -f verificar.sh ] && [ -f "$PROMPT_REVISAO" ] || return 0
   git add -A >/dev/null 2>&1
   "${GITC[@]}" commit -qm "rodada $RODADA: feita, falta conferir - $1" >/dev/null 2>&1
+  if [ -n "$(git status --porcelain)" ]; then   # sem este commit, o stash da conferencia levaria junto o trabalho da tarefa
+    registrar "  conferencia nao feita: o git nao conseguiu salvar o trabalho (ha outro repositorio git dentro da pasta?)"; return 3
+  fi
   arquivos="$(git -c core.quotePath=false diff --name-only "$BASE" HEAD | grep -vE '^(PROGRESS|PLAN|RELATORIO)\.md$' | head -40)"
   [ -n "$arquivos" ] || arquivos="(nenhum nesta rodada: o codigo ja estava la)"
   outras="$(grep -E "$RE_PEND" PLAN.md | grep -vxF -- "$linha" | head -30)"
@@ -302,11 +310,17 @@ revisar() {   # $1 tarefa
     { [ $conferiu -eq 1 ] || [ -n "$(git status --porcelain)" ]; } && break
   done
   if [ -z "$(git status --porcelain)" ]; then
-    if [ $conferiu -eq 1 ]; then registrar "  conferencia: nada a mudar"; else registrar "  conferencia nao feita: o agente nao trabalhou; valem os testes da tarefa"; fi
-    return 0
+    if [ $conferiu -eq 1 ]; then registrar "  conferencia: nada a mudar"; return 0; fi
+    registrar "  conferencia nao feita: o agente nao trabalhou"; return 3
   fi
   arquivos="$(git status --porcelain | cut -c4- | head -8 | tr '\n' ' ')"
-  if conferir "$log-verificacao.log"; then registrar "  conferencia: passou, com mudancas em $arquivos"; return 0; fi
+  if conferir "$log-verificacao.log"; then
+    # sem o sinal de fim, so vale como conferencia se ele escreveu teste (o modelo local as vezes esquece o sinal)
+    if [ $conferiu -eq 0 ] && ! git -c core.quotePath=false status --porcelain -uall | cut -c4- | grep -qE "$RE_TESTE"; then
+      registrar "  conferencia incompleta: mudou $arquivos, mas nao escreveu teste nem disse que terminou"; return 3
+    fi
+    registrar "  conferencia: passou, com mudancas em $arquivos"; return 0
+  fi
   registrar "  conferencia: ficou um teste falhando ($log-verificacao.log); mudancas dela guardadas no git stash"
   git stash push -u -q -m "conferencia que nao fechou - $1" >/dev/null 2>&1
   return 1
@@ -447,6 +461,9 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
 ULTIMA_VERIF=""
 gerar_relatorio() {   # $1 motivo do fim
   local motivo=$1
+  if [ -s "$ESTADO/base" ]; then   # tarefa pela metade: acerta as contas agora; teste que VOCE apagar depois nao volta
+    BASE="$(cat "$ESTADO/base")"; devolver_testes; anotar_alterados "$(cat "$ESTADO/tarefa" 2>/dev/null)"; rm -f "$ESTADO/base"
+  fi
   {
     printf '# Relatório do agente — %s\n\n' "$PROJETO"
     printf -- '- Fim: %s (%s)\n' "$(ts)" "$motivo"
@@ -494,6 +511,7 @@ registrar "tarefas: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND")
 FALHA_LOG=""
 AVISO_RODADA=""
 VAZIAS=0
+QUEDAS=0   # quedas seguidas do servidor na conferencia da mesma tarefa
 while :; do
   if [ -f "$ESTADO/PARAR" ]; then
     rm -f "$ESTADO/PARAR"
@@ -524,6 +542,7 @@ while :; do
     echo 0 > "$ESTADO/tentativas"
     FALHA_LOG=""
     AVISO_RODADA=""
+    QUEDAS=0
     rm -f "$ESTADO/base"
   fi
   BASE="$(cat "$ESTADO/base" 2>/dev/null)"
@@ -579,7 +598,6 @@ while :; do
   fi
   VAZIAS=0
   devolver_testes
-  alterados="$(testes_mexidos M | head -5 | tr '\n' ' ')"
   conferir "$LOG_VF"
   vcod=$?
   ULTIMA_VERIF="$LOG_VF"
@@ -588,11 +606,19 @@ while :; do
   if [ $vcod -eq 0 ] && [ $concluiu -eq 1 ]; then
     revisar "$tarefa"
     rcod=$?
-    if [ $rcod -eq 2 ]; then registrar "  o servidor saiu do ar durante a conferencia; a tarefa continua depois."; continue; fi
+    if [ $rcod -eq 2 ]; then
+      QUEDAS=$((QUEDAS + 1))
+      if [ $QUEDAS -lt 3 ]; then registrar "  o servidor saiu do ar durante a conferencia; a tarefa continua depois."; continue; fi
+      registrar "  o servidor caiu $QUEDAS vezes na conferencia desta tarefa; seguindo sem ela"
+      git stash push -u -q -m "conferencia interrompida - $tarefa" >/dev/null 2>&1   # o trabalho da tarefa ja esta em commit
+      rcod=3
+    fi
+    BASE="$(cat "$ESTADO/base")"   # volta ao inicio da tarefa: conta tambem o que a conferencia mudou
     motivo="$(sem_prova)"
+    [ $rcod -eq 3 ] && [ -z "$motivo" ] && motivo="passou nos testes do proprio agente, mas a conferencia independente nao aconteceu"
     [ $rcod -eq 1 ] && motivo="a conferencia independente apontou um erro e nao fechou; esta no git stash"
     dur="$(duracao $((SECONDS - inicio)))"
-    [ -n "$alterados" ] && printf -- '- %s: %s\n' "$tarefa" "$alterados" >> "$ESTADO/testes-alterados"
+    anotar_alterados "$tarefa"
     marcar_feita "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: concluida - $tarefa" >/dev/null 2>&1 || true
@@ -632,6 +658,7 @@ while :; do
     else
       motivo="agente nao confirmou a conclusao em $tent tentativas - revise"
     fi
+    anotar_alterados "$tarefa"
     marcar_bloqueada "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     {
       printf '\n## Rodada %s — tarefa BLOQUEADA pelo loop\n' "$RODADA"

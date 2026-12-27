@@ -192,6 +192,17 @@ function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {
     return [int][math]::Min($MaxMiB, [math]::Max(256, ($FreeGb - $NeedGb - 2.5) * 1024))
 }
 
+# Limite rigido de RAM no processo do modelo. O arquivo e lido por mapeamento: o que passa do limite volta ao cache
+# do Windows (memoria disponivel) e e relido do SSD. Sem isso o Qwen4 chega a 19 GB e deixa o PC com 0,1 GB livre.
+# Medido (tokens/s): 9 a 11 GB = 23 a 25; 13 GB = 31. Devolve $true se o Windows aceitou.
+$AgTetoQwen4MiB = 10240
+function Set-AgTetoRam($Proc, [int]$MiB) {
+    try {
+        Add-Type -Namespace LlmHx -Name Memoria -ErrorAction Stop -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSizeEx(System.IntPtr h, System.IntPtr min, System.IntPtr max, uint flags);'
+        return [LlmHx.Memoria]::SetProcessWorkingSetSizeEx($Proc.Handle, [IntPtr][int64]200MB, [IntPtr][int64]($MiB * 1MB), [uint32]6)   # 6 = maximo rigido, minimo flexivel
+    } catch { return $false }
+}
+
 # Modelo que nao cabe na RAM fica lento e deixa o PC sem memoria. Decide so com o que recebe (testavel).
 # Sem medida (0), nao mexe.
 function Select-AgModeloPorRam($Models, $Escolhido, [double]$RamGb, [double]$VramGb, [string[]]$Reservas, [bool]$PodeTrocar) {

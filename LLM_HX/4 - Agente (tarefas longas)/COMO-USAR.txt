@@ -98,6 +98,10 @@ de abrir uma página.
  Para mudar: "modelosReserva" e "trocarModeloSeFaltarRam" no
  9 - Sistema\agente\config.json.
 
+ O Qwen4 roda com limite de 10 GB de RAM: sem ele, chegava a 19 GB e
+ deixava o PC sem memória. O resto do modelo é relido do SSD, por isso
+ ele é mais lento.
+
  Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
  baixados", sem número; depois de baixados, ganham número sozinhos.
@@ -343,6 +347,9 @@ de abrir uma página.
     por tarefa. Existe porque quem escreve o código e os testes repete
     o mesmo engano nos dois. Reduz os erros, mas não pega todos: SPEC
     com exemplos ("pedido de 2 bolas a 10 = 20") ajuda muito.
+    Se essa conferência não acontecer (o conferente não trabalhou, ou
+    o modelo caiu 3 vezes nela), a tarefa sai "SEM PROVA": só valem os
+    testes do próprio agente.
     Se o agente fechar com erro sem fazer nada 5 vezes seguidas, ele
     para e avisa, sem gastar as tentativas das tarefas.
  4. O loop desfaz qualquer mudança do agente em SPEC.md, PLAN.md,

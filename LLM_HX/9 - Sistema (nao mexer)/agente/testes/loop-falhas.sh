@@ -8,13 +8,14 @@ trap 'kill $SRV 2>/dev/null; rm -rf "$B"' EXIT
 cp -r "$WSL" "$B/wsl"; mkdir -p "$B/bin" "$B/home/.local/bin" "$B/proj"
 export HOME="$B/home" PROJETOS_DIR="$B/proj" AGENTE_HX_DIR="$B/wsl" AGENTE_HX_EXTRAS_DIR="$B/nada" AGENTE_HX_ESPERA_SEG=0
 cat > "$B/fake.py" <<'FIM'
-import http.server,sys
+import http.server,os,sys
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
     def do_GET(s):
+        if os.path.exists(s.server.fora): os.remove(s.server.fora); s.send_response(503); s.end_headers(); return
         s.send_response(200); s.end_headers()
         s.wfile.write(b'{"data":[{"id":"falso"}],"default_generation_settings":{"n_ctx":65536}}')
-srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); open(sys.argv[1],'w').write(str(srv.server_port)); srv.serve_forever()
+srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); srv.fora=sys.argv[1]+'.fora'; open(sys.argv[1],'w').write(str(srv.server_port)); srv.serve_forever()
 FIM
 python3 "$B/fake.py" "$B/port" & SRV=$!
 for _ in $(seq 50); do [ -s "$B/port" ] && break; sleep 0.2; done
@@ -26,6 +27,13 @@ case "$(basename "$PWD")" in
   erro) echo "Error: modelo fora do ar"; exit 1 ;;
   semverif|semtestes|socompila) echo x > novo.txt; pronto ;;
   revisa) case "$*" in *"Confer"*) echo 'valor=2' > codigo.txt; echo t > tests/test_spec.py; pronto ;; *) echo 'valor=1' > codigo.txt; pronto ;; esac ;;
+  semconfere) case "$*" in *"Confer"*) echo "Vou conferir." ;; *) echo x >> novo.txt; pronto ;; esac ;;
+  meiaconfere) case "$*" in *"Confer"*) echo y >> novo.txt ;; *) echo x >> novo.txt; pronto ;; esac ;;
+  esquece) case "$*" in *"Confer"*) date +%N > tests/test_spec.py ;; *) echo x >> novo.txt; pronto ;; esac ;;
+  confereafrouxa) case "$*" in *"Confer"*) echo '# afrouxei' >> tests/test_a.py; pronto ;; *) echo x >> novo.txt; pronto ;; esac ;;
+  gitdentro) mkdir -p sub; [ -d sub/.git ] || git init -q sub; echo x > sub/a.txt; echo x >> novo.txt; pronto ;;
+  parou) touch .agente/PARAR; date +%N > novo.txt; rm -f tests/test_a.py ;;
+  derruba) case "$*" in *"Confer"*) echo meio > meio.txt; touch "$FORA" ;; *) echo x >> novo.txt; pronto ;; esac ;;
   jafeito) case "$*" in *"Confer"*) echo x >> .agente/conferencias ;; esac; pronto ;;
   revisaruim) case "$*" in *"Confer"*) echo quebrado > codigo.txt; pronto ;; *) echo "bom $RANDOM" > codigo.txt; pronto ;; esac ;;
   apaga) rm -f tests/test_a.py; pronto ;;
@@ -48,6 +56,14 @@ novo() {   # projeto com um teste e um verificar.sh simples
 corre() { ( cd "$B/proj/$1" && git add -A && git -c user.name=t -c user.email=t@t commit -qm i
   timeout 60 bash "$B/wsl/bin/agente-loop.sh" "$1" --tentativas 3 --porta "$(cat "$B/port")" > "$B/$1.log" 2>&1; echo $? > "$B/$1.cod" ) & PIDS+=" $!"; }
 PIDS=""
+for p in semconfere meiaconfere esquece confereafrouxa gitdentro; do novo $p true; corre $p; done
+novo parou true
+( corre parou; wait; cd "$B/proj/parou" && [ -f tests/test_a.py ] && echo sim > .agente/voltou; git rm -q tests/test_a.py; git -c user.name=t -c user.email=t@t commit -qm "apaguei eu mesmo"
+  timeout 60 bash "$B/wsl/bin/agente-loop.sh" parou --tentativas 3 --porta "$(cat "$B/port")" > "$B/parou2.log" 2>&1 ) & PIDS+=" $!"
+# servidor proprio: responde 503 uma vez cada vez que a conferencia o "derruba"
+python3 "$B/fake.py" "$B/port2" & SRV+=" $!"; for _ in $(seq 50); do [ -s "$B/port2" ] && break; sleep 0.2; done
+novo derruba true; ( cd "$B/proj/derruba" && git add -A && git -c user.name=t -c user.email=t@t commit -qm i
+  FORA="$B/port2.fora" timeout 100 bash "$B/wsl/bin/agente-loop.sh" derruba --tentativas 3 --porta "$(cat "$B/port2")" > "$B/derruba.log" 2>&1; echo $? > "$B/derruba.cod" ) & PIDS+=" $!"
 novo erro true; corre erro
 novo semverif true; rm verificar.sh; corre semverif
 novo semtestes 'echo "ainda nao ha testes em tests/"'; corre semtestes
@@ -90,4 +106,11 @@ confere naoconfirma '[ "$(no naoconfirma PLAN.md | grep -c "^- \[x\]")" = 2 ]' "
 confere insiste 'no insiste .agente/visto | grep -q "outra abordagem"' "na 3a tentativa pede outra abordagem"
 confere anuncia '[ "$(no anuncia PLAN.md | grep -c "^- \[x\]")" = 2 ] && ! grep -q "tentativa 2/" "$B/anuncia.log"' "quem so anuncia e encerra e chamado de novo sem gastar tentativa"
 confere soanuncia '[ "$(no soanuncia PLAN.md | grep -c BLOQUEADA)" = 2 ] && [ "$(cat "$B/soanuncia.cod")" != 124 ]' "quem nunca comeca acaba bloqueado: a fila nao trava"
+confere semconfere '[ "$(no semconfere PLAN.md | grep -c "SEM PROVA: .*conferencia independente nao aconteceu")" = 2 ] && no semconfere RELATORIO.md | grep -q "verificadas (0)"' "conferencia que nao aconteceu: marcada SEM PROVA"
+confere meiaconfere 'no meiaconfere PLAN.md | grep -q "nao aconteceu"' "conferente que parou no meio, sem teste e sem sinal: nao vale como conferencia"
+confere esquece '[ "$(no esquece PLAN.md | grep -c "^- \[x\]")" = 2 ] && ! no esquece PLAN.md | grep -q PROVA' "conferente que escreveu teste e so esqueceu o sinal: vale"
+confere confereafrouxa 'no confereafrouxa RELATORIO.md | grep -q "tests/test_a.py"' "teste antigo alterado pela conferencia aparece no relatorio"
+confere gitdentro '[ -f "$B/proj/gitdentro/novo.txt" ] && [ "$(git -C "$B/proj/gitdentro" stash list | wc -l)" = 0 ] && no gitdentro PLAN.md | grep -q "SEM PROVA"' "git nao salvou: o trabalho fica na pasta, avisado"
+confere parou '[ -f "$B/proj/parou/.agente/voltou" ] && ! grep -q voltaram "$B/parou2.log" && [ ! -f "$B/proj/parou/tests/test_a.py" ]' "parou a pedido: o que o agente apagou volta; o que voce apaga depois, nao"
+confere derruba '[ "$(cat "$B/derruba.cod")" = 0 ] && [ "$(no derruba PLAN.md | grep -c "nao aconteceu")" = 2 ] && [ -f "$B/proj/derruba/novo.txt" ]' "servidor que cai em toda conferencia: segue avisado, sem repetir para sempre"
 exit $falhas

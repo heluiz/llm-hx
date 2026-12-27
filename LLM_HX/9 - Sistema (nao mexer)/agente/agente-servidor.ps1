@@ -300,6 +300,9 @@ $cooldownUntil = [datetime]::MinValue
                 $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru -WorkingDirectory $model.File.DirectoryName `
                     -RedirectStandardOutput $outFile -RedirectStandardError $errFile
                 try { $null = $srvProc.Handle } catch { }
+                if (($model.Preset -like 'qwen4*') -and -not (Set-AgTetoRam $srvProc $AgTetoQwen4MiB)) {
+                    Write-Status 'nao consegui limitar a RAM do Qwen4: o PC pode ficar sem memoria (feche programas ou use o APEX)' 'Yellow'
+                }
                 Set-HxGpuChild $hxGpuLease $srvProc.Id
                 try { $srvProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }   # NinjaTrader na frente
                 $readyShown = $false

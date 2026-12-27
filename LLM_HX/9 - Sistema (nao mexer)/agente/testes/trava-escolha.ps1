@@ -62,6 +62,15 @@ try {
     Assert ((Get-AgCacheRamMiB 13.5 10 3400) -eq 1024) 'cache: encolhe para deixar 2,5 GB livres'
     Assert ((Get-AgCacheRamMiB 9 10 3400) -eq 256) 'cache: minimo'
     Assert ((Get-AgCacheRamMiB 0 10 3400) -eq 3400) 'cache: sem medida usa o config'
+
+    $alvo = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', '$b = New-Object byte[] 600MB; while ($true) { for ($i = 0; $i -lt $b.Length; $i += 40960) { $b[$i] = 1 }; Start-Sleep -Milliseconds 100 }' -PassThru -WindowStyle Hidden
+    try {
+        Assert (Set-AgTetoRam $alvo 250) 'teto de RAM: aceito pelo Windows'
+        Start-Sleep 8
+        $alvo.Refresh()
+        Assert ((-not $alvo.HasExited) -and ($alvo.WorkingSet64 -le 251MB) -and ($alvo.PagedMemorySize64 -gt 600MB)) 'teto de RAM: processo usa 600 MB, segue vivo e fica em 250 MB'
+        Assert (-not (Set-AgTetoRam ([pscustomobject]@{ Handle = [IntPtr]::Zero }) 250)) 'teto de RAM: falha devolve falso'
+    } finally { Stop-Process -Id $alvo.Id -Force -ErrorAction SilentlyContinue }
     Write-Host 'TUDO OK'
 } finally {
     if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force }
