@@ -314,6 +314,9 @@ NinjaScript repetido com o APEX em 28/12, com as dicas novas e a instalação em
 O NinjaTrader gera a região na ordem da declaração (129 de 129 scripts comparáveis deste PC). O `nt8-compilar` aprovava os dois
 projetos; agora recusa a ordem trocada (HX0001) e a cópia solta (HX0002). O `bool` ganhou só uma dica, ainda sem repetição com modelo.
 
+**Achar erros em código (28/12/2026, Qwen Code):** 27 funções pequenas em Python com a regra escrita, 12 com erro plantado. Uma corrida por modelo, nenhum
+alarme falso. Qwen4 oficial 12/12 (7.576 s); Heretic 12/12 (cerca de 57 min em dois trechos, interrompido por falta de memória, tempo não comparável); APEX 9/12 (1.176 s).
+
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
 Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon
