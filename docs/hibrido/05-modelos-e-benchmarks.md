@@ -285,7 +285,7 @@ primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou d
 |---|---|---|---|---|
 | web | OpenCode | 8/10, 568 s | 10/10, 3.077 s | 8/10, 2.162 s |
 | web | Qwen Code | 10/10, 577 s | 10/10, 2.174 s | 10/10, 1.163 s |
-| NinjaScript | OpenCode | 12/12, 1.427 s | 12/12, 1.829 s | não medido |
+| NinjaScript | OpenCode | 12/12, 1.427 s | 12/12, 1.829 s | 11/12, 3.263 s (stop sem efeito) |
 | NinjaScript | Qwen Code | 12/12, 981 s | 12/12, 2.195 s | não medido |
 | g3 | OpenCode | 5/5, 1.279 s | 5/5, 2.664 s | não medido |
 | g3 | Qwen Code | 5/5, 710 s | 5/5, 2.707 s | não medido |
