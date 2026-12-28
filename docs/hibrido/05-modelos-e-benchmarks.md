@@ -296,7 +296,8 @@ primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou d
 | conversa de 21 turnos | OpenCode | 27/28, 455 s | 28/28, 2.397 s | 28/28, 1.673 s |
 | conversa de 21 turnos | Qwen Code | 26/28, 561 s | 28/28, 3.294 s | 28/28, 2.311 s |
 
-Os dois 8/10 são o mesmo erro (risco planejado em vez do risco dos contratos), que a SPEC permitia. O pior turno de conversa do
+Os dois 8/10 são o mesmo erro (risco planejado em vez do risco dos contratos), que a SPEC permitia. Mas a prova roda no Node: aberta no
+navegador, a página do Heretic com o OpenCode não funciona (`calcularRisco` declarado duas vezes; o `tela.js` não carrega). As outras cinco funcionam. O pior turno de conversa do
 oficial levou de 5 min 30 s a 7 min 8 s; o do Heretic, de 3 min 52 s a 5 min 28 s; o do APEX, cerca de 1 min 30 s.
 
 No APEX, os dois 11/12 são a saída que só dispara no cruzamento da média (OpenCode) e a entrada comparada com a faixa de hoje (Qwen Code).
