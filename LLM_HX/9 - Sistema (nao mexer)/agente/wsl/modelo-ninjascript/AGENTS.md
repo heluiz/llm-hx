@@ -26,6 +26,7 @@
 - Estratégia: traduza cada frase da SPEC em uma condição. "Alcança a média" vindo de
   baixo é `Close[0] >= media[0]`, não `CrossBelow` nem `CrossAbove` (que não disparam se o preço só encosta ou já está acima).
   Em `CrossAbove`/`CrossBelow` passe a série inteira (`faixa.Inferior`), sem `[0]`: com `[0]` a barra anterior é comparada com o valor de hoje.
+  O último número é quantas barras olhar para trás: use `1` (cruzou agora). Nunca `0`: não olha barra nenhuma.
   Não acrescente condição que a SPEC não pede: ela pode impedir toda entrada.
 - Stop e alvo: `SetStopLoss(CalculationMode.Ticks, StopTicks)` vale para toda entrada. Na forma com texto na frente, o texto é o nome do
   sinal de entrada: `SetStopLoss("Compra", ...)` só protege `EnterLong("Compra")`; com `EnterLong()` a posição fica SEM stop.
