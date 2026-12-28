@@ -21,6 +21,8 @@
 - Parâmetro: `[Range(mínimo, máximo), NinjaScriptProperty]`, `[Display(...)]` e `{ get; set; }` simples. Nada de plot, cor ou barra no `set`.
 - `State.SetDefaults`: só valores padrão e `AddPlot`. `State.Configure`: `AddDataSeries` (só se a SPEC pedir outra série) e
   `SetStopLoss`/`SetProfitTarget`. `State.DataLoaded`: criar os indicadores (`sma = SMA(Periodo);`).
+- `SMA`, `StdDev` e parecidos NÃO ficam vazios no começo: devolvem conta parcial desde a primeira barra. Se a SPEC pede para esperar
+  `Periodo` barras, comece o `OnBarUpdate` com `if (CurrentBar < Periodo - 1) return;`, no indicador e na estratégia que o usa.
 - Estratégia: traduza cada frase da SPEC em uma condição. "Alcança a média" vindo de
   baixo é `Close[0] >= media[0]`, não `CrossBelow` nem `CrossAbove` (que não disparam se o preço só encosta ou já está acima).
   Em `CrossAbove`/`CrossBelow` passe a série inteira (`faixa.Inferior`), sem `[0]`: com `[0]` a barra anterior é comparada com o valor de hoje.
