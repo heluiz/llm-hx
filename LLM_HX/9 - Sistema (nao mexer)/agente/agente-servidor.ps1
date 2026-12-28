@@ -96,6 +96,7 @@ if ($model.Tuned) {
 $cacheRamMiB = 2048
 $cacheRamTxt = Get-AgCfgValue $cfg 'cacheRam' '2048'
 if ($cacheRamTxt -match '^-?\d+$') { $cacheRamMiB = [int]$cacheRamTxt }
+if (($model.Preset -like 'qwen4*') -and ($cacheRamMiB -ne 0)) { $cacheRamMiB = 256 }   # valor da bateria: o cache disputa o limite de RAM do Qwen4
 $srvLog = Join-Path $AgLogs ('servidor-{0}.log' -f $model.Dir)
 $outFile = Join-Path $AgLogs 'servidor-console-out.txt'
 $errFile = Join-Path $AgLogs 'servidor-console-err.txt'

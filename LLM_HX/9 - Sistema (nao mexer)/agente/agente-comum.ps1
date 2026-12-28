@@ -184,7 +184,7 @@ function Get-AgModels {
 
 # RAM que o modelo ocupa sem o cache de conversas. O +3 GB (contexto e folga) vem de medida: o APEX ocupou
 # 9 a 10,5 GB, e a conta da 9,8.
-# Qwen4: com o limite de 10 GB (Set-AgTetoRam) bastam 18 GB livres; os 8 a mais sao da distro com os servicos ligados.
+# Qwen4: com o limite de 8 GB (Set-AgTetoRam) bastam 18 GB livres; os 10 a mais sao da distro com os servicos ligados e folga.
 function Get-AgRamNeedGb($Model, [double]$VramGb) {
     $needGb = [math]::Max(0, $Model.CargaGb - $VramGb) + 3
     if ($Model.Preset -like 'qwen4*') { $needGb = [math]::Min($needGb, 18) }
@@ -199,8 +199,8 @@ function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {
 
 # Limite rigido de RAM no processo do modelo. O arquivo e lido por mapeamento: o que passa do limite volta ao cache
 # do Windows (memoria disponivel) e e relido do SSD. Sem isso o Qwen4 chega a 19 GB e deixa o PC com 0,1 GB livre.
-# Medido (tokens/s): 9 a 11 GB = 23 a 25; 13 GB = 31. Devolve $true se o Windows aceitou.
-$AgTetoQwen4MiB = 10240
+# Medido (tokens/s), 8 e 10 GB: oficial 26 e 24 a 29; Heretic 31 e 33. Devolve $true se o Windows aceitou.
+$AgTetoQwen4MiB = 8192
 function Set-AgTetoRam($Proc, [int]$MiB) {
     try {
         Add-Type -Namespace LlmHx -Name Memoria -ErrorAction Stop -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSizeEx(System.IntPtr h, System.IntPtr min, System.IntPtr max, uint flags);'

@@ -98,7 +98,7 @@ de abrir uma página.
  Para mudar: "modelosReserva" e "trocarModeloSeFaltarRam" no
  9 - Sistema\agente\config.json.
 
- O Qwen4 roda com limite de 10 GB de RAM: sem ele, chegava a 19 GB e
+ O Qwen4 roda com limite de 8 GB de RAM: sem ele, chegava a 19 GB e
  deixava o PC sem memória. O resto do modelo é relido do SSD, por isso
  ele é mais lento.
 
