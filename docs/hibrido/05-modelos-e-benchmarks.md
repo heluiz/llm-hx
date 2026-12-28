@@ -237,11 +237,11 @@ gráfico**):
 
 | Agente | Sem as dicas do modelo de projeto | Com as dicas |
 |---|---|---|
-| OpenCode | 1.293 s (com uma queda do modelo), 6/12 | 1.427 s, 12/12 |
-| Qwen Code | 1.006 s, 6/12 | 981 s, 12/12 |
+| OpenCode | 1.293 s (com uma queda do modelo), 6/12 | 1.427 s, 11/12 |
+| Qwen Code | 1.006 s, 6/12 | 981 s, 11/12 |
 
 Sem as dicas os dois compilavam e não funcionariam no gráfico, e saíam como "verificada". Agora o que só compilou sai SEM
-PROVA. Mesmo com 12/12 sobrou um desvio em cada um (saída por cruzamento; `CrossAbove` com `[0]`), visto só na leitura.
+PROVA. Sobrou um desvio em cada um (saída por cruzamento; `CrossAbove` com `[0]`), visto só na leitura.
 
 *Contexto e velocidade do APEX* (senhas escondidas no texto; geração em tokens/s):
 
@@ -287,8 +287,8 @@ primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou d
 |---|---|---|---|---|
 | web | OpenCode | 8/10, 568 s | 10/10, 3.077 s | 8/10, 2.162 s |
 | web | Qwen Code | 10/10, 577 s | 10/10, 2.174 s | 10/10, 1.163 s |
-| NinjaScript | OpenCode | 12/12, 1.427 s | 12/12, 1.829 s | 11/12, 3.263 s (stop sem efeito) |
-| NinjaScript | Qwen Code | 12/12, 981 s | 12/12, 2.195 s | 11/12, 3.167 s (calcula antes de haver barras) |
+| NinjaScript | OpenCode | 11/12, 1.427 s | 12/12, 1.829 s | 11/12, 3.263 s (stop sem efeito) |
+| NinjaScript | Qwen Code | 11/12, 981 s | 12/12, 2.195 s | 11/12, 3.167 s (calcula antes de haver barras) |
 | g3 | OpenCode | 5/5, 1.279 s | 5/5, 2.664 s | 5/5, 1.274 s |
 | g3 | Qwen Code | 5/5, 710 s | 5/5, 2.707 s | 5/5, 1.485 s |
 | g1 | OpenCode | 10/10, 1.539 s | 10/10, 4.550 s | 10/10, 2.210 s |
@@ -299,7 +299,8 @@ primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou d
 Os dois 8/10 são o mesmo erro (risco planejado em vez do risco dos contratos), que a SPEC permitia. O pior turno de conversa do
 oficial levou de 5 min 30 s a 7 min 8 s; o do Heretic, de 3 min 52 s a 5 min 28 s; o do APEX, cerca de 1 min 30 s.
 
-Nos dois 11/12 o NinjaScript compilou e a conferência do agente aprovou: uma estratégia ficaria sem stop (nome de sinal errado no
+No APEX, os dois 11/12 são a saída que só dispara no cruzamento da média (OpenCode) e a entrada comparada com a faixa de hoje (Qwen Code).
+Nos dois do Heretic o NinjaScript compilou e a conferência do agente aprovou: uma estratégia ficaria sem stop (nome de sinal errado no
 `SetStopLoss`) e um indicador calculava antes de haver `Periodo` barras. Só a leitura do código mostrou.
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)

@@ -344,7 +344,7 @@ de abrir uma página.
     Passou nos testes? Outro agente, começando do zero, confere a
     tarefa só pela SPEC, com testes dele, e corrige o que achar
     (aparece "conferindo com outro"). Leva uns 2 a 4 minutos a mais
-    por tarefa. Existe porque quem escreve o código e os testes repete
+    por tarefa com o APEX; com o Qwen4 pode passar de 10. Existe porque quem escreve o código e os testes repete
     o mesmo engano nos dois. Reduz os erros, mas não pega todos: SPEC
     com exemplos ("pedido de 2 bolas a 10 = 20") ajuda muito.
     Se essa conferência não acontecer (o conferente não trabalhou, ou
@@ -440,6 +440,7 @@ de abrir uma página.
                          Windows (medido com o APEX em 26/12/2026).
    cacheRam              3400: MB de RAM para guardar conversas já
                          lidas (sem isso o llama.cpp usaria 8 GB).
+                         No Qwen4 são sempre 256 (0 desliga).
    tentativasPorTarefa   4. Mais tentativas = mais chances e mais tempo.
    minutosPorRodada      60. Tempo máximo de cada rodada.
    rodadasMaximas        400. Freio geral de uma corrida.
