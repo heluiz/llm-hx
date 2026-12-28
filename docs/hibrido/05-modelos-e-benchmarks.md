@@ -303,6 +303,16 @@ No APEX, os dois 11/12 são a saída que só dispara no cruzamento da média (Op
 Nos dois do Heretic o NinjaScript compilou e a conferência do agente aprovou: uma estratégia ficaria sem stop (nome de sinal errado no
 `SetStopLoss`) e um indicador calculava antes de haver `Periodo` barras. Só a leitura do código mostrou.
 
+NinjaScript repetido com o APEX em 28/12, com as dicas novas e a instalação em uso, uma corrida por agente:
+
+| Agente | Antes | Com as dicas | O que a leitura do código mostrou |
+|---|---|---|---|
+| OpenCode | 11/12, 1.427 s | 12/12, 937 s | código certo; deixou cópias de `@Bollinger.cs` e `@SMA.cs` na raiz do projeto |
+| Qwen Code | 11/12, 981 s | 11/12, 599 s | posição guardada num `bool` que o stop não atualiza; parâmetros da região gerada fora da ordem de declaração |
+
+O NinjaTrader gera a região na ordem da declaração (129 de 129 scripts comparáveis deste PC). O `nt8-compilar` aprovava os dois
+projetos; agora recusa a ordem trocada (HX0001) e a cópia solta (HX0002). O `bool` ganhou só uma dica, ainda sem repetição com modelo.
+
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 
 Cenário C, modo isolado (usuários `hx`/`agente`, sudo real), máquina de desenvolvimento com **Xeon

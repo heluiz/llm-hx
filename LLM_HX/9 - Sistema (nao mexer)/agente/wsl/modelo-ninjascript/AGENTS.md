@@ -6,6 +6,7 @@
   Um arquivo com o mesmo caminho (ou o mesmo nome) de um que já existe no NinjaTrader substitui aquele na compilação.
 - Referência (só leitura): a cópia da pasta Custom deste PC fica em `/opt/agente-hx-extras/nt8/custom`.
   Os arquivos que começam com `@` são do próprio NinjaTrader (ex.: `Indicators/@SMA.cs`): bons exemplos da API.
+  Leia lá mesmo; não copie esses arquivos para o projeto.
 
 ## Como saber se está certo
 - `bash verificar.sh` roda o `nt8-compilar`: compila este projeto junto com a cópia do NinjaTrader
@@ -28,6 +29,7 @@
   Em `CrossAbove`/`CrossBelow` passe a série inteira (`faixa.Inferior`), sem `[0]`: com `[0]` a barra anterior é comparada com o valor de hoje.
   O último número é quantas barras olhar para trás: use `1` (cruzou agora). Nunca `0`: não olha barra nenhuma.
   Não acrescente condição que a SPEC não pede: ela pode impedir toda entrada.
+  Para saber se está comprado use `Position.MarketPosition`. Não guarde isso num `bool` seu: o stop fecha a posição sem avisar o `bool`.
 - Stop e alvo: `SetStopLoss(CalculationMode.Ticks, StopTicks)` vale para toda entrada. Na forma com texto na frente, o texto é o nome do
   sinal de entrada: `SetStopLoss("Compra", ...)` só protege `EnterLong("Compra")`; com `EnterLong()` a posição fica SEM stop.
 
@@ -37,7 +39,8 @@
 - Antes de escolher o nome de uma classe, confira que não existe:
   `grep -rl "class NomeDaClasse" /opt/agente-hx-extras/nt8/custom`.
 - Indicador que outro script vai chamar precisa da região `#region NinjaScript generated code` no fim do arquivo
-  (copie a de `@SMA.cs` trocando o nome e os parâmetros). O NinjaTrader refaz essa região quando compila.
+  (copie a de `@SMA.cs` trocando o nome e os parâmetros). O NinjaTrader refaz essa região quando compila,
+  com os parâmetros na ordem em que as propriedades aparecem no arquivo: use essa mesma ordem na região e em quem chama.
 - Só o que o NinjaTrader já tem: nada de pacotes NuGet ou DLLs novas.
 - Mudanças pequenas e só na tarefa da rodada. Não apague nem renomeie arquivos que não fazem parte da tarefa.
 - Comentários curtos, em português.

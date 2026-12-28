@@ -396,6 +396,10 @@ de abrir uma página.
                   cópia do seu Documentos\NinjaTrader 8\bin\Custom
                   (os seus indicadores e os do próprio NinjaTrader)
                   e mostra primeiro os erros dos arquivos do projeto.
+                  Também recusa dois casos que compilam aqui e quebram
+                  no NinjaTrader: HX0001 (parâmetros da região gerada
+                  fora da ordem em que são declarados) e HX0002 (cópia
+                  solta de um arquivo @ do NinjaTrader na raiz).
  A cópia do Custom vai sozinha para dentro da distro quando você abre
  o 3 ou o 4 (e no ATUALIZAR-SCRIPTS), só se algo mudou (segundos).
  O agente só lê essa cópia: ele nunca mexe no seu NinjaTrader.
