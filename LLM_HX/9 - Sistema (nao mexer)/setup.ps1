@@ -128,17 +128,12 @@ if (($installedTag -eq $tag) -and (Test-Path $ServerExe)) {
 # ---------- 2. Modelos (Hugging Face) ----------
 # Cada item: repo, pasta local, regex dos arquivos (conferidos contra a lista real de cada repo)
 $plan = @(
-    @{ Repo = 'Youssofal/Qwen3.6-35B-A3B-Abliterated-Heretic-GGUF'; Dir = 'qwen36-35b-a3b-heretic';
-       Want = @('Q4_K_M\.gguf$', 'mmproj.*\.gguf$') },
     @{ Repo = 'IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF'; Dir = 'qwen38-35b-a3b-apex';
        Want = @('Abliterated\.gguf$', 'mmproj.*\.gguf$') },
-    # Qwen3.6 OFICIAL (sem alteracao), sucessor do Qwen3-Coder: reserva do Qwen4 no agente de tarefas longas,
+    # Qwen3.6 OFICIAL (sem alteracao), reserva do Qwen4 no agente de tarefas longas,
     # porque chama ferramentas de forma confiavel (as versoes "abliterated" erram mais nisso).
     @{ Repo = 'unsloth/Qwen3.6-35B-A3B-GGUF'; Dir = 'qwen36-35b-a3b';
        Want = @('Qwen3\.6-35B-A3B-UD-Q4_K_M\.gguf$', 'mmproj-F16\.gguf$') },
-    # Qwen3-Coder-30B-A3B DESTRAVADO (abliterated, huihui-ai): menos recusas, porem erra mais nas ferramentas (~18.6 GB).
-    @{ Repo = 'mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF'; Dir = 'qwen3-coder-30b-a3b-heretic';
-       Want = @('abliterated\.Q4_K_M\.gguf$') },
     # Qwen4-35B-A3B OFICIAL (Qwen, dez/2026, Apache 2.0): 35B com 3B ativos; le texto, imagens e (com ffmpeg) video.
     # Vem em 2 arquivos: o modelo (~23.7 GB) e a tabela de n-gramas (~11.5 GB), que fica no SSD e e lida aos pedacos.
     # Leitor de imagens: ~0.9 GB. Precisa do llama.cpp b12973 ou mais novo (este instalador ja baixa o mais recente).

@@ -35,7 +35,7 @@ if ($Dir) {
     Write-Host '=== Agente HX: escolha o modelo do agente ===' -ForegroundColor Cyan
     $defaultPick = 1
     $defaultDir = ''
-    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b', 'qwen36-35b-a3b-heretic')) {
+    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b')) {
         if ((-not $defaultDir) -and ($models | Where-Object { $_.Dir -eq $wanted })) { $defaultDir = $wanted }
     }
     for ($idx = 0; $idx -lt $models.Count; $idx++) {

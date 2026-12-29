@@ -42,10 +42,8 @@ try {
 
 # Mesmas bases dos lancadores; o que varia: margem de VRAM do --fit, tamanho do lote (-ub) e threads.
 $modelList = @(
-    @{ Dir = 'qwen36-35b-a3b-heretic'; Kind = 'moe';   Ctx = 32768 },
     @{ Dir = 'qwen38-35b-a3b-apex';    Kind = 'moe';   Ctx = 32768 },
     @{ Dir = 'qwen36-35b-a3b';         Kind = 'moe';   Ctx = 32768 },
-    @{ Dir = 'qwen3-coder-30b-a3b-heretic'; Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'qwen4-35b-a3b';               Kind = 'moe'; Ctx = 32768; Qwen4 = $true },
     @{ Dir = 'qwen4-35b-a3b-heretic';       Kind = 'moe'; Ctx = 32768; Qwen4 = $true; NoMtp = $true }
 )

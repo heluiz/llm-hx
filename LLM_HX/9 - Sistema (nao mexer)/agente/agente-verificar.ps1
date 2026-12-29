@@ -73,7 +73,7 @@ foreach ($m in $modelList) {
 }
 if ($cfg -and $modelList.Count -gt 0) {
     $simDir = ''
-    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b', 'qwen36-35b-a3b-heretic')) {
+    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b')) {
         if ((-not $simDir) -and ($modelList | Where-Object { $_.Dir -eq $wanted })) { $simDir = $wanted }
     }
     if (-not $simDir) { $simDir = $modelList[0].Dir }

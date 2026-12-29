@@ -48,8 +48,8 @@ de abrir uma página.
 
  Modelo recomendado para o agente: rode "1 - Texto (LLMs)\INSTALAR-
  ATUALIZAR" (fora do pregão). Ele baixa o Qwen3.6-35B-A3B OFICIAL
- (23 GB): o mesmo modelo do seu "heretic", mas sem a modificação
- "abliterated", que atrapalha o uso de ferramentas. Também atualiza o
+ (23 GB), sem a modificação "abliterated", que atrapalha o uso
+ de ferramentas. Também atualiza o
  llama.cpp, se houver versão nova. Depois rode o "OTIMIZAR" para
  ajustar a velocidade dele.
 
@@ -79,12 +79,7 @@ de abrir uma página.
  Qual modelo usar:
    qwen36-35b-a3b          OFICIAL - a reserva: usa menos RAM que o Qwen4
                            (baixe pelo INSTALAR-ATUALIZAR)
-   qwen36-35b-a3b-heretic  versão modificada: funciona, mas erra mais
-                           ao chamar ferramentas
    qwen38-35b-a3b-apex     versão modificada; pode se repetir em respostas longas
-   qwen3-coder-30b-a3b-heretic
-                           especialista em código, versão destravada: erra
-                           mais ao chamar ferramentas (atalho 6)
    qwen4-35b-a3b           OFICIAL, PADRÃO - Qwen 4: o mais forte nos
                            testes de agente; pensa antes de responder
                            (atalho 9)
