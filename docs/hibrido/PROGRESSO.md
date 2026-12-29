@@ -55,7 +55,7 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 ## Verificações automáticas (última rodada)
 
 - Antes do PR nº 15: `pytest` com 200 passando e 2 pulados (com um substituto temporário do `pytest-asyncio`) e
-  `testes/hx-manutencao.ps1` sem falhas. Os demais testes de `agente/testes` não foram repetidos. Os itens
+  `testes/hx-manutencao.ps1` sem falhas. Os demais testes de `agente/testes` passaram em 29/12/2026, já com a `main` atualizada. Os itens
   abaixo são de rodadas anteriores (a do `pytest`, de 16/12/2026).
 - `pytest`: 123 testes; 121 passando e os 2 ao vivo pulados no contêiner sem llama-server (segurança, fsops,
   roteador, motor com modelo roteirizado, MCP/API, ponte do Windows e leitura das CLIs orquestradoras,
@@ -203,6 +203,6 @@ carregado), mas o log mostrou duas falhas, agora corrigidas.
 
 1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
    `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
-2. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
+2. Testar o Qwen4-35B-A3B, que já é o modelo padrão, no cenário C (`hx bench --cenarios C`), com pelo menos 18 GB de RAM livres.
 3. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
    `/var/lib/hx/logs`.
