@@ -203,6 +203,7 @@ carregado), mas o log mostrou duas falhas, agora corrigidas.
 
 1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
    `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
-2. Testar o Qwen4-35B-A3B, que já é o modelo padrão, no cenário C (`hx bench --cenarios C`), com pelo menos 18 GB de RAM livres.
+2. Repetir o cenário C com o Qwen4-35B-A3B e o APEX no mesmo dia, com pelo menos 18 GB de RAM livres, para medir consumo e
+   comparar. O Qwen4 já passou nas 6 tarefas em 22/12/2026 (`05-modelos-e-benchmarks.md`, 5.3).
 3. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
    `/var/lib/hx/logs`.
