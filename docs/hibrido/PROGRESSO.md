@@ -13,7 +13,7 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 | 5. Interface web | ✅ concluída | Todas as abas ligadas à API real; conferida no navegador (Playwright) sem erros no console |
 | 6. Segurança | ✅ concluída | Separação de usuários, ataque simulado, emergência; `04-seguranca.md` |
 | 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
-| 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
+| 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); benchmark já feito (fase 7). Falta testar, com as mudanças da autonomia confiável, o Qwen4 em tarefas reais, o Claude e o Codex reais e a corrida longa |
 
 ## Autonomia confiável (26 a 29/12/2026, na `main`)
 
@@ -203,8 +203,6 @@ carregado), mas o log mostrou duas falhas, agora corrigidas.
 
 1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
    `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
-2. Rodar `5-BENCHMARK-A-B-C-D -Tarefas grandes -TimeoutMin 60` (com o modelo local ligado) e guardar o
-   relatório.
-3. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
-4. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
+2. Opcional: testar o Qwen4-35B-A3B no cenário C (`hx bench --cenarios C`) antes de trocar o padrão.
+3. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
    `/var/lib/hx/logs`.
