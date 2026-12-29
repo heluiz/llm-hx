@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 16/12/2026 (Qwen4, anexos do usuário e espera na pausa do pregão).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 29/12/2026 (autonomia confiável e aba Manutenção juntadas na `main`).
 
 ## Fases
 
@@ -15,7 +15,9 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 | 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
 | 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
-## Em andamento: autonomia confiável (desde 26/12/2026, branch `autonomia-confiavel`)
+## Autonomia confiável (26 a 29/12/2026, na `main`)
+
+Juntada na `main` em 29/12/2026 pelo PR nº 15 (commit `41beaf1`); a branch `autonomia-confiavel` foi apagada.
 
 Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso
 foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios (com cópia de segurança). Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
@@ -29,6 +31,8 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 | Revisão independente (duas), testes com o modelo real, medidas antes/depois | ✅ 7 + 5 defeitos achados e corrigidos; suíte com 200 passando |
 | Documentação de uso | ✅ |
 | Atualização da instalação em uso | ✅ Windows e distro; tarefa real concluída com prova no modo com usuários separados |
+| Aba Manutenção (relatório do HX System Manager) | ✅ `ce32612`; ler, gerar e aviso com a ponte desligada conferidos no Chrome |
+| Atalhos `1-ABRIR-LLM-HX.bat` e `7-MANUTENCAO-DO-PC.bat` | ✅ testados no Windows em 29/12/2026 |
 | Qwen4 em tarefas reais, Claude e Codex reais, corrida longa | ⬜ não testados com estas mudanças |
 
 ## Critérios de aceitação
@@ -50,6 +54,9 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 
 ## Verificações automáticas (última rodada)
 
+- Antes do PR nº 15: `pytest` com 200 passando e 2 pulados (com um substituto temporário do `pytest-asyncio`) e
+  `testes/hx-manutencao.ps1` sem falhas. Os demais testes de `agente/testes` não foram repetidos. Os itens
+  abaixo são de rodadas anteriores (a do `pytest`, de 16/12/2026).
 - `pytest`: 123 testes; 121 passando e os 2 ao vivo pulados no contêiner sem llama-server (segurança, fsops,
   roteador, motor com modelo roteirizado, MCP/API, ponte do Windows e leitura das CLIs orquestradoras,
   benchmark, anexos e Qwen4).
