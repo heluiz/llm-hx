@@ -615,6 +615,18 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
                    "windows": plat.bridge.inventory, "ponte_conectada": plat.bridge.connected,
                    "executores_externos": {k: v.available() for k, v in E.external.items()}})
 
+    async def maintenance(request: Request):
+        gerar = request.method == "POST"
+        try:  # sem parâmetros: a ponte decide o que ler ou rodar
+            res = await plat.bridge.action("manut.gerar" if gerar else "manut.ler", {}, timeout=960 if gerar else 60)
+        except (ConnectionError, TimeoutError) as exc:
+            return err(str(exc), 503)
+        if not res.get("ok"):
+            return err(str(res.get("error") or "falha na ponte"), 502)
+        if gerar:
+            plat.audit.record("usuario", "manutencao.gerar", "hx_manager")
+        return ok(res)
+
     async def project_git(request: Request):
         p = S.get_project(request.path_params["pid"])
         if not p:
@@ -748,6 +760,7 @@ def create_app(cfg: Config) -> tuple[Starlette, Platform]:
         Route("/api/reports", reports), Route("/api/graph", graph), Route("/api/audit", audit),
         Route("/api/audit/{action}", audit), Route("/api/terminal", terminal, methods=["POST"]),
         Route("/api/doctor", doctor),
+        Route("/api/maintenance", maintenance, methods=["GET", "POST"]),
         Route("/api/bench/suite", bench_suite), Route("/api/bench/run", bench_run, methods=["POST"]),
         Route("/api/bench/status", bench_status), Route("/api/bench/report", bench_report),
         Route("/api/bench/cancel", bench_cancel, methods=["POST"]), Route("/api/bench/solo", bench_solo, methods=["POST"]),

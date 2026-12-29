@@ -52,6 +52,7 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--n
 .btn.danger:hover { box-shadow: 0 0 .8rem rgba(255,77,94,.55); color: #fff; }
 .btn.small { padding: 3px 8px; font-size: 11px; }
 .btn.close { float: right; }
+.btn:disabled { filter: grayscale(1); opacity: .45; pointer-events: none; }
 
 /* layout */
 .layout { display: grid; grid-template-columns: 200px 1fr 290px; height: calc(100vh - 56px); }

@@ -3,7 +3,8 @@
 #   - rodar as CLIs oficiais ja autenticadas (Claude Code, Codex, OpenCode) como orquestradores,
 #     numa pasta vazia e SO com as ferramentas hx_* (nada de Bash/edicao no Windows);
 #   - ligar/desligar o llama-server (pelo mesmo 1-LIGAR-SERVIDOR do agente: pausa do pregao incluida);
-#   - mandar CPU/RAM/GPU/VRAM reais e o inventario de programas e modelos.
+#   - mandar CPU/RAM/GPU/VRAM reais e o inventario de programas e modelos;
+#   - manutencao: ler o ultimo relatorio do HX System Manager (sem caminhos pessoais) ou gerar um novo.
 # Ela so faz conexoes de SAIDA para 127.0.0.1 (porta da plataforma), com um token proprio.
 # Compativel com Windows PowerShell 5.1. Mantenha este arquivo so com ASCII.
 param(
@@ -11,6 +12,7 @@ param(
     [string] $Distro = ''
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
+. (Join-Path $PSScriptRoot 'hx-manutencao.ps1')
 $ErrorActionPreference = 'Continue'
 $cfg = Get-AgConfig
 if (-not $Distro) { $Distro = "$($cfg.distro)" }
@@ -20,6 +22,7 @@ $RunRoot = Join-Path $env:LOCALAPPDATA 'LLM-HX\orq'
 New-Item -ItemType Directory -Force -Path $RunRoot | Out-Null
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 $Jobs = @{}
+$Manut = $null  # uma geracao de relatorio por vez
 
 function Get-BridgeToken {
     $res = Invoke-Wsl @('-d', $Distro, '-u', 'hx', '--cd', '~', '-e', 'cat', '/var/lib/hx/bridge-token')
@@ -200,6 +203,19 @@ function Update-Jobs {
     }
 }
 
+function Update-Manut {
+    $m = $script:Manut
+    if (-not $m) { return }
+    $late = ((Get-Date) - $m.Start).TotalSeconds -gt 900
+    if (-not $m.Proc.HasExited -and -not $late) { return }
+    if (-not $m.Proc.HasExited) {
+        & taskkill.exe /PID $m.Proc.Id /T /F 2>$null | Out-Null
+        Complete-Job $m.Id @{ ok = $false; error = 'passou de 15 minutos e foi encerrado' }
+    } elseif ($m.Proc.ExitCode -eq 0) { Complete-Job $m.Id (Get-HxReport) }
+    else { Complete-Job $m.Id @{ ok = $false; error = "hx_manager.py falhou (codigo $($m.Proc.ExitCode)); veja $('%LOCALAPPDATA%\LLM-HX\orq\hx_manager.err.txt')" } }
+    $script:Manut = $null
+}
+
 function Stop-AgentModel {
     $procs = Get-AgLlamaProcs $AgentPort
     foreach ($proc in $procs.Agent) { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -232,6 +248,14 @@ function Invoke-Job($Job) {
         'model.stop' { Stop-AgentModel; Complete-Job $Job.id @{ ok = $true } }
         'model.status' { Complete-Job $Job.id @{ ok = $true; running = (Test-AgServer $AgentPort) } }
         'doctor' { Complete-Job $Job.id (Get-Inventory) }
+        'manut.ler' { Complete-Job $Job.id (Get-HxReport) }
+        'manut.gerar' {
+            if ($script:Manut) { Complete-Job $Job.id @{ ok = $false; error = 'ja ha um relatorio sendo gerado' }; return }
+            $proc = $null
+            try { $proc = Start-HxManager $RunRoot } catch { }
+            if (-not $proc) { Complete-Job $Job.id @{ ok = $false; error = 'nao consegui iniciar o hx_manager.py no Windows' }; return }
+            $script:Manut = @{ Id = $Job.id; Proc = $proc; Start = (Get-Date) }
+        }
         default { Complete-Job $Job.id @{ ok = $false; error = "acao desconhecida: $($Job.type)" } }
     }
 }
@@ -250,8 +274,9 @@ try {
         if (((Get-Date) - $lastMetrics).TotalSeconds -ge 3) { [void](Send-Hx '/api/host/metrics' (Get-HostMetrics)); $lastMetrics = Get-Date }
         if (((Get-Date) - $lastHello).TotalMinutes -ge 10) { [void](Send-Hx '/api/host/hello' (Get-Inventory)); $lastHello = Get-Date }
         Update-Jobs
+        Update-Manut
         $wait = 4
-        if ($Jobs.Count -gt 0) { $wait = 1 }
+        if ($Jobs.Count -gt 0 -or $Manut) { $wait = 1 }
         try {
             $resp = Invoke-WebRequest -UseBasicParsing -Uri "$Base/api/host/next?wait=$wait" -Headers $Hdr -TimeoutSec ($wait + 20)
             $failures = 0
@@ -269,5 +294,6 @@ try {
         }
     }
 } finally {
+    if ($Manut) { & taskkill.exe /PID $Manut.Proc.Id /T /F 2>$null | Out-Null }
     foreach ($id in @($Jobs.Keys)) { & taskkill.exe /PID $Jobs[$id].Proc.Id /T /F 2>$null | Out-Null }
 }

@@ -61,6 +61,15 @@ As peças:
 
 
 ---------------------------------------------------------------------
+ MANUTENÇÃO DO PC (HX System Manager)
+---------------------------------------------------------------------
+ Painel -> Manutenção: lê o último relatório ou gera um novo (só
+ leitura; caminhos pessoais não vão para a distro). O atalho
+ "7-MANUTENCAO-DO-PC" gera o relatório e abre o painel completo no
+ navegador.
+
+
+---------------------------------------------------------------------
  ANEXOS: FOTOS, PRINTS E ARQUIVOS DE REFERÊNCIA
 ---------------------------------------------------------------------
  Para o projeto se basear ou comparar com alguma coisa ("faça a tela

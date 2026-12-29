@@ -612,6 +612,18 @@ document.addEventListener('click', safe(async (e) => {
 }));
 $('#doctor-run').addEventListener('click', safe(async () => { $('#doctor').textContent = 'verificando…'; $('#doctor').textContent = JSON.stringify(await GET('/api/doctor'), null, 2); }));
 
+// ------------------------------------------------------------------ MANUTENÇÃO
+async function manut(run) {
+  const box = $('#manut'), btns = [$('#manut-read'), $('#manut-run')];
+  box.textContent = run ? 'gerando (leva alguns minutos; só leitura)…' : 'lendo…'; btns.forEach((b) => { b.disabled = true; });
+  try {
+    const r = await (run ? POST : GET)('/api/maintenance');
+    box.textContent = `${r.relatorio}\n\n${JSON.stringify(r.resumo, null, 2)}`;
+  } catch (e) { box.textContent = e.message; } finally { btns.forEach((b) => { b.disabled = false; }); }
+}
+$('#manut-read').addEventListener('click', () => manut(false));
+$('#manut-run').addEventListener('click', () => manut(true));
+
 // ------------------------------------------------------------------ AUDITORIA
 RENDER.audit = async () => {
   const rows = await GET('/api/audit?limit=300');

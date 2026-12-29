@@ -47,6 +47,7 @@ LLM_HX - organizacao dos atalhos (atualizado em 08/12/2026)
    3-PARADA-DE-EMERGENCIA          derruba agentes e orquestradores na hora (projeto volta ao ponto seguro)
    4-PARAR-TUDO-E-DESLIGAR-MODELO  para tudo e libera a placa de video
    5-BENCHMARK-A-B-C-D   compara Codex sozinho, Claude Code sozinho, so local e nuvem+local
+   7-MANUTENCAO-DO-PC    HX System Manager: foto do computador (so leitura) e painel no navegador
 
 9 - Sistema (nao mexer) scripts PowerShell, logs e resultados de otimizacao
    agente\               scripts e config.json do agente (horario do pregao, modelo padrao)
