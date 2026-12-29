@@ -216,6 +216,32 @@ Nas tarefas pequenas, o APEX também passou em tudo, na versão anterior, em 32 
 foram medidas com o APEX no cenário C. Em uso real (28/12/2026), a mediana foi de 50,8 tokens/s no APEX, 26 a 27 no Heretic
 e 14 a 17 no oficial. Faltam, para o oficial: RAM, VRAM e tempo até o primeiro token durante o cenário C.
 
+### Qwen4 oficial × APEX no cenário C, no Predator (29/12/2026)
+
+Mesma sessão, sem nuvem: duas rodadas das tarefas pequenas e uma das grandes. Qwen4 ainda com o limite fixo de 8 GB de RAM.
+
+| Medida | Qwen4 oficial | APEX |
+|---|---|---|
+| Testes ocultos | 9/9 | 8/9 (falhou `g2-calculadora`, por tempo) |
+| Tempo total | 72,6 min | 43,2 min |
+| 6 tarefas pequenas | 41,3 min | 7,1 min |
+| 3 tarefas grandes | 31,3 min | 36,1 min |
+| Escrita, média da rodada | 18,3 tokens/s | 44,4 tokens/s |
+| RAM máxima do modelo | 8,0 GB | 14,0 GB |
+| VRAM máxima | 6.959 MiB | 6.971 MiB |
+| Menor RAM livre no PC | 4,5 GB | 1,4 GB |
+
+O limite de RAM do Qwen4 passou a variar de 8 a 14 GB: sobe conforme a RAM livre, com 3 GB de folga, e volta a 8 GB
+quando o NinjaTrader abre. Medido no mesmo dia:
+
+| Situação | Limite | Escrita | Menor RAM livre vista |
+|---|---|---|---|
+| Só o modelo, limite antigo | 8 GB | 21 a 22 tokens/s | 12,3 GB |
+| Só o modelo, limite novo | 14 GB | 37 a 39 tokens/s | 6,3 GB |
+| Com o agente em `t1` e `t2` | 11 a 12 GB | 26,8 tokens/s | 3,3 GB |
+
+Com o agente, `t2` levou 120 s (antes, 150 e 158 s) e `t1`, 154 s (antes, 258 e 778 s). É uma rodada só de cada.
+
 ### Conversa longa e modo sozinho: OpenCode × Qwen Code, no Predator (26/12/2026)
 
 Modelo `qwen38-35b-a3b-apex`, contexto de 65.536, sem nuvem, **uma corrida por linha** (diferenças pequenas podem ser só

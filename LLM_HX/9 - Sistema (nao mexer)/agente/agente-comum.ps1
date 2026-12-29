@@ -201,6 +201,14 @@ function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {
 # do Windows (memoria disponivel) e e relido do SSD. Sem isso o Qwen4 chega a 19 GB e deixa o PC com 0,1 GB livre.
 # Medido (tokens/s), 8 e 10 GB: oficial 26 e 24 a 29; Heretic 31 e 33. Devolve $true se o Windows aceitou.
 $AgTetoQwen4MiB = 8192
+# Com o NinjaTrader fechado o limite sobe ate 14 GB (medido: 37 a 39 tokens/s, contra 21 a 22 com 8 GB), em passos
+# de 1 GB e so com a RAM que sobra acima de 3 GB livres. NinjaTrader aberto ou sem medida: volta a 8 GB.
+function Get-AgTetoQwen4([bool]$NinjaAberto, [double]$LivreMiB, [double]$ModeloMiB, [int]$AtualMiB) {
+    if ($NinjaAberto -or ($LivreMiB -le 0)) { return $AgTetoQwen4MiB }
+    $sobra = $ModeloMiB + $LivreMiB - 3072
+    if ($sobra -ge $AtualMiB) { $sobra = [math]::Max($AtualMiB, $sobra - 512) }   # folga para nao ficar subindo e descendo
+    return [int][math]::Min(14336, [math]::Max($AgTetoQwen4MiB, [math]::Floor($sobra / 1024) * 1024))
+}
 function Set-AgTetoRam($Proc, [int]$MiB) {
     try {
         Add-Type -Namespace LlmHx -Name Memoria -ErrorAction Stop -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSizeEx(System.IntPtr h, System.IntPtr min, System.IntPtr max, uint flags);'

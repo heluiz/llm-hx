@@ -304,9 +304,20 @@ $cooldownUntil = [datetime]::MinValue
                 if (($model.Preset -like 'qwen4*') -and -not (Set-AgTetoRam $srvProc $AgTetoQwen4MiB)) {
                     Write-Status 'nao consegui limitar a RAM do Qwen4: o PC pode ficar sem memoria (feche programas ou use o APEX)' 'Yellow'
                 }
+                $tetoMiB = $AgTetoQwen4MiB
                 Set-HxGpuChild $hxGpuLease $srvProc.Id
                 try { $srvProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }   # NinjaTrader na frente
                 $readyShown = $false
+            }
+            if ($model.Preset -like 'qwen4*') {
+                $livreMiB = 0
+                try { $livreMiB = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1KB; $srvProc.Refresh() } catch { }
+                $ninjaAberto = [bool](Get-Process -Name 'NinjaTrader' -ErrorAction SilentlyContinue)
+                $novoTeto = Get-AgTetoQwen4 $ninjaAberto $livreMiB ($srvProc.WorkingSet64 / 1MB) $tetoMiB
+                if (($novoTeto -ne $tetoMiB) -and (Set-AgTetoRam $srvProc $novoTeto)) {
+                    Write-Status ('limite de RAM do Qwen4: {0} GB{1}' -f ($novoTeto / 1024), $(if ($ninjaAberto) { ' (NinjaTrader aberto)' }))
+                    $tetoMiB = $novoTeto
+                }
             }
             $state = 'LIGANDO (carregando o modelo...)'
             if (Test-AgServer $port) { $state = "LIGADO e pronto em http://127.0.0.1:$port" }
@@ -336,6 +347,7 @@ $cooldownUntil = [datetime]::MinValue
             $lastState = $state
         }
         $waitSec = 20
+        if ($model.Preset -like 'qwen4*') { $waitSec = 5 }   # devolve a RAM logo que o NinjaTrader abre
         if ($state -like 'LIGANDO*') { $waitSec = 3 }
         if ($DonoPid) { [void]$stopSignal.Wait($waitSec * 1000) }
         else { Start-Sleep -Seconds $waitSec }
