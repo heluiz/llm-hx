@@ -178,3 +178,9 @@ def test_claude_carrega_as_ferramentas_hx_sem_toolsearch():
     cfg = json.loads(files["mcp.json"])
     assert cfg["mcpServers"]["hx"]["alwaysLoad"] is True
     assert argv[argv.index("--allowedTools") + 1] == "mcp__hx"
+
+
+def test_opencode_local_nao_desiste_em_5_minutos():
+    from hx.agents.external import opencode_config
+    opts = opencode_config("qwen36-35b-a3b", "http://127.0.0.1:8090/v1", 65536)["provider"]["llamacpp"]["options"]
+    assert opts["timeout"] == opts["headerTimeout"] == opts["chunkTimeout"] == 1800000

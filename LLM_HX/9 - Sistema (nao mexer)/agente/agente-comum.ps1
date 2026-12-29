@@ -109,17 +109,21 @@ function Get-AgModelInfo([string]$DirName) {
         if ($modificado) { $nota = 'GPT-OSS destravado (merge experimental): menos previsivel e erra mais nas ferramentas' }
         else { $nota = 'GPT-OSS oficial (OpenAI): MoE rapido, bom para alternar' }
     }
+    elseif ($DirName -eq 'nemotron-3.5-lightning-30b-a3b') {
+        $preset = 'nemotron'
+        $nota = 'NVIDIA Nemotron 3.5 Lightning: modelo de texto com raciocinio e chamadas de ferramenta'
+    }
     elseif ($DirName -match '^qwen4') {
         $preset = 'qwen4'
-        if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas, mas erra mais nas ferramentas que o oficial' }
-        else { $nota = 'Qwen 4 oficial (dez/2026): o mais forte nos testes de agente; em avaliacao neste PC' }
+        if ($modificado) { $preset = 'qwen4h'; $nota = 'Qwen 4 sem censura (Heretic): menos recusas; reserva do oficial, fez 3/3 nas tarefas grandes' }
+        else { $nota = 'Qwen 4 oficial (dez/2026): PADRAO do agente; fez 3/3 nas tarefas grandes' }
     }
     elseif ($DirName -match 'coder') {
         $preset = 'coder'
         if ($modificado) { $nota = 'especialista em codigo, versao destravada (abliterated): erra mais nas ferramentas que a oficial' }
         else { $nota = 'especialista em codigo da Qwen (oficial): chama ferramentas bem' }
     }
-    elseif ($DirName -eq 'qwen36-35b-a3b') { $nota = 'oficial da Qwen (2026) - o mais indicado para o agente: chama ferramentas sem erro' }
+    elseif ($DirName -eq 'qwen36-35b-a3b') { $nota = 'Qwen 3.6 oficial (2026): reserva do Qwen4; chama ferramentas sem erro' }
     elseif ($DirName -match '^gemma') { $preset = 'gemma'; $nota = 'o mais rapido, porem o menos capaz em tarefas longas' }
     elseif ($DirName -match 'qwen36') { $nota = 'versao modificada (abliterated): erra mais nas ferramentas que a oficial' }
     elseif ($DirName -match 'apex') { $nota = 'versao modificada (abliterated), mais leve na RAM; pode se repetir em respostas longas' }
@@ -151,18 +155,80 @@ function Get-AgModels {
             Where-Object { ($_.Name -notmatch 'mmproj') -and ($_.Name -notmatch '^mtp') } |
             Sort-Object Length -Descending | Select-Object -First 1
         if (-not $mainFile) { continue }
+        # Modelo dividido (-00001-of-00002): o tamanho e a soma de todos os arquivos.
+        $totalBytes = $mainFile.Length
+        if ($mainFile.Name -match '^(.+)-\d{5}-of-\d{5}\.gguf$') {
+            $shardName = '^' + [regex]::Escape($Matches[1]) + '-\d{5}-of-\d{5}\.gguf$'
+            $totalBytes = (Get-ChildItem -Path $modelFolder.FullName -Filter '*.gguf' -File |
+                Where-Object { $_.Name -match $shardName } | Measure-Object Length -Sum).Sum
+        }
         $tunedObj = $null
         $tunedPath = Join-Path (Join-Path $AgRoot 'tuned') "$($modelFolder.Name).json"
         if (Test-Path $tunedPath) {
             try { $tunedObj = Get-Content -Path $tunedPath -Raw | ConvertFrom-Json } catch { $tunedObj = $null }
         }
         $meta = Get-AgModelInfo $modelFolder.Name
+        # Qwen4: a tabela de n-gramas (10,7 GB) fica no SSD, fora da RAM. O leitor de imagens fica na RAM.
+        $eyes = Get-ChildItem -Path $modelFolder.FullName -Filter 'mmproj*.gguf' -File | Select-Object -First 1
+        $loadGb = $totalBytes / 1GB
+        if ($meta.Preset -like 'qwen4*') { $loadGb = [math]::Max(0, $loadGb - 10.7) }
+        if ($eyes) { $loadGb += $eyes.Length / 1GB }
         $found += [pscustomobject]@{
-            Dir = $modelFolder.Name; File = $mainFile; SizeGb = [math]::Round($mainFile.Length / 1GB, 1)
+            Dir = $modelFolder.Name; File = $mainFile; SizeGb = [math]::Round($totalBytes / 1GB, 1)
+            CargaGb = [math]::Round($loadGb, 1)
             Preset = $meta.Preset; Nota = $meta.Nota; Tuned = $tunedObj
         }
     }
     return $found
+}
+
+# RAM que o modelo ocupa sem o cache de conversas. O +3 GB (contexto e folga) vem de medida: o APEX ocupou
+# 9 a 10,5 GB, e a conta da 9,8.
+# Qwen4: com o limite de 8 GB (Set-AgTetoRam) bastam 18 GB livres; os 10 a mais sao da distro com os servicos ligados e folga.
+function Get-AgRamNeedGb($Model, [double]$VramGb) {
+    $needGb = [math]::Max(0, $Model.CargaGb - $VramGb) + 3
+    if ($Model.Preset -like 'qwen4*') { $needGb = [math]::Min($needGb, 18) }
+    return $needGb
+}
+
+# Cache de conversas (--cache-ram): cresce ate o limite do config.json, mas deixa 2,5 GB livres para o Windows.
+function Get-AgCacheRamMiB([double]$FreeGb, [double]$NeedGb, [int]$MaxMiB) {
+    if (($FreeGb -le 0) -or ($MaxMiB -le 0)) { return $MaxMiB }
+    return [int][math]::Min($MaxMiB, [math]::Max(256, ($FreeGb - $NeedGb - 2.5) * 1024))
+}
+
+# Limite rigido de RAM no processo do modelo. O arquivo e lido por mapeamento: o que passa do limite volta ao cache
+# do Windows (memoria disponivel) e e relido do SSD. Sem isso o Qwen4 chega a 19 GB e deixa o PC com 0,1 GB livre.
+# Medido (tokens/s), 8 e 10 GB: oficial 26 e 24 a 29; Heretic 31 e 33. Devolve $true se o Windows aceitou.
+$AgTetoQwen4MiB = 8192
+function Set-AgTetoRam($Proc, [int]$MiB) {
+    try {
+        Add-Type -Namespace LlmHx -Name Memoria -ErrorAction Stop -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSizeEx(System.IntPtr h, System.IntPtr min, System.IntPtr max, uint flags);'
+        return [LlmHx.Memoria]::SetProcessWorkingSetSizeEx($Proc.Handle, [IntPtr][int64]200MB, [IntPtr][int64]($MiB * 1MB), [uint32]6)   # 6 = maximo rigido, minimo flexivel
+    } catch { return $false }
+}
+
+# Modelo que nao cabe na RAM fica lento e deixa o PC sem memoria. Decide so com o que recebe (testavel).
+# Sem medida (0), nao mexe.
+function Select-AgModeloPorRam($Models, $Escolhido, [double]$RamGb, [double]$VramGb, [string[]]$Reservas, [bool]$PodeTrocar) {
+    $result = [pscustomobject]@{ Modelo = $Escolhido; Aviso = '' }
+    $needGb = Get-AgRamNeedGb $Escolhido $VramGb
+    if (($RamGb -le 0) -or ($VramGb -le 0) -or ($needGb -le $RamGb)) { return $result }
+    $lack = 'Falta RAM para {0}: precisa de {1:N1} GB livres e ha {2:N1} GB.' -f $Escolhido.Dir, $needGb, $RamGb
+    if (-not $PodeTrocar) {
+        $result.Aviso = "$lack Modelo mantido (vai ficar lento)."
+        return $result
+    }
+    foreach ($name in $Reservas) {
+        $spare = $Models | Where-Object { $_.Dir -eq $name } | Select-Object -First 1
+        if ($spare -and ((Get-AgRamNeedGb $spare $VramGb) -le $RamGb)) {
+            $result.Modelo = $spare
+            $result.Aviso = "$lack Usando a reserva $($spare.Dir)."
+            return $result
+        }
+    }
+    $result.Aviso = "$lack Nenhuma reserva cabe: mantido $($Escolhido.Dir) (vai ficar lento)."
+    return $result
 }
 
 # ---------- molde de conversa (chat template) corrigido
@@ -227,6 +293,7 @@ function Get-AgSamplingArgs([string]$PresetName) {
     if ($PresetName -eq 'gemma') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '64', '--min-p', '0') }
     if ($PresetName -eq 'coder') { return @('--temp', '0.7', '--top-p', '0.8', '--top-k', '20', '--repeat-penalty', '1.05') }
     if ($PresetName -eq 'gptoss') { return @('--temp', '1.0', '--top-p', '1.0', '--top-k', '0') }
+    if ($PresetName -eq 'nemotron') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '0', '--min-p', '0') }
     if ($PresetName -eq 'qwen4') { return @('--temp', '1.0', '--top-p', '0.95', '--top-k', '20', '--min-p', '0') }
     if ($PresetName -eq 'qwen4h') { return @('--temp', '0.7', '--top-p', '0.85', '--top-k', '20', '--min-p', '0.05') }
     return @('--temp', '0.6', '--top-p', '0.95', '--top-k', '20', '--min-p', '0')
@@ -321,7 +388,7 @@ function Get-AgLlamaProcs([int]$PortNumber) {
 }
 
 # Ferramentas do agente no config.json (chaves novas podem faltar no config.json de quem ja instalou):
-#   "dcp": true/false            plugin DCP no OpenCode (poda o contexto)
+#   "dcp": true/false            plugin DCP no OpenCode (poda o contexto); desligado: no modelo local vaza lembrete dele na resposta
 #   "serena" e "buscaWeb":       "conversa" (so no chat), "sempre" (chat e agente sozinho) ou "nunca"
 # Devolve os argumentos para o agente-loop.sh (Modo 'loop') ou agente-conversar.sh (Modo 'conversa').
 function ConvertTo-AgLiga([string]$ModeValue, [string]$Modo) {
@@ -331,12 +398,38 @@ function ConvertTo-AgLiga([string]$ModeValue, [string]$Modo) {
     return '0'
 }
 function Get-AgFerramentasArgs($CfgObj, [string]$Modo) {
-    $dcpValue = '1'
-    if (@('false', 'nao', 'nunca', '0') -contains (Get-AgCfgValue $CfgObj 'dcp' 'True').Trim().ToLower()) { $dcpValue = '0' }
+    $dcpValue = '0'
+    if (@('true', 'sim', 'sempre', '1') -contains (Get-AgCfgValue $CfgObj 'dcp' 'False').Trim().ToLower()) { $dcpValue = '1' }
     return @('--dcp', $dcpValue,
              '--serena', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'serena' 'conversa') $Modo),
              '--web', (ConvertTo-AgLiga (Get-AgCfgValue $CfgObj 'buscaWeb' 'conversa') $Modo))
 }
+
+# ---------- pasta do PC liberada para uma conversa (4-CONVERSAR)
+# Diz se a pasta pode ser liberada: Motivo '' = pode. Ocultar = subpastas que ficam escondidas do agente.
+# Ficam de fora o Windows, os programas, senhas (AppData, .ssh, .dsh...) e o proprio kit, porque scripts dele
+# rodam no Windows: um agente que os alterasse sairia do isolamento.
+function Test-AgPastaPc([string]$Pasta, [string]$Perfil, [string[]]$Bloqueadas, [string[]]$Escondidas) {
+    $full = $Pasta.Trim().Trim('"').Replace('/', '\').TrimEnd('\')
+    $result = [pscustomobject]@{ Pasta = $full; Motivo = ''; Ocultar = @() }
+    if ($full -notmatch '^[A-Za-z]:\\[^\\]') { $result.Motivo = 'escolha uma pasta dentro de um disco (nao o disco inteiro)'; return $result }
+    if ($full -match '[,;*?<>|]' -or $full -match '\\\.{1,2}(\\|$)') { $result.Motivo = 'o caminho tem caracteres que o WSL nao aceita'; return $result }
+    $low = $full.ToLower() + '\'
+    $home0 = $Perfil.TrimEnd('\').ToLower() + '\'
+    if ($home0.StartsWith($low)) { $result.Motivo = 'essa pasta contem suas senhas e configuracoes; escolha uma subpasta (Documentos, Downloads...)'; return $result }
+    if ($low.StartsWith($home0) -and $low.Substring($home0.Length).StartsWith('.')) { $result.Motivo = 'pasta de configuracao ou de senhas'; return $result }
+    foreach ($item in @($Bloqueadas) + @($Escondidas)) {
+        if (-not $item) { continue }
+        $other = $item.TrimEnd('\').ToLower() + '\'
+        if ($low.StartsWith($other)) { $result.Motivo = "area protegida ($item)"; return $result }
+        if ($other.StartsWith($low)) {
+            if (@($Bloqueadas) -contains $item) { $result.Motivo = "contem uma area protegida ($item)"; return $result }
+            $result.Ocultar += $item.TrimEnd('\').Substring($full.Length + 1)
+        }
+    }
+    return $result
+}
+function ConvertTo-AgB64([string]$Text) { return [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($Text)) }
 
 # ---------- NinjaTrader 8 para o agente (nt8-compilar)
 # DLLs do NinjaTrader que o Custom usa ao compilar: as do NinjaTrader.Custom.csproj que o proprio NinjaTrader

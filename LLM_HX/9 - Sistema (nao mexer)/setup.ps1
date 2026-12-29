@@ -128,28 +128,12 @@ if (($installedTag -eq $tag) -and (Test-Path $ServerExe)) {
 # ---------- 2. Modelos (Hugging Face) ----------
 # Cada item: repo, pasta local, regex dos arquivos (conferidos contra a lista real de cada repo)
 $plan = @(
-    @{ Repo = 'Youssofal/Qwen3.6-35B-A3B-Abliterated-Heretic-GGUF'; Dir = 'qwen36-35b-a3b-heretic';
-       Want = @('Q4_K_M\.gguf$', 'mmproj.*\.gguf$') },
-    @{ Repo = 'culturerevolt/gemma-4-12b-heretic-abliterated-GGUF'; Dir = 'gemma4-12b-heretic';
-       Want = @('IQ4_XS\.gguf$', 'mmproj.*\.gguf$') },
     @{ Repo = 'IsValorum/Qwen3.8-35B-A3B-Distill-MTP-APEX-I-MiniPlus-V2.1-Abliterated-GGUF'; Dir = 'qwen38-35b-a3b-apex';
        Want = @('Abliterated\.gguf$', 'mmproj.*\.gguf$') },
-    # Qwen3.6 OFICIAL (sem alteracao), sucessor do Qwen3-Coder: o mais indicado para o agente de tarefas longas,
+    # Qwen3.6 OFICIAL (sem alteracao), reserva do Qwen4 no agente de tarefas longas,
     # porque chama ferramentas de forma confiavel (as versoes "abliterated" erram mais nisso).
     @{ Repo = 'unsloth/Qwen3.6-35B-A3B-GGUF'; Dir = 'qwen36-35b-a3b';
        Want = @('Qwen3\.6-35B-A3B-UD-Q4_K_M\.gguf$', 'mmproj-F16\.gguf$') },
-    # Qwen3-Coder-30B-A3B OFICIAL (Apache 2.0): especialista em codigo da Qwen, chama ferramentas bem (~18.6 GB).
-    @{ Repo = 'unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF'; Dir = 'qwen3-coder-30b-a3b';
-       Want = @('Qwen3-Coder-30B-A3B-Instruct-Q4_K_M\.gguf$') },
-    # Qwen3-Coder-30B-A3B DESTRAVADO (abliterated, huihui-ai): menos recusas, porem erra mais nas ferramentas (~18.6 GB).
-    @{ Repo = 'mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF'; Dir = 'qwen3-coder-30b-a3b-heretic';
-       Want = @('abliterated\.Q4_K_M\.gguf$') },
-    # GPT-OSS-20B OFICIAL (OpenAI, Apache 2.0): MoE rapido; o arquivo F16 traz os especialistas em MXFP4 nativo (~13.8 GB).
-    @{ Repo = 'unsloth/gpt-oss-20b-GGUF'; Dir = 'gpt-oss-20b';
-       Want = @('gpt-oss-20b-F16\.gguf$') },
-    # GPT-OSS-20B DESTRAVADO (merge experimental "NEO" do DavidAU): menos previsivel; para teste/chat manual (~11.8 GB).
-    @{ Repo = 'DavidAU/OpenAi-GPT-oss-20b-HERETIC-uncensored-NEO-Imatrix-gguf'; Dir = 'gpt-oss-20b-heretic';
-       Want = @('NEOPlus-Uncensored-IQ4_NL\.gguf$') },
     # Qwen4-35B-A3B OFICIAL (Qwen, dez/2026, Apache 2.0): 35B com 3B ativos; le texto, imagens e (com ffmpeg) video.
     # Vem em 2 arquivos: o modelo (~23.7 GB) e a tabela de n-gramas (~11.5 GB), que fica no SSD e e lida aos pedacos.
     # Leitor de imagens: ~0.9 GB. Precisa do llama.cpp b12973 ou mais novo (este instalador ja baixa o mais recente).
@@ -159,7 +143,7 @@ $plan = @(
     # SMX4_L = 4 bits ajustado ao hardware: ~19.5 GB de RAM em uso (menos que o Q4_K_M) e mais fiel ao original.
     # O arquivo tem ~41.3 GB porque leva a tabela de n-gramas dentro; ela fica no SSD e e lida aos pedacos.
     # + leitor de imagens (~0.9 GB) e o adaptador V2 (1.3 MB), que tira as recusas que sobravam no raciocinio e em
-    # outros idiomas. Vem sem a cabeca MTP. Erra mais nas ferramentas do agente que o oficial: melhor no chat (atalho 10).
+    # outros idiomas. Vem sem a cabeca MTP. Reserva do oficial no agente (atalho 10).
     @{ Repo = 'synthetic0x/Qwen4-35B-A3B-Heretic-GGUF'; Dir = 'qwen4-35b-a3b-heretic';
        Want = @('Heretic-SMX4_L\.gguf$', '^mmproj-Qwen4-35B-A3B-Heretic-BF16\.gguf$', 'Heretic-V2-DenseOnly\.gguf$') }
 )

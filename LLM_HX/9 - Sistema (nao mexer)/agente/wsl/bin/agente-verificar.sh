@@ -54,7 +54,14 @@ npm_v() { jq -r '.version // empty' "$EX/npm/lib/node_modules/$1/package.json" 2
 if command -v qwen >/dev/null 2>&1; then ok "Qwen Code $(npm_v @qwen-code/qwen-code) (3o agente: comando qwen)"; else obs "Qwen Code: nao instalado"; fi
 if [ -n "$(npm_v @tarquinen/opencode-dcp)" ]; then ok "DCP $(npm_v @tarquinen/opencode-dcp) (plugin do OpenCode que poda o contexto)"; else obs "DCP: nao instalado"; fi
 serena_v="$(find "$EX/serena/lib" -maxdepth 3 -type d -name 'serena_agent-*.dist-info' 2>/dev/null | head -n1 | sed -E 's/.*serena_agent-(.*)\.dist-info/\1/')"
-if [ -x "$EX/serena/bin/serena" ] && [ -n "$serena_v" ]; then ok "Serena $serena_v (MCP: codigo por simbolo)"; else obs "Serena: nao instalado"; fi
+if [ -x "$EX/serena/bin/serena" ] && [ -n "$serena_v" ]; then
+  ok "Serena $serena_v (MCP: codigo por simbolo)"
+  if ! command -v pyright-langserver >/dev/null 2>&1 || grep -qx 'ls_specific_settings: {}' "$HOME/.serena/serena_config.yml" 2>/dev/null; then
+    obs "Serena: falta o Pyright (nao le codigo Python); rode o ATUALIZAR-SCRIPTS"
+  fi
+else
+  obs "Serena: nao instalado"
+fi
 if [ -x "$EX/searxng/venv/bin/python" ] && [ -d "$EX/searxng/fonte/searx" ] && [ -n "$(npm_v mcp-searxng)" ]; then
   ok "busca na web: SearXNG local $(cat "$EX/searxng/VERSAO" 2>/dev/null) + mcp-searxng $(npm_v mcp-searxng)"
 else

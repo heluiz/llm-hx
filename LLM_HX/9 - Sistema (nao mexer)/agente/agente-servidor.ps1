@@ -5,11 +5,21 @@
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
 param(
     [string] $Dir,        # pasta do modelo em C:\LLM\models (sem isso, mostra o menu)
+    [int] $DonoPid = 0,   # so no inicio automatico: encerra quando a conversa terminar
     [switch] $Simular     # so mostra o comando que seria usado e sai (diagnostico)
 )
 . (Join-Path $PSScriptRoot 'agente-comum.ps1')
 . (Join-Path $PSScriptRoot '..\gpu-lease.ps1')
 $cfg = Get-AgConfig
+$autoPick = -not $Dir   # sem -Dir explicito: pode trocar pela reserva se faltar RAM
+if ($DonoPid) {
+    $owner = Get-Process -Id $DonoPid -ErrorAction Stop
+    if (Get-AgPauseReason) { exit 23 }
+    $inputPipe = [Console]::OpenStandardInput()
+    $stopSignal = $inputPipe.ReadAsync((New-Object byte[] 1), 0, 1)
+    if (-not $Dir) { $Dir = "$($cfg.modeloPadrao)" }
+    if (-not $Dir) { throw 'Defina modeloPadrao no config.json.' }
+}
 
 $serverExe = Join-Path (Join-Path $AgRoot 'llama.cpp') 'llama-server.exe'
 if (-not (Test-Path $serverExe)) { throw 'O llama.cpp nao esta instalado. Rode "1 - Texto (LLMs)\INSTALAR-ATUALIZAR" primeiro.' }
@@ -25,7 +35,7 @@ if ($Dir) {
     Write-Host '=== Agente HX: escolha o modelo do agente ===' -ForegroundColor Cyan
     $defaultPick = 1
     $defaultDir = ''
-    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b', 'qwen36-35b-a3b-heretic')) {
+    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b')) {
         if ((-not $defaultDir) -and ($models | Where-Object { $_.Dir -eq $wanted })) { $defaultDir = $wanted }
     }
     for ($idx = 0; $idx -lt $models.Count; $idx++) {
@@ -50,10 +60,21 @@ if ($Dir) {
     }
     $answer = Read-Host ('Numero do modelo [Enter = {0}]' -f $defaultPick)
     $pickNum = $defaultPick
-    if ($answer -match '^\s*\d+\s*$') { $pickNum = [int]$answer }
+    if ($answer -match '^\s*\d+\s*$') { $pickNum = [int]$answer; $autoPick = $false }
     if (($pickNum -lt 1) -or ($pickNum -gt $models.Count)) { throw "Opcao invalida: $answer" }
     $model = $models[$pickNum - 1]
 }
+
+# ---------- cabe na RAM? (so ao abrir a janela: nao troca o modelo no meio de uma sessao nem nas religadas)
+$freeRamGb = 0
+try { $freeRamGb = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch { }
+$vramGb = 0
+try { $vramGb = [double](@(& nvidia-smi.exe --query-gpu=memory.total --format=csv,noheader,nounits)[0]) / 1024 } catch { }
+$spareDirs = @('qwen38-35b-a3b-apex', 'qwen36-35b-a3b')
+if ($cfg.modelosReserva) { $spareDirs = @($cfg.modelosReserva) }
+$ramPick = Select-AgModeloPorRam $models $model $freeRamGb $vramGb $spareDirs ($autoPick -and ($cfg.trocarModeloSeFaltarRam -ne $false))
+$model = $ramPick.Modelo
+if ($ramPick.Aviso) { Write-Host $ramPick.Aviso -ForegroundColor Yellow }
 
 # ---------- argumentos (mesma base do run-model.ps1, com contexto do agente; visao se o modelo tiver o leitor)
 $port = [int]$cfg.porta
@@ -75,6 +96,7 @@ if ($model.Tuned) {
 $cacheRamMiB = 2048
 $cacheRamTxt = Get-AgCfgValue $cfg 'cacheRam' '2048'
 if ($cacheRamTxt -match '^-?\d+$') { $cacheRamMiB = [int]$cacheRamTxt }
+if (($model.Preset -like 'qwen4*') -and ($cacheRamMiB -ne 0)) { $cacheRamMiB = 256 }   # valor da bateria: o cache disputa o limite de RAM do Qwen4
 $srvLog = Join-Path $AgLogs ('servidor-{0}.log' -f $model.Dir)
 $outFile = Join-Path $AgLogs 'servidor-console-out.txt'
 $errFile = Join-Path $AgLogs 'servidor-console-err.txt'
@@ -100,7 +122,9 @@ if ($model.Preset -like 'qwen4*') {   # qwen4 e qwen4h (Heretic)
     if ($model.Tuned -and ($null -ne $model.Tuned.mtp)) { $mtpN = [int]$model.Tuned.mtp }
     if ($mtpN -gt 0) { $baseArgs += @('--spec-type', 'draft-mtp', '--spec-draft-n-max', "$mtpN") }
 } else {
-    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0')
+    # Pontos de retorno da conversa: o padrao (32, de 63 MB no APEX) gasta 2 GB de RAM. Com 8, a conversa de 21 turnos
+    # teve a mesma nota, tempo e releitura. No Qwen4 fica o padrao: nao foi medido.
+    $baseArgs += @('--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--ctx-checkpoints', '8')
 }
 $baseArgs += (Get-AgSamplingArgs $model.Preset)
 $baseArgs += (Get-AgLoraArgs $model)   # adaptador LoRA, se houver (o servidor roda na pasta do modelo)
@@ -113,16 +137,26 @@ if ($mmprojFile) {
     if ($imgTokens -match '^\d+$') { $baseArgs += @('--image-max-tokens', $imgTokens) }
 }
 if ("$($cfg.raciocinio)" -eq 'desligado') { $baseArgs += @('--reasoning', 'off') }
+else {
+    # Freio: as vezes o modelo pensa em circulos ate gastar a resposta inteira (medido: 8.192 tokens, 3 minutos, nada
+    # respondido). No trabalho normal ele pensa ate uns 2.400. No teto, para de pensar e responde.
+    $thinkMax = '4096'
+    if ($model.Preset -like 'qwen4*') { $thinkMax = '12288' }   # resposta de ate 16.384 no Qwen4
+    $baseArgs += @('--reasoning-budget', $thinkMax, '--reasoning-budget-message', ' Chega de pensar: vou agir agora.')
+}
 
 $tplPaths = Get-AgTemplatePaths $model
 $tplState = Get-AgTemplateState $model
 function Get-StartArgs {
     $startArgs = @($baseArgs)
+    $freeMiB = $null
+    try { $freeMiB = [int]((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
+    if ($freeMiB -and ($vramGb -gt 0)) {
+        $startArgs[[array]::IndexOf($startArgs, '--cache-ram') + 1] = "$(Get-AgCacheRamMiB ($freeMiB / 1024) (Get-AgRamNeedGb $model $vramGb) $cacheRamMiB)"
+    }
     if ($tplState -eq 'corrigido') { $startArgs += @('--chat-template-file', $tplPaths.Jinja) }
     if ($tunedLoadMode) {
         # Modo "RAM" so se houver memoria livre agora (NinjaTrader aberto pode estar usando); senao fica no mmap.
-        $freeMiB = $null
-        try { $freeMiB = [int]((Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { }
         if (($null -eq $freeMiB) -or ($freeMiB -ge $ramNeedMiB)) { $startArgs += @('--load-mode', $tunedLoadMode) }
     }
     return ,$startArgs
@@ -132,6 +166,9 @@ if ($Simular) {
     Write-Host "Modelo  : $($model.Dir)  ($($model.SizeGb) GB)"
     Write-Host "Comando : `"$serverExe`" $(ConvertTo-AgArgString (Get-StartArgs))"
     Write-Host "Pasta   : $($model.File.DirectoryName)"
+    $ramTxt = $ramPick.Aviso
+    if (-not $ramTxt) { $ramTxt = '{0:N1} GB livres, {1:N1} GB de VRAM: modelo mantido' -f $freeRamGb, $vramGb }
+    Write-Host "RAM     : $ramTxt"
     $visaoTxt = 'desligada (modelo sem leitor de imagens ou "visao": "desligada" no config.json)'
     if ($mmprojFile) { $visaoTxt = "$($mmprojFile.Name) na CPU, ate $imgTokens tokens por imagem" }
     Write-Host "Visao   : $visaoTxt"
@@ -145,15 +182,28 @@ if ($Simular) {
 $createdNew = $false
 $serverMutex = New-Object System.Threading.Mutex($true, 'Local\AgenteHX-Servidor', [ref]$createdNew)
 if (-not $createdNew) {
+    if ($DonoPid) { exit 24 }
     Write-Host 'Ja tem uma janela do 1-LIGAR-SERVIDOR aberta. Use aquela (ou feche-a antes de abrir outra).' -ForegroundColor Yellow
     exit 1
 }
-$hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer'
+if ($DonoPid -and (Get-Process -Name llama-server,llama-bench -ErrorAction SilentlyContinue)) { exit 24 }
+# Sobra de uma janela antiga na porta do agente: sai antes da trava, que recusa qualquer llama-server carregado.
+foreach ($leftover in (Get-AgLlamaProcs $port).Agent) {
+    Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue
+    # Wait-Process volta antes de o Windows terminar de soltar a memoria da placa; a trava ainda veria o processo.
+    for ($w = 0; ($w -lt 60) -and (Get-Process -Id $leftover.ProcessId -ErrorAction SilentlyContinue); $w++) { Start-Sleep -Milliseconds 250 }
+}
+try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' }
+catch {
+    if ($DonoPid) { exit 24 }
+    Write-Host $_.Exception.Message -ForegroundColor Yellow
+    exit 1
+}
 $srvProc = $null
 try {
-$host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)"
+if (-not $DonoPid) { $host.UI.RawUI.WindowTitle = "Agente HX - servidor ($($model.Dir), porta $port)" }
 $procs = Get-AgLlamaProcs $port
-foreach ($leftover in $procs.Agent) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }   # sobra de uma janela antiga
+if ($DonoPid -and (@($procs.Agent).Count + @($procs.Other).Count)) { exit 24 }
 if (@($procs.Other).Count -gt 0) {
     Write-Host 'ATENCAO: tem um modelo de chat aberto (atalhos de "1 - Texto"). Feche a janela dele:' -ForegroundColor Yellow
     Write-Host '         a placa de video aguenta um modelo por vez.' -ForegroundColor Yellow
@@ -191,13 +241,18 @@ $lastState = ''
 $readyShown = $false
 $crashTimes = New-Object System.Collections.ArrayList
 $cooldownUntil = [datetime]::MinValue
-    while ($true) {
+    while (-not $DonoPid -or (-not $owner.HasExited -and -not $stopSignal.IsCompleted)) {
         $now = Get-Date
         $reason = ''
         if (Test-Path $AgPauseFlag) { $reason = 'pausado por voce (6-PAUSAR-OU-CONTINUAR)' }
         elseif (Test-AgPregao $cfg $now) { $reason = "pausa do pregao (volta as $($pausa.fim))" }
         elseif ($cfg.pausarSeNinjaTraderAberto -and (Get-Process -Name 'NinjaTrader' -ErrorAction SilentlyContinue)) { $reason = 'NinjaTrader aberto' }
         elseif ($now -lt $cooldownUntil) { $reason = ('o modelo caiu varias vezes; nova tentativa as {0:HH:mm}' -f $cooldownUntil) }
+
+        # A trava da placa foi solta na pausa: pega de novo antes de religar (ou espera quem estiver usando).
+        if (-not $reason -and -not $hxGpuLease) {
+            try { $hxGpuLease = Open-HxGpuLease $AgRoot 'legacy-developer' } catch { $reason = $_.Exception.Message }
+        }
 
         $isRunning = ($null -ne $srvProc) -and (-not $srvProc.HasExited)
         if (($null -ne $srvProc) -and $srvProc.HasExited) {
@@ -233,8 +288,11 @@ $cooldownUntil = [datetime]::MinValue
                 try { [void]$srvProc.WaitForExit(30000) } catch { }
                 $srvProc = $null
             }
+            Close-HxGpuLease $hxGpuLease   # pausado: imagem, voz ou chat podem usar a placa
+            $hxGpuLease = $null
             $state = "DESLIGADO - $reason"
             $readyShown = $false
+            if ($DonoPid) { [Console]::WriteLine("HX_WAIT $reason") }
         } else {
             if (-not $isRunning) {
                 if ((Test-Path $srvLog) -and ((Get-Item $srvLog).Length -gt 0)) {
@@ -243,6 +301,9 @@ $cooldownUntil = [datetime]::MinValue
                 $srvProc = Start-Process -FilePath $serverExe -ArgumentList (ConvertTo-AgArgString (Get-StartArgs)) -NoNewWindow -PassThru -WorkingDirectory $model.File.DirectoryName `
                     -RedirectStandardOutput $outFile -RedirectStandardError $errFile
                 try { $null = $srvProc.Handle } catch { }
+                if (($model.Preset -like 'qwen4*') -and -not (Set-AgTetoRam $srvProc $AgTetoQwen4MiB)) {
+                    Write-Status 'nao consegui limitar a RAM do Qwen4: o PC pode ficar sem memoria (feche programas ou use o APEX)' 'Yellow'
+                }
                 Set-HxGpuChild $hxGpuLease $srvProc.Id
                 try { $srvProc.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { }   # NinjaTrader na frente
                 $readyShown = $false
@@ -264,6 +325,10 @@ $cooldownUntil = [datetime]::MinValue
                 if ($tplCheck -eq 'sem-correcao') { $tplState = 'sem-correcao' }
             }
         }
+        if ($DonoPid -and -not $readyShown -and ($state -like 'LIGADO*')) {
+            [Console]::WriteLine('HX_READY')
+            $readyShown = $true
+        }
         if ($state -ne $lastState) {
             $stateColor = 'Gray'
             if ($state -like 'LIGADO*') { $stateColor = 'Green' } elseif ($state -like 'DESLIGADO*') { $stateColor = 'Yellow' }
@@ -272,7 +337,8 @@ $cooldownUntil = [datetime]::MinValue
         }
         $waitSec = 20
         if ($state -like 'LIGANDO*') { $waitSec = 3 }
-        Start-Sleep -Seconds $waitSec
+        if ($DonoPid) { [void]$stopSignal.Wait($waitSec * 1000) }
+        else { Start-Sleep -Seconds $waitSec }
     }
 } finally {
     try {
@@ -280,5 +346,10 @@ $cooldownUntil = [datetime]::MinValue
             Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue
             [void]$srvProc.WaitForExit(5000)
         }
-    } finally { Close-HxGpuLease $hxGpuLease }
+    } finally {
+        if (Get-Command Write-Status -ErrorAction SilentlyContinue) {
+            try { Write-Status 'servidor DESLIGADO - janela do servidor encerrada' 'Yellow' } catch { }
+        }
+        Close-HxGpuLease $hxGpuLease
+    }
 }

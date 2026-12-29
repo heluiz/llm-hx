@@ -9,6 +9,7 @@ e os sensores de hardware. A ponte é um cliente que SÓ faz conexões de saída
   model.start/stop   liga/desliga o llama-server com um modelo da pasta C:\\LLM\\models
   doctor             inventário de hardware e programas
   process.kill       derruba um job em andamento (parada de emergência)
+  manut.ler/gerar    relatório do HX System Manager, sem caminhos pessoais (sem parâmetros)
 """
 
 from __future__ import annotations
@@ -20,7 +21,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
 
-ALLOWED_JOBS = {"orchestrator.run", "model.start", "model.stop", "model.status", "doctor", "process.kill"}
+ALLOWED_JOBS = {"orchestrator.run", "model.start", "model.stop", "model.status", "doctor", "process.kill",
+                "manut.ler", "manut.gerar"}
 
 
 @dataclass

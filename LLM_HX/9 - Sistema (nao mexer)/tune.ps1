@@ -2,7 +2,7 @@
 # Os lancadores (1- a 4-) passam a usar o resultado automaticamente (C:\LLM\tuned\<modelo>.json).
 # Compativel com Windows PowerShell 5.1. Mantenha este arquivo so com ASCII.
 # Obs.: variaveis do PowerShell NAO diferenciam maiusculas/minusculas - use nomes distintos.
-param([string[]] $Only)   # opcional: -Only gemma4-12b-heretic  (testa so esse modelo)
+param([string[]] $Only)   # opcional: -Only qwen36-35b-a3b  (testa so esse modelo)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'
@@ -42,14 +42,8 @@ try {
 
 # Mesmas bases dos lancadores; o que varia: margem de VRAM do --fit, tamanho do lote (-ub) e threads.
 $modelList = @(
-    @{ Dir = 'gemma4-12b-heretic';     Kind = 'dense'; Ctx = 16384 },
-    @{ Dir = 'qwen36-35b-a3b-heretic'; Kind = 'moe';   Ctx = 32768 },
     @{ Dir = 'qwen38-35b-a3b-apex';    Kind = 'moe';   Ctx = 32768 },
     @{ Dir = 'qwen36-35b-a3b';         Kind = 'moe';   Ctx = 32768 },
-    @{ Dir = 'qwen3-coder-30b-a3b';         Kind = 'moe'; Ctx = 32768 },
-    @{ Dir = 'qwen3-coder-30b-a3b-heretic'; Kind = 'moe'; Ctx = 32768 },
-    @{ Dir = 'gpt-oss-20b';                 Kind = 'moe'; Ctx = 32768 },
-    @{ Dir = 'gpt-oss-20b-heretic';         Kind = 'moe'; Ctx = 32768 },
     @{ Dir = 'qwen4-35b-a3b';               Kind = 'moe'; Ctx = 32768; Qwen4 = $true },
     @{ Dir = 'qwen4-35b-a3b-heretic';       Kind = 'moe'; Ctx = 32768; Qwen4 = $true; NoMtp = $true }
 )

@@ -9,7 +9,8 @@ no Predator):
 
 | Papel | Modelo | Por quê | Observação |
 |---|---|---|---|
-| Executor padrão | **Qwen3.6-35B-A3B** (oficial) | Já é o padrão do agente, com o molde corrigido (`agente/templates/`) e chamadas de ferramenta confiáveis | Continua o padrão |
+| Executor padrão | **Qwen4-35B-A3B** (oficial) | O mais forte em tarefas de agente entre os baixados; lê imagens | Pede cerca de 18 GB de RAM livres |
+| Reserva automática | **Qwen3.8-35B-A3B APEX**, depois o Qwen3.6-35B-A3B | Entra sozinha quando falta RAM para o padrão (`modelosReserva` no `config.json`) | O APEX pede cerca de 9 GB; medido em 26/12/2026 (5.3) |
 | Executor “código pesado” | Qwen3-Coder-30B-A3B | Especialista em código, já baixado pelo `INSTALAR-ATUALIZAR` | Bom para refatorações grandes |
 | Executor rápido | GPT-OSS-20B | MoE menor, responde rápido em tarefas simples | Para tarefas de baixa complexidade |
 | Candidato novo | **Qwen4-35B-A3B** (lançado em 03/12/2026, Apache-2.0, contexto nativo de 1M) | Feito para código agêntico | Os GGUF começam em ~21 GB (quantização mais baixa) mais as tabelas “engram”; a Unsloth recomenda 24 GB de GPU para 4 bits. Em 8 GB de VRAM + 32 GB de RAM só com as quantizações menores e offload — teste com `hx bench --cenarios C` antes de trocar |
@@ -173,6 +174,148 @@ Leitura (uma rodada só):
   o que aconteceu com cada tarefa (aparece ao passar o mouse no estado, na aba Relatórios). C/g1 (385 s) e
   C/g2 (41 min, três tentativas) foram falhas de verdade do modelo local.
 - O custo do A é estimado pela tabela de preços (o Codex não informa custo): não compare direto com B e D.
+
+### Conclusão com prova, no Predator (26/12/2026)
+
+Modelo local `qwen38-35b-a3b-apex`, sem nuvem. "Antes" é o commit `b2e9457`; "agora", o `ba7d56d`.
+
+| Medida | Antes | Agora |
+|---|---|---|
+| Cenário C, testes ocultos | 9/9 em 3 rodadas | 6/6 em 2 rodadas |
+| Tempo do `t1-texto` | 32 a 48 s | 52 e 76 s |
+| Tempo do `t2-carrinho` | 20 a 24 s | 34 e 34 s |
+| Tempo do `t3-tarefas` | 42 a 64 s | 88 e 90 s |
+| 8 pedidos sem testes: código certo | 8/8 | 8/8 |
+| 8 pedidos sem testes: com prova conferida | 0/8 | 8/8 |
+| 8 pedidos sem testes: tempo | 350 s | 768 s |
+| 8 pedidos sem testes: tokens locais | 155 mil | 207 mil |
+
+A conferência custa cerca do dobro do tempo. Os 768 s incluem alguns minutos de testes automáticos rodando ao mesmo
+tempo, então o valor real tende a ser um pouco menor. São poucas rodadas e um modelo só.
+
+Consumo durante estas medidas (214 amostras): processo do modelo com 10,7 a 13,0 GB de RAM, 6,9 GB de VRAM, GPU em
+38% na mediana e RAM livre do Windows entre 2,5 e 6,8 GB.
+
+O Qwen4 oficial não entrou: ele pede 18 GB de RAM livres e havia 13,3. Com menos que isso, o servidor usa a reserva.
+
+### Conversa longa e modo sozinho: OpenCode × Qwen Code, no Predator (26/12/2026)
+
+Modelo `qwen38-35b-a3b-apex`, contexto de 65.536, sem nuvem, **uma corrida por linha** (diferenças pequenas podem ser só
+variação). "Antes" é o commit `e679d89`.
+
+*Conversa de 21 turnos* com regras, mudança de ideia, 14 lotes de registros, dois códigos e prova de memória (28 itens),
+reabrindo o programa a cada turno:
+
+| Agente | Versão | Nota | Tempo | O que aconteceu |
+|---|---|---|---|---|
+| OpenCode | antes | não terminou | — | laço: 10 resumos seguidos sem avançar |
+| OpenCode | nova, sem DCP (padrão) | 27/28 | 454 s | 3 resumos; memória 9/9 |
+| OpenCode | nova, com DCP | 26/28 | 518 s | texto interno do DCP em 2 respostas |
+| Qwen Code | antes | não terminou | — | um resumo saiu errado e apagou a memória toda |
+| Qwen Code | nova, 1ª versão | 28/28 | 850 s | memória 9/9, mas relia tudo a cada turno |
+| Qwen Code | nova, com o cache corrigido (padrão) | 26/28 | 610 s | memória 9/9; errou só o prefixo pedido nos dois códigos |
+
+*Modo sozinho* (testes ocultos). "Sem conferência" é a primeira versão nova; "Final" tem a conferência independente ligada
+(`web` no commit `1c7a217`; `g1`, `g3` e NinjaScript com dicas no `9ade655`):
+
+| Tarefa | Agente | Antes | Sem conferência | Final |
+|---|---|---|---|---|
+| g1 | OpenCode | 671 s, 10/10 | 472 s, 9/10 | 1.539 s, 10/10 |
+| g1 | Qwen Code | 433 s, 10/10 | 589 s, 10/10 | 1.268 s, 10/10 |
+| g3 | OpenCode | 442 s, 5/5 | não medido | 1.279 s, 5/5 (1 alarme falso) |
+| g3 | Qwen Code | 315 s, 5/5 | 350 s, 2 funções erradas | 710 s, 5/5 |
+| web | OpenCode | não medido | não medido | 568 s, 8/10 (SPEC ambígua) |
+| web | Qwen Code | não medido | não medido | 577 s, 10/10 |
+
+Nas duas corridas com erro, o loop marcou tudo como verificado: o agente repetiu o engano no código e nos testes dele. Por
+isso existe a conferência independente (`wsl/prompts/revisao.md`). Aplicada aos 3 erros reais, achou e corrigiu 2. Ela custa
+tempo: em geral de 1 a 5 minutos por tarefa. No alarme falso custou 12: o APEX errou a grafia do nome da função no teste
+dele e não conseguiu corrigir; o código certo ficou, marcado SEM PROVA.
+
+*NinjaScript* (indicador de faixas e estratégia; 12 pontos conferidos no texto do código e lidos um a um, **sem abrir no
+gráfico**):
+
+| Agente | Sem as dicas do modelo de projeto | Com as dicas |
+|---|---|---|
+| OpenCode | 1.293 s (com uma queda do modelo), 6/12 | 1.427 s, 11/12 |
+| Qwen Code | 1.006 s, 6/12 | 981 s, 11/12 |
+
+Sem as dicas os dois compilavam e não funcionariam no gráfico, e saíam como "verificada". Agora o que só compilou sai SEM
+PROVA. Sobrou um desvio em cada um (saída por cruzamento; `CrossAbove` com `[0]`), visto só na leitura.
+
+*Contexto e velocidade do APEX* (senhas escondidas no texto; geração em tokens/s):
+
+| Tokens lidos | `-c 65536` | `-c 131072` |
+|---|---|---|
+| 8,6 mil | 4/4, 45,2 | 4/4, 43,8 |
+| 43,7 mil | 3/4, 41,8 | 3/4, 39,8 |
+| 68 mil | não cabe | 4/4, 36,5 |
+| 100 mil | não cabe | 4/4, 31,6 |
+| 128 mil | não cabe | 4/4, 28,4 |
+
+O contexto de 131.072 usa a mesma VRAM (6,9 GB) e cerca de 2 GB a mais de RAM. Com o agente aberto, a RAM livre caiu a
+458 MB e o modelo teve de ser desligado: fica em 65.536 neste PC.
+
+*Pontos de retorno* (`--ctx-checkpoints`): o llama.cpp guarda até 32 por conversa, com 63 MB de RAM cada no APEX. A conversa
+de 21 turnos foi repetida com 8:
+
+| Agente | 32 pontos | 8 pontos |
+|---|---|---|
+| OpenCode | 27/28, 454 s, 372 mil tokens lidos | 27/28, 455 s, 373 mil |
+| Qwen Code | 26/28, 610 s, 401 mil | 26/28, 561 s, 376 mil |
+
+A RAM máxima do modelo caiu de 12,3 para 10,4 GB; cerca de 1,5 GB vem dos pontos (24 a menos, conta) e o resto do leitor de
+imagens, desligado só no teste. O `agente-servidor.ps1` usa 8, menos no Qwen4, que não foi medido.
+
+*Qwen4 neste PC (27/12/2026).* Sem limite de RAM, o oficial (sem o leitor de imagens) chegou a 19,4 GB e deixou 0,1 GB livre.
+Com um limite rígido no processo, o que passa dele volta ao cache do Windows e é relido do SSD. Medida com 8,6 mil tokens:
+
+| Modelo | Limite | Geração |
+|---|---|---|
+| Oficial | 14 GB | 30,0 tokens/s |
+| Oficial | 13 GB | 30,9 tokens/s |
+| Oficial | 11 GB | 23,0 tokens/s |
+| Oficial | 10 GB | 24,4 a 29,1 tokens/s (3 medidas) |
+| Oficial | 8 GB | 25,6 a 25,9 tokens/s (2 medidas) |
+| Heretic | 10 GB | 32,5 tokens/s |
+| Heretic | 8 GB | 31,4 tokens/s |
+
+O `agente-servidor.ps1` passou a usar 8 GB nos dois. Bateria, uma corrida por tarefa, laboratório da distro parado (menos na
+primeira) e leitor de imagens desligado. Nos tempos do oficial o limite variou de 9 a 13 GB; no Heretic, 10 GB na web e 8 GB no resto:
+
+| Tarefa | Agente | APEX | Qwen4 oficial | Qwen4 Heretic |
+|---|---|---|---|---|
+| web | OpenCode | 8/10, 568 s | 10/10, 3.077 s | 8/10, 2.162 s |
+| web | Qwen Code | 10/10, 577 s | 10/10, 2.174 s | 10/10, 1.163 s |
+| NinjaScript | OpenCode | 11/12, 1.427 s | 12/12, 1.829 s | 11/12, 3.263 s (stop sem efeito) |
+| NinjaScript | Qwen Code | 11/12, 981 s | 12/12, 2.195 s | 11/12, 3.167 s (calcula antes de haver barras) |
+| g3 | OpenCode | 5/5, 1.279 s | 5/5, 2.664 s | 5/5, 1.274 s |
+| g3 | Qwen Code | 5/5, 710 s | 5/5, 2.707 s | 5/5, 1.485 s |
+| g1 | OpenCode | 10/10, 1.539 s | 10/10, 4.550 s | 10/10, 2.210 s |
+| g1 | Qwen Code | 10/10, 1.268 s | 10/10, 4.111 s | 10/10, 2.412 s |
+| conversa de 21 turnos | OpenCode | 27/28, 455 s | 28/28, 2.397 s | 28/28, 1.673 s |
+| conversa de 21 turnos | Qwen Code | 26/28, 561 s | 28/28, 3.294 s | 28/28, 2.311 s |
+
+Os dois 8/10 são o mesmo erro (risco planejado em vez do risco dos contratos), que a SPEC permitia. Mas a prova roda no Node: aberta no
+navegador, a página do Heretic com o OpenCode não funciona (`calcularRisco` declarado duas vezes; o `tela.js` não carrega). As outras cinco funcionam. O pior turno de conversa do
+oficial levou de 5 min 30 s a 7 min 8 s; o do Heretic, de 3 min 52 s a 5 min 28 s; o do APEX, cerca de 1 min 30 s.
+
+No APEX, os dois 11/12 são a saída que só dispara no cruzamento da média (OpenCode) e a entrada comparada com a faixa de hoje (Qwen Code).
+Nos dois do Heretic o NinjaScript compilou e a conferência do agente aprovou: uma estratégia ficaria sem stop (nome de sinal errado no
+`SetStopLoss`) e um indicador calculava antes de haver `Periodo` barras. Só a leitura do código mostrou.
+
+NinjaScript repetido com o APEX em 28/12, com as dicas novas e a instalação em uso, uma corrida por agente:
+
+| Agente | Antes | Com as dicas | O que a leitura do código mostrou |
+|---|---|---|---|
+| OpenCode | 11/12, 1.427 s | 12/12, 937 s | código certo; deixou cópias de `@Bollinger.cs` e `@SMA.cs` na raiz do projeto |
+| Qwen Code | 11/12, 981 s | 11/12, 599 s | posição guardada num `bool` que o stop não atualiza; parâmetros da região gerada fora da ordem de declaração |
+
+O NinjaTrader gera a região na ordem da declaração (129 de 129 scripts comparáveis deste PC). O `nt8-compilar` aprovava os dois
+projetos; agora recusa a ordem trocada (HX0001) e a cópia solta (HX0002). O `bool` ganhou só uma dica, ainda sem repetição com modelo.
+
+**Achar erros em código (28/12/2026, Qwen Code):** 27 funções pequenas em Python com a regra escrita, 12 com erro plantado. Uma corrida por modelo, nenhum
+alarme falso. Qwen4 oficial 12/12 (7.576 s); Heretic 12/12 (cerca de 57 min em dois trechos, interrompido por falta de memória, tempo não comparável); APEX 9/12 (1.176 s).
 
 ### Prova de conceito no contêiner de desenvolvimento (não representa o Predator)
 

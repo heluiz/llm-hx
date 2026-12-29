@@ -8,6 +8,7 @@ não dá conta (complexidade alta ou falhas repetidas) E a privacidade permite.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -104,6 +105,12 @@ def needs_reasoning(task: dict[str, Any]) -> bool:
     return any(k in text for k in _REASONING_KW)
 
 
+def wilson_upper(p: float, n: int, z: float = 1.96) -> float:
+    """Limite superior de Wilson (95%) para a taxa de sucesso observada p em n execuções."""
+    z2 = z * z / n
+    return (p + z2 / 2 + z * math.sqrt(p * (1 - p) / n + z2 / (4 * n))) / (1 + z2)
+
+
 class Router:
     def __init__(self, store, registry, external_available: dict[str, bool] | None = None):
         self.store = store
@@ -134,7 +141,10 @@ class Router:
             model = model_pref or ""
         perf = self.registry.perf(model) if model else {}
         spec_perf = (perf.get("by_specialty") or {}).get(cls["specialty"], {})
-        weak_history = spec_perf.get("runs", 0) >= 5 and spec_perf.get("success", 1.0) < 0.4
+        # veto só quando até a estimativa otimista é ruim. "success" é média móvel com peso 0,3: equivale a
+        # umas 6 execuções, por isso o total de execuções não entra na conta
+        runs = min(int(spec_perf.get("runs", 0)), 6)
+        weak_history = runs >= 5 and wilson_upper(float(spec_perf.get("success", 1.0)), runs) < 0.5
         private = level_rank(cls["privacy"]) >= level_rank("sensivel")
 
         escalate = False

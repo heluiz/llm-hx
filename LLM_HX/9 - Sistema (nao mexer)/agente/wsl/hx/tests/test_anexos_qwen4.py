@@ -109,6 +109,19 @@ def test_compact_conta_imagem_e_resume_raciocinio():
     assert msgs[1]["content"][1]["type"] == "image_url"  # a imagem da tarefa fica
 
 
+def test_compact_nao_mexe_no_comeco_em_todo_passo():
+    """Cada mudança no começo da conversa custa uma releitura do contexto: tem de ser rara."""
+    msgs = [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": "t" * 6000}]
+    changes = 0
+    for i in range(60):
+        msgs.append({"role": "assistant", "content": "", "tool_calls": [
+            {"id": f"c{i}", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]})
+        msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": "d" * 6000})
+        changes += compact(msgs, 45000)
+        assert _approx_tokens(msgs) <= 45000
+    assert 1 <= changes <= 8
+
+
 async def test_registro_rele_quando_o_modelo_troca(cfg):
     """Trocar de modelo pelo 1-LIGAR-SERVIDOR: o motor não pode seguir com o nome (e o perfil) do anterior."""
     fake = FakeModel({}, model_id="qwen36-35b-a3b")
@@ -235,6 +248,8 @@ def _qwen4_scenarios():
             ("tool", "finish", {"summary": "css igual à tela", "status": "ok"})),
         "corta": script(
             ("cortada",),
+            # tarefa de código que termina sem mudar arquivo agora falha (ADR-009)
+            ("tool", "write_file", {"path": "nota.txt", "content": "ok\n"}),
             ("tool", "finish", {"summary": "agora sim", "status": "ok"})),
         "orq": script(
             ("tool", "hx_list_attachments", {"project": "anexos-orq"}),
@@ -512,6 +527,13 @@ def test_api_upload_chat_e_mcp(api):
     pid = r.json()["project_id"]
     det = c.get(base + f"/api/projects/{pid}").json()
     assert {a["name"] for a in det["anexos"]} == {"alvo.exe", "tela.png"}
+    # anexo em pedido local num projeto aberto: o projeto inteiro passa a ficar só no computador
+    assert not r.json()["ficou_so_local"] and not plat.store.get_setting(f"nuvem.modo:{pid}", "")
+    up3 = c.post(base + "/api/uploads", params={"name": "tela.png"}, content=make_png(), headers=oct_h).json()
+    r = c.post(base + "/api/chat", json={"message": "confira a tela", "project_id": pid, "orchestrator": "local",
+                                        "attachments": [up3["id"]]})
+    assert r.json()["ficou_so_local"] and plat.store.get_setting(f"nuvem.modo:{pid}", "") == "so_local"
+    plat.store.set_setting(f"nuvem.modo:{pid}", "")  # o usuário liberou de novo
     # anexar direto no projeto (sem mensagem) e remover
     r = c.post(base + f"/api/projects/{pid}/attachments", params={"name": "notas.txt"}, content="ver isto".encode(),
                headers=oct_h)
@@ -537,7 +559,7 @@ def test_api_upload_chat_e_mcp(api):
         assert ".NET" in ficha["detalhe"] and "4d 5a" in ficha["hexdump"]
         plat.store.update_project(pid, classification="sensivel")
         ret = await session.call_tool("hx_read_attachment", {"project": pid, "name": "tela.png"})
-        assert len(ret.content) == 1 and "retido localmente" in ret.content[0].text
+        assert ret.is_error and "só no computador" in ret.content[0].text  # ADR-008: nada sai pelo MCP
         return True
 
     async def session_run():

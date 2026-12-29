@@ -137,7 +137,8 @@ if ($Vision -and $isQwen4 -and $mmprojFile) {
     }
 }
 
-$hxGpuLease = Open-HxGpuLease $Root 'legacy-chat'
+try { $hxGpuLease = Open-HxGpuLease $Root 'legacy-chat' }
+catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 1 }
 try {
 $sizeGb = [math]::Round($modelFile.Length / 1GB, 1)
 Write-Host "Modelo : $($modelFile.Name)  ($sizeGb GB)" -ForegroundColor Cyan

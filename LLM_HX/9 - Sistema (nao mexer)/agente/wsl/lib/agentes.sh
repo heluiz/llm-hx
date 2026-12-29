@@ -26,9 +26,8 @@ liga_desliga() {
   esac
 }
 
-# Qwen4: pensa antes de responder. O raciocinio volta para o modelo junto das chamadas de ferramenta
-# (sem isso ele "esquece" por que chamou cada ferramenta) e a resposta precisa de mais espaco.
-modelo_pensa() { case "${1:-}" in qwen4*) return 0 ;; *) return 1 ;; esac; }
+# Qwen4 e Nemotron Lightning usam raciocinio entre chamadas de ferramenta.
+modelo_pensa() { case "${1:-}" in qwen4*|nemotron-3.5-lightning-30b-a3b) return 0 ;; *) return 1 ;; esac; }
 saida_padrao() {   # tokens de saida por resposta
   if [ -n "${AGENTE_HX_OUTPUT_TOKENS:-}" ]; then echo "$AGENTE_HX_OUTPUT_TOKENS"; return; fi
   if modelo_pensa "${1:-}"; then echo 16384; else echo 8192; fi
@@ -64,8 +63,19 @@ mcp_servidores() {
 
 # --- OpenCode: filtros jq aplicados sobre o opencode.json gerado pelo loop/conversa
 
-# oc_modelo <modelo>: Qwen4 com raciocinio ligado e devolvido ao modelo (campo reasoning_content)
-oc_modelo() {
+# O OpenCode conta 4 caracteres por token; registro e tabela cheios de numeros gastam 2,5 vezes isso. Com os padroes
+# dele, a parte recente guardada no resumo ja nao cabia no contexto e ele resumia sem parar. Medido em 26/12/2026.
+# No modelo local: guarda menos ao pe da letra (1/16 do contexto) e corta antes a saida enorme de ferramenta
+# (o resto dela fica num arquivo que o agente pode consultar).
+OC_FOLGA='if .provider.llamacpp then ([.provider.llamacpp.models[].limit.context] | min) as $c
+  | .compaction.preserve_recent_tokens = ($c / 16 | floor) | .tool_output.max_bytes = ($c * 3 / 10 | floor) else . end'
+
+# hx-falas.js: depois de um resumo, reapresenta ao pe da letra o que o usuario escreveu antes dele.
+OC_FALAS='if .provider.llamacpp then .plugin = ((.plugin // []) + [$p] | unique) else . end'
+
+# oc_modelo <modelo>: folga do contexto local, falas preservadas e raciocinio entre chamadas (campo reasoning_content)
+oc_modelo() { jq "$OC_FOLGA" | jq --arg p "file://$AGENTE_HX_DIR/lib/hx-falas.js" "$OC_FALAS" | oc_pensa "${1:-}"; }
+oc_pensa() {
   if modelo_pensa "${1:-}"; then
     jq --arg m "$1" '.provider.llamacpp.models[$m].reasoning = true
                      | .provider.llamacpp.models[$m].interleaved = {field: "reasoning_content"}'
@@ -105,11 +115,17 @@ claude_mcp_escondidas() { local t; for t in "${BUSCAWEB_ESCONDIDAS[@]}"; do prin
 # --- Qwen Code: configuracao completa num arquivo proprio (QWEN_CODE_SYSTEM_SETTINGS_PATH, maior prioridade).
 # config_qwen <arquivo> <loop|conversa> <mcp-json>   (usa MODELO, URL, CTX e SAIDA do script)
 # No chat, o Serena pede confirmacao como os comandos do terminal (o REPL dele roda Python); a busca nao.
+# O Qwen Code resume a conversa em "janela - 33000" (reservas fixas, pensadas para janelas de 200 mil): com 65536
+# seriam so 32 mil, metade do contexto. Declarando 12600 a mais, o resumo comeca quando faltam uns 20 mil tokens:
+# cabem a mensagem que acabou de chegar e o proprio resumo (cortado, ele perderia a conversa).
+janela_qwen() { echo $(($1 + 12600)); }
 config_qwen() {
-  local esc
+  local esc linha
+  # linha de estado: contexto real (o percentual do proprio programa usa a janela declarada) e se o modelo esta no ar
+  linha="s=\$(curl -sf -m 2 $URL/slots) && printf %s \"\$s\" | jq -r '.[0] | (.n_prompt_tokens + (.next_token[0].n_decoded // 0)) as \$u | \"\(\$u) de \(.n_ctx) tokens (\(\$u * 100 / .n_ctx | floor)%)\"' || echo 'modelo local fora do ar'"
   esc="$(printf '%s\n' "${BUSCAWEB_ESCONDIDAS[@]}" | jq -R . | jq -sc .)"
-  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$CTX" --argjson saida "$SAIDA" \
-        --arg modo "$2" --argjson mcp "$3" --argjson esc "$esc" '{
+  jq -n --arg m "$MODELO" --arg url "$URL/v1" --argjson ctx "$(janela_qwen "$CTX")" --argjson saida "$SAIDA" \
+        --arg modo "$2" --arg linha "$linha" --arg falas "node '$AGENTE_HX_DIR/lib/qwen-falas.mjs'" --argjson mcp "$3" --argjson esc "$esc" '{
     "$version": 4,
     modelProviders: {openai: [{id: $m, name: ("llama-server (Predator): " + $m), envKey: "AGENTE_HX_LLAMA_KEY",
                                baseUrl: $url,
@@ -119,11 +135,17 @@ config_qwen() {
     model: {name: $m, baseUrl: $url, catalogRefresh: false},
     privacy: {usageStatisticsEnabled: false},
     general: {enableAutoUpdate: false, terminalBell: false, preventSystemSleep: false,
-              gitCoAuthor: {commit: false, pr: false}, chatRecording: ($modo == "conversa")},
-    ui: {enableUserFeedback: false, enableFollowupSuggestions: false, hideTips: true, enableWelcomeBack: false},
+              gitCoAuthor: {commit: false, pr: false}, outputLanguage: "Portuguese (Brazil)", chatRecording: ($modo == "conversa")},
+    ui: {enableUserFeedback: false, enableFollowupSuggestions: false, hideTips: true, enableWelcomeBack: false,
+         statusLine: {type: "command", command: $linha, refreshInterval: 3, hideContextIndicator: true}},
+    # antes do resumo automatico: so resumir; depois dele e ao retomar: as falas do usuario de volta (lib/qwen-falas.mjs)
+    hooks: ({hooks: [{type: "command", command: $falas, name: "hx-falas", timeout: 20}]}
+            | {PreCompact: [.], SessionStart: [. + {matcher: "compact|resume"}]}
+            + (if $modo == "loop" then {Stop: [.]} else {} end)),   # sozinho: nao deixa encerrar so com um anuncio
+    stopHookBlockingCap: 4,
     memory: {enableManagedAutoMemory: false, enableManagedAutoDream: false, enableAutoSkill: false},
     skills: {disabledLevels: ["bundled"], directories: ["~/.claude/skills"]},
-    context: {fileName: ["AGENTS.md", "QWEN.md"]},
+    context: {fileName: ["AGENTS.md", "QWEN.md", "MEMORIA.md"]},
     tools: {webSearch: {enabled: false}},
     permissions: (if $modo == "loop" then
                     {deny: ["Bash(git commit *)", "Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)",

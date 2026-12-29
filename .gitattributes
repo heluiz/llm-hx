@@ -10,3 +10,5 @@ gitignore -text
 **/hx/bin/* -text
 *.toml -text
 *.lock -text
+*.mjs -text
+*.tsx -text

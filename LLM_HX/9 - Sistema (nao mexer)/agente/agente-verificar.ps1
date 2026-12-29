@@ -32,7 +32,7 @@ $cfg = $null
 try { $cfg = Get-AgConfig; Mark-Ok 'config.json lido' } catch { Mark-Bad $_.Exception.Message }
 if ($cfg) {
     Mark-Info ("distro {0} | porta {1} | contexto {2} | agente padrao {3} | modelo padrao {4}" -f $cfg.distro, $cfg.porta, $cfg.contexto, $cfg.agentePadrao, $cfg.modeloPadrao)
-    Mark-Info ("ferramentas: dcp {0} | serena {1} | busca na web {2} | copia do NinjaTrader {3}" -f (Get-AgCfgValue $cfg 'dcp' 'True'), (Get-AgCfgValue $cfg 'serena' 'conversa'), (Get-AgCfgValue $cfg 'buscaWeb' 'conversa'), (Get-AgCfgValue $cfg 'copiaNinjaTrader' 'True'))
+    Mark-Info ("ferramentas: dcp {0} | serena {1} | busca na web {2} | copia do NinjaTrader {3}" -f (Get-AgCfgValue $cfg 'dcp' 'False'), (Get-AgCfgValue $cfg 'serena' 'conversa'), (Get-AgCfgValue $cfg 'buscaWeb' 'conversa'), (Get-AgCfgValue $cfg 'copiaNinjaTrader' 'True'))
     $nt8Found = Get-AgNt8Pastas
     if ($nt8Found) { Mark-Ok "NinjaTrader 8 encontrado (Custom em $($nt8Found.Custom))" }
     else { Mark-Info 'NinjaTrader 8 nao encontrado: o nt8-compilar fica sem a copia do Custom' }
@@ -42,6 +42,15 @@ if ($cfg) {
     } catch { Mark-Bad "pausa do pregao com horario invalido: $($_.Exception.Message)" }
 }
 if (Test-Path $AgPauseFlag) { Mark-Info 'servidor PAUSADO por voce (arquivo PAUSADO.flag)' }
+# Node do Windows: so as opcoes do OpenRouter no 4-CONVERSAR usam (a ponte precisa do 24.2 ou mais novo).
+$nodeCmd = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $nodeCmd) { Mark-Info 'Node.js nao encontrado no Windows: as opcoes do OpenRouter no 4-CONVERSAR nao abrem' }
+else {
+    $nodeVer = "$(& $nodeCmd.Source --version 2>$null)".Trim()
+    & $nodeCmd.Source -e "process.exit(typeof import.meta.main==='boolean'?0:1)" --input-type=module 2>$null
+    if ($LASTEXITCODE -eq 0) { Mark-Ok "Node.js $nodeVer (ponte do OpenRouter)" }
+    else { Mark-Bad "Node.js $nodeVer e antigo para a ponte do OpenRouter (instale o 24 ou mais novo)" }
+}
 
 Write-Host ''
 Write-Host '[llama.cpp e modelos]'
@@ -64,7 +73,7 @@ foreach ($m in $modelList) {
 }
 if ($cfg -and $modelList.Count -gt 0) {
     $simDir = ''
-    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b', 'qwen36-35b-a3b-heretic')) {
+    foreach ($wanted in @("$($cfg.modeloPadrao)", 'qwen36-35b-a3b')) {
         if ((-not $simDir) -and ($modelList | Where-Object { $_.Dir -eq $wanted })) { $simDir = $wanted }
     }
     if (-not $simDir) { $simDir = $modelList[0].Dir }

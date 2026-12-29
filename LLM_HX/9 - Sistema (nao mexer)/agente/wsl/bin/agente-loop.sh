@@ -5,7 +5,7 @@
 #   agente-loop.sh <projeto> [--agente opencode|claude|qwen] [--tentativas 4] [--minutos 60]
 #                            [--rodadas 400] [--porta 8090] [--turnos 80] [--verificacao 30]
 #                            [--web 0|1] [--serena 0|1] [--dcp 0|1]
-# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 1)
+# --web: busca na web (SearXNG local) | --serena: MCP do Serena | --dcp: plugin DCP no OpenCode (padrao 0)
 #
 # Cada rodada: espera o servidor -> pega a 1a tarefa "- [ ]" -> chama o agente ->
 # desfaz mexidas nos arquivos protegidos -> roda verificar.sh -> commit ou nova tentativa.
@@ -29,7 +29,7 @@ TURNOS=80
 VERIF_MIN=30
 USA_WEB=0
 USA_SERENA=0
-USA_DCP=1
+USA_DCP=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
     --verificacao) VERIF_MIN="${2:-}"; shift 2 || shift ;;
     --web) USA_WEB="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     --serena) USA_SERENA="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
-    --dcp) USA_DCP="$(liga_desliga "${2:-}" 1)"; shift 2 || shift ;;
+    --dcp) USA_DCP="$(liga_desliga "${2:-}" 0)"; shift 2 || shift ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) erro "opcao desconhecida: $1"; exit 2 ;;
     *) PROJETO="$1"; shift ;;
@@ -72,6 +72,7 @@ if [ -n "${AGENTE_HX_API_KEY:-}" ]; then CURL_AUTH=(-H "Authorization: Bearer $A
 LOG_LOOP="$LOGS/loop.log"
 SINAL="$ESTADO/CONCLUIDA"
 PROMPT_MODELO="$AGENTE_HX_DIR/prompts/rodada.md"
+PROMPT_REVISAO="$AGENTE_HX_DIR/prompts/revisao.md"
 PROTEGIDOS=(SPEC.md PLAN.md AGENTS.md CLAUDE.md verificar.sh)
 GITC=(git -c user.name="Agente HX" -c user.email="agente@local" -c commit.gpgsign=false)
 
@@ -98,7 +99,22 @@ parar_agente() {   # o timeout roda o agente num grupo de processos proprio: der
   if [ -n "$AG_PID" ]; then kill -TERM -- "-$AG_PID" 2>/dev/null || kill -TERM "$AG_PID" 2>/dev/null; fi
   return 0
 }
-trap 'parar_agente; registrar "loop interrompido (janela fechada ou Ctrl+C)"; exit 130' INT TERM HUP
+MARCA=""
+limpar_rodada() {   # derruba o que o agente deixou rodando (ate com setsid/nohup), pela marca no ambiente
+  local d pid n=0
+  [ -n "$MARCA" ] || return 0
+  for d in /proc/[0-9]*; do
+    pid="${d#/proc/}"
+    [ "$pid" != "$$" ] && [ -O "$d" ] || continue
+    grep -qzxF -- "AGENTE_HX_RODADA=$MARCA" "$d/environ" 2>/dev/null || continue
+    # o SearXNG e dividido com as conversas de outros projetos e se desliga sozinho
+    grep -qaE 'searx\.webapp|agente-searxng' "$d/cmdline" 2>/dev/null && continue
+    kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
+  done
+  [ $n -gt 0 ] && registrar "  $n processo(s) deixado(s) na rodada foram encerrados"
+  return 0
+}
+trap 'parar_agente; limpar_rodada; registrar "loop interrompido (janela fechada ou Ctrl+C)"; exit 130' INT TERM HUP
 
 # ---------------------------------------------------------------- ferramentas
 if [ ! -f "$PROMPT_MODELO" ]; then erro "nao achei $PROMPT_MODELO (rode o instalador de novo)"; exit 2; fi
@@ -134,6 +150,12 @@ mapfile -t _prot < <(for f in "${PROTEGIDOS[@]}" .gitignore; do [ -e "$f" ] && p
 if [ ${#_prot[@]} -gt 0 ] && [ -n "$(git status --porcelain -- "${_prot[@]}")" ]; then
   git add -- "${_prot[@]}"
   "${GITC[@]}" commit -qm "ajustes manuais no plano/especificacao" -- "${_prot[@]}" >/dev/null 2>&1 || true
+fi
+
+# Trabalho seu ainda sem commit: guarda agora, senao iria para o stash junto com a tentativa descartada.
+if [ -n "$(git status --porcelain)" ]; then
+  git add -A && "${GITC[@]}" commit -qm "trabalho manual antes do loop" >/dev/null 2>&1 \
+    || { erro "nao consegui guardar suas mudancas sem commit (git status); resolva antes de rodar"; exit 2; }
 fi
 
 # ---------------------------------------------------------------- servidor
@@ -174,11 +196,12 @@ troca_linha() {
   fi
   if ! chmod --reference=PLAN.md "$tmp" || ! mv -f "$tmp" PLAN.md; then rm -f "$tmp"; return 1; fi
 }
-marcar_feita() {
-  local linha=$1 cr="" base nova
+marcar_feita() {   # $2 = motivo, quando nada provou a tarefa
+  local linha=$1 motivo=${2:-} cr="" base nova
   [[ "$linha" == *$'\r' ]] && cr=$'\r'
   base="${linha%$'\r'}"
   nova="$(printf '%s' "$base" | sed -E 's/\[[[:space:]]\]/[x]/')"
+  [ -n "$motivo" ] && nova+="  (SEM PROVA: $motivo)"
   troca_linha "$linha" "$nova$cr"
 }
 marcar_bloqueada() {
@@ -203,8 +226,11 @@ restaurar_protegidos() {   # desfaz o que o agente mexeu nos arquivos que so voc
   local f
   for f in "${PROTEGIDOS[@]}"; do
     if [ -f "$ANTES/$f" ] && ! cmp -s "$ANTES/$f" "$f" 2>/dev/null; then
+      # pode ter sido voce, e nao o agente: guarda a versao desfeita
+      local copia="$ESTADO/desfeitos/$(date +%Y%m%d-%H%M%S)-$f"
+      if [ -f "$f" ]; then mkdir -p "$ESTADO/desfeitos" && cp -p "$f" "$copia" || { registrar "  nao consegui guardar $f; mantido como esta"; continue; }; fi
       cp -p "$ANTES/$f" "$f"
-      registrar "  o agente mexeu em $f - desfeito (esse arquivo e seu/do loop)"
+      registrar "  $f mudou durante a rodada - desfeito (copia em .agente/desfeitos/)"
     fi
   done
   return 0
@@ -218,10 +244,95 @@ sinal_de_conclusao() {      # o agente diz que terminou: arquivo .agente/CONCLUI
   else
     novas="$(cat PROGRESS.md)"
   fi
-  grep -qE 'TAREFA_CONCLU(I|Í)DA' <<< "$novas"
+  grep -qE '^(> )?[[:space:]*_`#>-]*TAREFA_CONCLU(I|Í)DA[[:space:]*_`.]*$' <<< "$novas"   # linha propria: "NAO escrevo TAREFA_CONCLUIDA" nao vale
 }
 
 # ---------------------------------------------------------------- agente
+RE_TESTE='(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|[._-](test|spec)s?\.[a-z]+$|Tests?\.cs$'
+# Compara com o commit do inicio da TAREFA (nao com HEAD): rodada sem confirmacao e corrida interrompida tambem fazem commit.
+testes_mexidos() { git -c core.quotePath=false diff --no-renames --name-only --diff-filter="$1" "$BASE" 2>/dev/null | grep -E "$RE_TESTE"; }
+foto_da_pasta() { GIT_INDEX_FILE="$ESTADO/indice" git add -A 2>/dev/null; GIT_INDEX_FILE="$ESTADO/indice" git write-tree 2>/dev/null; }
+devolver_testes() {   # teste apagado volta antes da conferencia
+  local lista; lista="$(testes_mexidos D)"
+  [ -n "$lista" ] || return 0
+  git --literal-pathspecs checkout -q "$BASE" --pathspec-from-file=- <<< "$lista" 2>/dev/null
+  # se a falta ja estava num commit, a volta tambem vai para um: senao iria para o stash com a tentativa ruim
+  "${GITC[@]}" --literal-pathspecs commit -qm "testes devolvidos" --pathspec-from-file=- <<< "$lista" >/dev/null 2>&1
+  registrar "  testes apagados pelo agente voltaram: $(head -5 <<< "$lista" | tr '\n' ' ')"
+}
+anotar_alterados() {   # $1 tarefa: testes que ja existiam antes dela e mudaram vao para o relatorio
+  local lista; lista="$(testes_mexidos M | head -5 | tr '\n' ' ')"
+  [ -z "$lista" ] || printf -- '- %s: %s\n' "$1" "$lista" >> "$ESTADO/testes-alterados"
+}
+conferir() {   # $1 log -> codigo do verificar.sh (0 se o projeto nao tem um)
+  local c=0 apagados
+  if [ -f verificar.sh ]; then
+    AGENTE_HX_RODADA="$MARCA" timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$1" 2>&1 < /dev/null
+    c=$?
+    limpar_rodada
+  else
+    echo "(projeto sem verificar.sh)" > "$1"
+  fi
+  apagados="$(testes_mexidos D)"
+  if [ $c -eq 0 ] && [ -n "$apagados" ]; then
+    c=1
+    printf '\nTestes que ja existiam foram apagados:\n%s\nTraga-os de volta (git show %s:arquivo > arquivo) e corrija o codigo.\n' "$apagados" "$BASE" >> "$1"
+  fi
+  return $c
+}
+# Conferencia independente: quem escreve codigo e testes repete o mesmo engano nos dois. Um agente de contexto limpo
+# escreve testes so pela SPEC e corrige o que achar. 0 = de acordo; 1 = achou algo e nao fechou;
+# 2 = servidor caiu; 3 = a conferencia nao aconteceu.
+revisar() {   # $1 tarefa
+  local arquivos outras p i conferiu=0 log="${LOG_AG%-agente.log}-conferencia"
+  [ "${AGENTE_HX_REVISAO:-1}" = 1 ] && [ -f verificar.sh ] && [ -f "$PROMPT_REVISAO" ] || return 0
+  git add -A >/dev/null 2>&1
+  "${GITC[@]}" commit -qm "rodada $RODADA: feita, falta conferir - $1" >/dev/null 2>&1
+  if [ -n "$(git status --porcelain)" ]; then   # sem este commit, o stash da conferencia levaria junto o trabalho da tarefa
+    registrar "  conferencia nao feita: o git nao conseguiu salvar o trabalho (ha outro repositorio git dentro da pasta?)"; return 3
+  fi
+  arquivos="$(git -c core.quotePath=false diff --name-only "$BASE" HEAD | grep -vE '^(PROGRESS|PLAN|RELATORIO)\.md$' | head -40)"
+  [ -n "$arquivos" ] || arquivos="(nenhum nesta rodada: o codigo ja estava la)"
+  outras="$(grep -E "$RE_PEND" PLAN.md | grep -vxF -- "$linha" | head -30)"
+  BASE="$(git rev-parse HEAD)"   # daqui em diante os testes do primeiro agente tambem contam como ja existentes
+  registrar "  passou nos testes do agente; conferindo com outro, de contexto limpo, so pela SPEC"
+  p="$(cat "$PROMPT_REVISAO")"
+  p="${p//'{{RODADA}}'/"$RODADA"}"; p="${p//'{{TAREFA}}'/"$1"}"; p="${p//'{{ARQUIVOS}}'/"$arquivos"}"; p="${p//'{{OUTRAS}}'/"${outras:-(nenhuma)}"}"
+  printf '%s\n' "$p" > "$PF"
+  guardar_protegidos
+  for i in 1 2 3; do   # o modelo local as vezes so anuncia e encerra: isso nao e conferir
+    AGENTE_HX_RODADA="$MARCA" rodar_agente "$PF" "$log-agente.log"
+    limpar_rodada
+    restaurar_protegidos
+    if sinal_de_conclusao; then conferiu=1; elif ! servidor_ok; then return 2; fi
+    rm -f "$SINAL"
+    devolver_testes
+    { [ $conferiu -eq 1 ] || [ -n "$(git status --porcelain)" ]; } && break
+  done
+  if [ -z "$(git status --porcelain)" ]; then
+    if [ $conferiu -eq 1 ]; then registrar "  conferencia: nada a mudar"; return 0; fi
+    registrar "  conferencia nao feita: o agente nao trabalhou"; return 3
+  fi
+  arquivos="$(git status --porcelain | cut -c4- | head -8 | tr '\n' ' ')"
+  if conferir "$log-verificacao.log"; then
+    # sem o sinal de fim, so vale como conferencia se ele escreveu teste (o modelo local as vezes esquece o sinal)
+    if [ $conferiu -eq 0 ] && ! git -c core.quotePath=false status --porcelain -uall | cut -c4- | grep -qE "$RE_TESTE"; then
+      registrar "  conferencia incompleta: mudou $arquivos, mas nao escreveu teste nem disse que terminou"; return 3
+    fi
+    registrar "  conferencia: passou, com mudancas em $arquivos"; return 0
+  fi
+  registrar "  conferencia: ficou um teste falhando ($log-verificacao.log); mudancas dela guardadas no git stash"
+  git stash push -u -q -m "conferencia que nao fechou - $1" >/dev/null 2>&1
+  return 1
+}
+sem_prova() {   # por que "verificar.sh passou" nao prova nada (vazio = prova)
+  if [ ! -f verificar.sh ]; then echo "o projeto nao tem verificar.sh"
+  elif grep -q "ainda nao ha testes" "$LOG_VF" 2>/dev/null; then echo "o projeto nao tem testes"
+  elif grep -qE '^[^#]*nt8-compilar' verificar.sh && ! grep -qE '^[^#]*(pytest|dotnet test|node --test)' verificar.sh; then
+    echo "so compilou; confira no grafico ou no Strategy Analyzer"   # NinjaScript errado tambem compila
+  fi
+}
+
 montar_prompt() {   # $1 tarefa (texto) $2 tentativa $3 log da ultima verificacao com falha (ou vazio)
   local tarefa=$1 tent=$2 falha_log=${3:-} falha="" notas="" p
   if [ -n "$falha_log" ] && [ -s "$falha_log" ]; then
@@ -233,6 +344,13 @@ A verificacao (bash verificar.sh) falhou. Ultimas linhas da saida:
 $(tail -n 60 "$falha_log" | cut -c1-400 | tail -c 6000)
 \`\`\`
 Comece corrigindo isso."
+  elif [ -n "$AVISO_RODADA" ]; then
+    falha="## O que faltou na tentativa anterior
+
+$AVISO_RODADA"
+  fi
+  if [ "$tent" -ge 3 ]; then
+    falha+=$'\n\nJa sao varias tentativas. Nao repita o mesmo caminho: leia em PROGRESS.md o que foi tentado, ache a causa com um teste pequeno e use outra abordagem.'
   fi
   if [ -f PROGRESS.md ]; then notas="$(tail -n 30 PROGRESS.md | tail -c 4000)"; fi
   p="$(cat "$PROMPT_MODELO")"
@@ -260,11 +378,12 @@ config_opencode() {   # gera o opencode.json desta corrida (fora do projeto)
     enabled_providers: ["llamacpp"],
     autoupdate: false,
     share: "disabled",
+    agent: {title: {disable: true}},
     provider: {
       llamacpp: {
         npm: "@ai-sdk/openai-compatible",
         name: "llama-server (Predator)",
-        options: { baseURL: $url, apiKey: $key, timeout: 1800000 },
+        options: { baseURL: $url, apiKey: $key, timeout: 1800000, headerTimeout: 1800000, chunkTimeout: 1800000 },
         models: { ($m): { name: $m, tool_call: true, reasoning: false,
                           limit: { context: $ctx, output: $output } } }
       }
@@ -297,14 +416,14 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
     env -u HX_TOOLS_URL -u HX_TOOLS_TOKEN -u HX_TOOLS_URLS -u HX_TOOLS_DOCS -u HX_TOOLS_AUDIT -u AGENTE_HX_MCP_FILE \
       OPENCODE_CONFIG="$cfg" OPENCODE_DISABLE_LSP_DOWNLOAD=1 OPENCODE_DISABLE_MODELS_FETCH=1 \
       timeout --kill-after=60 "$limite" \
-      opencode run --model "llamacpp/$MODELO" "${OC_SKIP[@]}" "$(cat "$pf")" < /dev/null > "$lg" 2>&1 9>&- &
+      opencode run --model "llamacpp/$MODELO" "${OC_SKIP[@]}" --title "HX rodada $RODADA" "$(cat "$pf")" < /dev/null > "$lg" 2>&1 9>&- &
   elif [ "$AGENTE" = qwen ]; then
     local qcfg="$ESTADO/qwen-settings.json"
     config_qwen "$qcfg" loop "$MCP_JSON"
     env -u HX_TOOLS_URL -u HX_TOOLS_TOKEN -u HX_TOOLS_URLS -u HX_TOOLS_DOCS -u HX_TOOLS_AUDIT -u AGENTE_HX_MCP_FILE \
       -u OPENAI_API_KEY -u OPENAI_BASE_URL -u OPENAI_MODEL \
       QWEN_CODE_SYSTEM_SETTINGS_PATH="$qcfg" AGENTE_HX_LLAMA_KEY="${AGENTE_HX_API_KEY:-local}" \
-      QWEN_CODE_SUPPRESS_YOLO_WARNING=1 QWEN_STREAM_MAX_LIFETIME_MS=0 NO_COLOR=1 \
+      AGENTE_HX_PEDIDO="$(realpath "$pf")" QWEN_CODE_SUPPRESS_YOLO_WARNING=1 QWEN_STREAM_MAX_LIFETIME_MS=0 NO_COLOR=1 \
       timeout --kill-after=60 "$limite" \
       qwen --yolo --model "$MODELO" --max-session-turns "$TURNOS" --output-format text "$(cat "$pf")" \
         < /dev/null > "$lg" 2>&1 9>&- &
@@ -342,13 +461,21 @@ rodar_agente() {   # $1 arquivo do prompt, $2 log  -> codigo de saida do agente 
 ULTIMA_VERIF=""
 gerar_relatorio() {   # $1 motivo do fim
   local motivo=$1
+  if [ -s "$ESTADO/base" ]; then   # tarefa pela metade: acerta as contas agora; teste que VOCE apagar depois nao volta
+    BASE="$(cat "$ESTADO/base")"; devolver_testes; anotar_alterados "$(cat "$ESTADO/tarefa" 2>/dev/null)"; rm -f "$ESTADO/base"
+  fi
   {
     printf '# Relatório do agente — %s\n\n' "$PROJETO"
     printf -- '- Fim: %s (%s)\n' "$(ts)" "$motivo"
     printf -- '- Rodadas nesta corrida: %s · tempo: %s\n' "$RODADA" "$(duracao $((SECONDS - T0)))"
     printf -- '- Modelo: %s (contexto %s) · agente: %s\n\n' "$MODELO" "$CTX" "$AGENTE"
-    printf '## Concluídas (%s)\n\n' "$(conta_plano "$RE_FEITA")"
-    grep -E "$RE_FEITA" PLAN.md | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    printf '## Concluídas e verificadas (%s)\n\n' "$(grep -E "$RE_FEITA" PLAN.md | grep -vcF '(SEM PROVA:')"
+    grep -E "$RE_FEITA" PLAN.md | grep -vF '(SEM PROVA:' | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    if grep -E "$RE_FEITA" PLAN.md | grep -qF '(SEM PROVA:'; then
+      printf '\n## O agente diz que terminou, mas nada provou — confira\n\n'
+      grep -E "$RE_FEITA" PLAN.md | grep -F '(SEM PROVA:' | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
+    fi
+    if [ -s "$ESTADO/testes-alterados" ]; then printf '\n## Testes que já existiam e o agente alterou — confira\n\n'; cat "$ESTADO/testes-alterados"; fi
     printf '\n## Bloqueadas (%s)\n\n' "$(conta_plano "$RE_BLOQ")"
     grep -E "$RE_BLOQ" PLAN.md | while IFS= read -r l; do printf -- '- %s\n' "$(texto_tarefa "$l")"; done
     printf '\n## Pendentes (%s)\n\n' "$(conta_plano "$RE_PEND")"
@@ -368,6 +495,7 @@ gerar_relatorio() {   # $1 motivo do fim
 T0=$SECONDS
 RODADA=0
 rm -f "$ESTADO/PARAR" "$SINAL"
+[ "$(conta_plano "$RE_FEITA")" -eq 0 ] && rm -f "$ESTADO/testes-alterados"   # plano novo; senao, soma as corridas anteriores
 total=$(( $(conta_plano "$RE_PEND") + $(conta_plano "$RE_FEITA") + $(conta_plano "$RE_BLOQ") ))
 if [ "$total" -eq 0 ]; then erro "o PLAN.md nao tem nenhuma tarefa no formato '- [ ] ...'"; exit 2; fi
 [ -f verificar.sh ] || aviso "sem verificar.sh: o loop vai confiar so no que o agente disser (menos seguro)"
@@ -381,6 +509,9 @@ extras_txt=""
 registrar "tarefas: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes, $(conta_plano "$RE_BLOQ") bloqueadas"
 
 FALHA_LOG=""
+AVISO_RODADA=""
+VAZIAS=0
+QUEDAS=0   # quedas seguidas do servidor na conferencia da mesma tarefa
 while :; do
   if [ -f "$ESTADO/PARAR" ]; then
     rm -f "$ESTADO/PARAR"
@@ -410,7 +541,12 @@ while :; do
     printf '%s' "$tarefa" > "$ESTADO/tarefa"
     echo 0 > "$ESTADO/tentativas"
     FALHA_LOG=""
+    AVISO_RODADA=""
+    QUEDAS=0
+    rm -f "$ESTADO/base"
   fi
+  BASE="$(cat "$ESTADO/base" 2>/dev/null)"
+  git cat-file -e "$BASE^{commit}" 2>/dev/null || { BASE="$(git rev-parse HEAD)"; echo "$BASE" > "$ESTADO/base"; }
   tent=$(( $(cat "$ESTADO/tentativas" 2>/dev/null || echo 0) + 1 ))
   RODADA=$((RODADA + 1))
   seq_total=$(( $(cat "$ESTADO/contador" 2>/dev/null || echo 0) + 1 ))   # numero da rodada somando todas as corridas
@@ -425,8 +561,11 @@ while :; do
   rm -f "$SINAL"
   guardar_protegidos
   inicio=$SECONDS
-  rodar_agente "$PF" "$LOG_AG"
+  foto="$(foto_da_pasta)"
+  MARCA="$$-$seq_total"
+  AGENTE_HX_RODADA="$MARCA" rodar_agente "$PF" "$LOG_AG"
   cod=$?
+  limpar_rodada
   restaurar_protegidos
   concluiu=0
   if sinal_de_conclusao; then concluiu=1; fi
@@ -437,24 +576,57 @@ while :; do
     continue
   fi
   [ $cod -eq 124 ] && registrar "  o agente estourou o limite de $MINUTOS min nesta rodada"
-
-  if [ -f verificar.sh ]; then
-    timeout --kill-after=30 "$((VERIF_MIN * 60))" bash verificar.sh > "$LOG_VF" 2>&1 < /dev/null
-    vcod=$?
-  else
-    echo "(projeto sem verificar.sh)" > "$LOG_VF"
-    vcod=0
+  # Rodada em que o agente nem trabalhou (erro do programa ou do modelo) nao gasta tentativa: senao, em um
+  # minuto de defeito a lista inteira viraria "bloqueada". O modelo local tambem as vezes so anuncia ("vou comecar
+  # lendo...") e encerra: ganha ate duas novas chances antes de contar como tentativa.
+  if [ $concluiu -eq 0 ] && [ $((SECONDS - inicio)) -lt 60 ] && { [ $cod -ne 0 ] || [ $VAZIAS -lt 2 ]; } \
+     && [ "$foto" = "$(foto_da_pasta)" ]; then
+    VAZIAS=$((VAZIAS + 1))
+    if [ $cod -eq 0 ]; then
+      registrar "  o agente encerrou sem comecar o trabalho; chamando de novo (nao gasta tentativa)"
+      AVISO_RODADA="Voce so disse o que ia fazer e encerrou, sem mudar nada. Nao anuncie: comece ja chamando as ferramentas e so pare com a tarefa pronta."
+      continue
+    fi
+    registrar "  o agente saiu sem fazer nada (codigo $cod): $(tr -d '\033' < "$LOG_AG" | sed -E 's/\[[0-9;]*m//g' | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-200)"
+    if [ $VAZIAS -ge 5 ]; then
+      registrar "parado: o agente falhou $VAZIAS vezes seguidas sem trabalhar. Log: $LOG_AG"
+      gerar_relatorio "o agente nao conseguiu trabalhar; nenhuma tarefa foi bloqueada por isso"
+      exit 5
+    fi
+    sleep "${AGENTE_HX_ESPERA_SEG:-$((VAZIAS * 15))}"
+    continue
   fi
+  VAZIAS=0
+  devolver_testes
+  conferir "$LOG_VF"
+  vcod=$?
   ULTIMA_VERIF="$LOG_VF"
   dur="$(duracao $((SECONDS - inicio)))"
 
   if [ $vcod -eq 0 ] && [ $concluiu -eq 1 ]; then
-    marcar_feita "$linha" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
+    revisar "$tarefa"
+    rcod=$?
+    if [ $rcod -eq 2 ]; then
+      QUEDAS=$((QUEDAS + 1))
+      if [ $QUEDAS -lt 3 ]; then registrar "  o servidor saiu do ar durante a conferencia; a tarefa continua depois."; continue; fi
+      registrar "  o servidor caiu $QUEDAS vezes na conferencia desta tarefa; seguindo sem ela"
+      git stash push -u -q -m "conferencia interrompida - $tarefa" >/dev/null 2>&1   # o trabalho da tarefa ja esta em commit
+      rcod=3
+    fi
+    BASE="$(cat "$ESTADO/base")"   # volta ao inicio da tarefa: conta tambem o que a conferencia mudou
+    motivo="$(sem_prova)"
+    [ $rcod -eq 3 ] && [ -z "$motivo" ] && motivo="passou nos testes do proprio agente, mas a conferencia independente nao aconteceu"
+    [ $rcod -eq 1 ] && motivo="a conferencia independente apontou um erro e nao fechou; esta no git stash"
+    dur="$(duracao $((SECONDS - inicio)))"
+    anotar_alterados "$tarefa"
+    marcar_feita "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: concluida - $tarefa" >/dev/null 2>&1 || true
-    echo 0 > "$ESTADO/tentativas"
+    echo 0 > "$ESTADO/tentativas"; rm -f "$ESTADO/base"
     FALHA_LOG=""
-    registrar "  OK em $dur: tarefa concluida e verificada (commit feito). Agora: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes"
+    AVISO_RODADA=""
+    if [ -n "$motivo" ]; then ok_txt="o agente diz que terminou, SEM PROVA ($motivo)"; else ok_txt="tarefa concluida e verificada"; fi
+    registrar "  OK em $dur: $ok_txt (commit feito). Agora: $(conta_plano "$RE_FEITA") feitas, $(conta_plano "$RE_PEND") pendentes"
     continue
   fi
 
@@ -466,6 +638,7 @@ while :; do
       "${GITC[@]}" commit -qm "rodada $RODADA: progresso - $tarefa" >/dev/null 2>&1 || true
     fi
     FALHA_LOG=""
+    AVISO_RODADA="A verificacao passou, mas voce nao confirmou que terminou. O que foi feito esta na pasta. Compare com a SPEC.md: se falta algo, termine; se nao falta, crie .agente/CONCLUIDA."
     registrar "  em $dur: verificacao passou, mas o agente nao confirmou que terminou (tentativa $tent/$TENTATIVAS)"
   else
     FALHA_LOG="$LOG_VF"
@@ -485,6 +658,7 @@ while :; do
     else
       motivo="agente nao confirmou a conclusao em $tent tentativas - revise"
     fi
+    anotar_alterados "$tarefa"
     marcar_bloqueada "$linha" "$motivo" || { registrar "  falha ao atualizar PLAN.md; trabalho preservado para revisao"; exit 2; }
     {
       printf '\n## Rodada %s — tarefa BLOQUEADA pelo loop\n' "$RODADA"
@@ -493,7 +667,7 @@ while :; do
     } >> PROGRESS.md
     git add -A >/dev/null 2>&1
     "${GITC[@]}" commit -qm "rodada $RODADA: bloqueada - $tarefa" >/dev/null 2>&1 || true
-    echo 0 > "$ESTADO/tentativas"
+    echo 0 > "$ESTADO/tentativas"; rm -f "$ESTADO/base"
     FALHA_LOG=""
     registrar "  tarefa BLOQUEADA ($motivo). Seguindo para a proxima."
   fi

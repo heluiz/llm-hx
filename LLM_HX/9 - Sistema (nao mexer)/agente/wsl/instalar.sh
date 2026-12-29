@@ -167,6 +167,7 @@ EOF
 fi
 
 passo "Isolamento: sem acesso ao disco C: e sem abrir programas do Windows"
+BOOT_ATUAL="$(awk '/^\[/{b=($0 ~ /^\[boot\]/)} b' /etc/wsl.conf 2>/dev/null || true)"   # servicos que voce ligou no boot da distro
 cat > /etc/wsl.conf <<EOF
 # Agente HX - distro isolada do agente (gerado por instalar.sh)
 [automount]
@@ -179,6 +180,8 @@ appendWindowsPath = false
 
 [user]
 default = $USUARIO
+${BOOT_ATUAL:+
+$BOOT_ATUAL}
 EOF
 
 if [ $SO_SCRIPTS -eq 1 ]; then

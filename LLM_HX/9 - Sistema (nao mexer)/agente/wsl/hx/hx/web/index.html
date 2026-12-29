@@ -48,6 +48,7 @@
     <a data-view="terminal">Terminal</a>
     <a data-view="logs">Logs</a>
     <a data-view="resources">Recursos</a>
+    <a data-view="maintenance">Manutenção</a>
     <a data-view="usage">Tokens e custos</a>
     <a data-view="reports">Relatórios</a>
     <a data-view="projects">Projetos</a>
@@ -213,6 +214,9 @@
             <select id="set-policy"><option value="restrito">restrito — lista fechada, sem rede</option>
               <option value="padrao">padrão — bloqueia destrutivo; rede pede aprovação</option>
               <option value="livre">livre — bloqueia só o crítico</option></select></label>
+          <label>Uso da nuvem (vale onde o projeto não tem escolha própria)
+            <select id="set-nuvem"></select></label>
+          <div id="set-nuvem-frase" class="small"></div>
           <label>Tarefas em paralelo <input id="set-parallel" type="number" min="1" max="8"></label>
           <label>Raciocínio do modelo local
             <select id="set-reasoning"><option value="auto">automático — pensa só em tarefa complexa ou depois de uma falha</option>
@@ -224,6 +228,16 @@
       </div>
       <div class="card"><h3>Aprovações pendentes</h3><div id="approvals"></div></div>
       <div class="card"><h3>Diagnóstico do ambiente</h3><button id="doctor-run" class="btn">Rodar diagnóstico</button><pre id="doctor" class="mono small scroll"></pre></div>
+    </section>
+
+    <!-- MANUTENÇÃO -->
+    <section id="view-maintenance" class="view">
+      <div class="view-head"><h2>Manutenção (HX System Manager)</h2></div>
+      <div class="card">
+        <button id="manut-read" class="btn">Ler o último relatório</button>
+        <button id="manut-run" class="btn primary">Gerar novo relatório</button>
+        <pre id="manut" class="mono small scroll" aria-live="polite"></pre>
+      </div>
     </section>
 
     <!-- AUDITORIA -->

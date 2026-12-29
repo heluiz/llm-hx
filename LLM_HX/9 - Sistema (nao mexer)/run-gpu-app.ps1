@@ -3,8 +3,9 @@ param([Parameter(Mandatory=$true)][ValidateSet('image','voice')][string]$Applica
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'gpu-lease.ps1')
 $root='C:\LLM'
-$reservation=Open-HxGpuLease $root ('legacy-'+$Application)
+$reservation=$null
 try {
+    $reservation=Open-HxGpuLease $root ('legacy-'+$Application)
     $os=Get-CimInstance Win32_OperatingSystem
     if($os.FreePhysicalMemory/1024 -lt 8192){throw 'Preserve pelo menos 8 GiB de RAM livre antes de abrir imagem ou voz.'}
     $gpu=@(& nvidia-smi.exe --query-gpu=memory.used --format=csv,noheader,nounits 2>$null)
@@ -27,4 +28,7 @@ try {
             $voice.WaitForExit()
         } finally {$env:VOICEBOX_MODELS_DIR=$previousModels}
     }
+} catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
 } finally {Close-HxGpuLease $reservation}

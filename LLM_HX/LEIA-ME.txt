@@ -1,15 +1,13 @@
 LLM_HX - organizacao dos atalhos (atualizado em 08/12/2026)
 
 1 - Texto (LLMs)        modelos de linguagem locais (llama.cpp)
-   1-Qwen3.6-35B-Heretic / 2-Gemma4-12B-Heretic / 3-Qwen3.8-35B-APEX
+   3-Qwen3.8-35B-APEX
    4-Qwen3.6-35B-Oficial Qwen3.6 oficial, o mais indicado para o agente (baixe antes com INSTALAR-ATUALIZAR)
-   5-Qwen3-Coder-30B-Oficial / 6-Qwen3-Coder-30B-Destravado   especialista em codigo
-   7-GPT-OSS-20B-Oficial / 8-GPT-OSS-20B-Destravado            MoE menor e rapido
    9-Qwen4-35B-Oficial   Qwen 4 (dez/2026): o mais forte em tarefas de agente; le texto, imagens e video
                          (video precisa do ffmpeg instalado; a tabela de n-gramas de 11,5 GB fica no SSD)
-   10-Qwen4-35B-Heretic  o mesmo Qwen 4 sem censura (Heretic): bom no chat, erra mais nas ferramentas do agente
+   10-Qwen4-35B-Heretic  o mesmo Qwen 4 sem censura (Heretic): menos recusas; reserva do oficial no agente
                          (arquivo de ~41 GB no SSD, ~19,5 GB de RAM em uso; adaptador V2 ligado sozinho)
-   (os atalhos 5 a 10 baixam com o INSTALAR-ATUALIZAR; "Destravado" = sem censura, erra mais nas ferramentas)
+   (os atalhos 9 e 10 baixam com o INSTALAR-ATUALIZAR; "Destravado" = sem censura, erra mais nas ferramentas)
    OTIMIZAR              ajusta desempenho dos modelos (antigo 4-OTIMIZAR)
    INSTALAR-ATUALIZAR    instala/atualiza llama.cpp e modelos (antigo 0-INSTALAR)
 
@@ -48,6 +46,7 @@ LLM_HX - organizacao dos atalhos (atualizado em 08/12/2026)
    3-PARADA-DE-EMERGENCIA          derruba agentes e orquestradores na hora (projeto volta ao ponto seguro)
    4-PARAR-TUDO-E-DESLIGAR-MODELO  para tudo e libera a placa de video
    5-BENCHMARK-A-B-C-D   compara Codex sozinho, Claude Code sozinho, so local e nuvem+local
+   7-MANUTENCAO-DO-PC    HX System Manager: foto do computador (so leitura) e painel no navegador
 
 9 - Sistema (nao mexer) scripts PowerShell, logs e resultados de otimizacao
    agente\               scripts e config.json do agente (horario do pregao, modelo padrao)

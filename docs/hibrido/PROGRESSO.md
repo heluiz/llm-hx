@@ -15,6 +15,22 @@ Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026,
 | 7. Benchmarks | ✅ concluída | Medidos no Predator em 06/12/2026 (`05-modelos-e-benchmarks.md`): A, B, C, D com o Claude e D com o Codex, 15/15 nos testes ocultos |
 | 8. Entrega e verificação | 🟡 em uso | Primeira execução real no Predator em 06/12/2026 (ver abaixo); falta o benchmark |
 
+## Em andamento: autonomia confiável (desde 26/12/2026, branch `autonomia-confiavel`)
+
+Ponto de restauração: branch `aprimoramentos-opencode-rota-local` (commit `b2e9457`). A instalação em uso
+foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da pasta de relatórios (com cópia de segurança). Relatórios da auditoria e provas: `%LOCALAPPDATA%\LLM-HX\Revisoes\2026-12-26_1154`.
+
+| Etapa | Situação |
+|---|---|
+| Proteção do trabalho do usuário e retomada (patches 01, 02, 03, 04, 06) | ✅ `9569cd0` |
+| Trava da placa, modelo pela RAM, limpeza da rodada, Serena com Python | ✅ `4a0b824`, `ba7d56d`; pausa, retomada, recusa, queda e sobra testadas com o servidor real |
+| Conclusão com evidência (ADR-009) | ✅ testada com o modelo real |
+| Política de nuvem e resgate de tarefa parada (ADR-008) | ✅ testada com CLIs falsas; falta com a nuvem real |
+| Revisão independente (duas), testes com o modelo real, medidas antes/depois | ✅ 7 + 5 defeitos achados e corrigidos; suíte com 200 passando |
+| Documentação de uso | ✅ |
+| Atualização da instalação em uso | ✅ Windows e distro; tarefa real concluída com prova no modo com usuários separados |
+| Qwen4 em tarefas reais, Claude e Codex reais, corrida longa | ⬜ não testados com estas mudanças |
+
 ## Critérios de aceitação
 
 | # | Critério | Situação |

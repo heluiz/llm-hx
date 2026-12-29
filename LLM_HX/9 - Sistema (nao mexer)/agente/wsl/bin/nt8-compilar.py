@@ -62,6 +62,27 @@ def listar_cs(raiz):
     return saida
 
 
+def ordem_trocada(texto):
+    """Indicador cuja regiao gerada nao segue a ordem em que os parametros sao declarados: compila aqui, mas o
+    NinjaTrader refaz a regiao na ordem da declaracao e as chamadas quebram. Devolve (declarada, gerada) ou None."""
+    corpo, _, gerado = texto.partition("NinjaScript generated code")
+    if len(re.findall(r"class \w+\s*:\s*Indicator\b", corpo)) != 1:
+        return None   # shortcut: so arquivo com um indicador; separar por classe se alguem juntar varios
+    declarada, atributos = [], ""
+    for linha in map(str.strip, corpo.splitlines()):
+        if linha.startswith("["):
+            atributos += linha
+        m = re.search(r"\bpublic\s+(?:override\s+)?[\w.<>\[\]?]+\s+(\w+)\s*(?:$|\{|//)", linha)
+        if m and "NinjaScriptProperty" in atributos:
+            declarada.append(m.group(1))
+        if m or (linha and not linha.startswith(("[", "//"))):
+            atributos = ""
+    g = re.search(r"public (\w+) \1\(([^)]*)\)", gerado)
+    gerada = [x.split()[-1] for x in g.group(2).split(",") if x.strip()] if g else []
+    a, b = [x.lower() for x in declarada], [x.lower() for x in gerada]
+    return (declarada, gerada) if a != b and sorted(a) == sorted(b) else None
+
+
 def montar_csproj(lang, arquivos, refs):
     linhas = ['<Project Sdk="Microsoft.NET.Sdk">', "  <PropertyGroup>",
               "    <TargetFramework>net48</TargetFramework>", "    <OutputType>Library</OutputType>",
@@ -194,6 +215,16 @@ def compilar(raiz, lang, avisos, detalhes):
             erros_copia.append("NinjaTrader/%s%s: error %s: %s" % (onde[len(custom_txt):], pos, d["cod"], d["msg"]))
         else:
             erros_outros.append("%s%s: error %s: %s" % (os.path.basename(onde) or onde, pos, d["cod"], d["msg"]))
+
+    for arq in projeto:
+        if arq.parent == raiz and arq.name.startswith("@"):
+            erros_proj.append("%s: error HX0002: copia solta de um arquivo do NinjaTrader. Apague: levada junto para o"
+                              " NinjaTrader, fica duplicada e nada mais compila." % arq.name)
+        troca = ordem_trocada(arq.read_text(encoding="utf-8-sig", errors="replace"))
+        if troca:
+            erros_proj.append("%s: error HX0001: a regiao gerada recebe (%s), mas os parametros sao declarados na ordem (%s)."
+                              " O NinjaTrader refaz a regiao na ordem da declaracao: use essa ordem na regiao e em quem chama."
+                              % (arq.relative_to(raiz).as_posix(), ", ".join(troca[1]), ", ".join(troca[0])))
 
     novos = sum(1 for _, alvo in mapa if alvo is None)
     resumo = "%d arquivo(s) do projeto: %d substitui(em) arquivo(s) do NinjaTrader, %d novo(s); C# %s" % (

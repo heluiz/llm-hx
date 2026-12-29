@@ -18,7 +18,7 @@ if ($tok.Code -eq 0) {
 if (-not $done) {
     Write-Host 'A plataforma nao respondeu: derrubando tudo pelo WSL...' -ForegroundColor Yellow
     # argumentos separados: o Windows PowerShell 5.1 nao escapa aspas dentro de um argumento
-    [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'pkill', '-KILL', '-u', 'agente'))
+    [void](Invoke-Wsl @('-d', $distro, '-u', 'agente', '--cd', '~', '-e', '/opt/agente-hx/hx/bin/hx-run', '--kill-all'))   # so o que a plataforma iniciou
     [void](Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', 'pkill', '-KILL', '-f', 'hx serve'))
     Write-Host 'Feito: processos do agente e da plataforma derrubados.' -ForegroundColor Red
 }
@@ -29,6 +29,11 @@ try {
     if ($orq.Count -gt 0) { Write-Host "$($orq.Count) orquestrador(es) do Windows encerrado(s)." -ForegroundColor Red }
 } catch { }
 if ($DesligarModelo) {
+    # primeiro o vigia (agente-servidor.ps1): se so o modelo cair, ele religa em ate 20 segundos
+    try {
+        $vigias = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { "$($_.CommandLine)" -match 'agente-servidor\.ps1' })
+        foreach ($v in $vigias) { Stop-Process -Id $v.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
     $procs = Get-AgLlamaProcs ([int]$cfg.porta)
     foreach ($p in $procs.Agent) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
     Write-Host 'Modelo local desligado (placa de video liberada).' -ForegroundColor Red

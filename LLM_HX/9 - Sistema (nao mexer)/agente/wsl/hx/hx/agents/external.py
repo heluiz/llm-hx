@@ -50,9 +50,15 @@ def opencode_config(model: str, base_url_v1: str, ctx: int) -> dict[str, Any]:
         "$schema": "https://opencode.ai/config.json",
         "model": f"llamacpp/{model}", "small_model": f"llamacpp/{model}",
         "enabled_providers": ["llamacpp"], "autoupdate": False, "share": "disabled",
+        "agent": {"title": {"disable": True}},  # sem o pedido extra ao modelo só para dar título à sessão
+        # o OpenCode subestima tokens de registros e tabelas: sem esta folga, resume sem parar (veja lib/agentes.sh)
+        "compaction": {"preserve_recent_tokens": ctx // 16}, "tool_output": {"max_bytes": ctx * 3 // 10},
         "provider": {"llamacpp": {
             "npm": "@ai-sdk/openai-compatible", "name": "llama-server (LLM-HX)",
-            "options": {"baseURL": base_url_v1, "apiKey": "local", "timeout": 1800000},
+            # headerTimeout e chunkTimeout: sem eles o OpenCode desiste após 5 min de silêncio, pouco
+            # para um contexto grande no modelo local
+            "options": {"baseURL": base_url_v1, "apiKey": "local", "timeout": 1800000,
+                        "headerTimeout": 1800000, "chunkTimeout": 1800000},
             "models": {model: opencode_model(model, ctx)}}},
         "permission": {"edit": "allow", "bash": bash, "webfetch": "deny", "websearch": "deny",
                        "external_directory": "deny", "doom_loop": "deny", "question": "deny"},

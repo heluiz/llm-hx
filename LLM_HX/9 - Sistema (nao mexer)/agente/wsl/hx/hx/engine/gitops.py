@@ -100,8 +100,9 @@ async def has_changes(root: Path) -> bool:
 async def checkpoint(root: Path, message: str) -> str:
     """Commita o que houver (estado antes da tentativa ou entrega aprovada). Devolve o HEAD."""
     if await has_changes(root):
-        await git(root, "add", "-A")
-        await git(root, "commit", "-q", "-m", message[:200])
+        # sem este commit o rollback apagaria trabalho não commitado: falhou, a tarefa nem começa
+        await git(root, "add", "-A", check=True)
+        await git(root, "commit", "-q", "-m", message[:200], check=True)
     return await head(root)
 
 
@@ -133,10 +134,17 @@ async def changed_files(root: Path, base: str) -> list[str]:
     return sorted(files)
 
 
-async def diff(root: Path, base: str, max_chars: int = 60000) -> str:
+async def changes(root: Path, base: str) -> list[tuple[str, str]]:
+    """(situação, caminho) de tudo que mudou desde a base; renomear conta como apagar e criar."""
     await git(root, "add", "-A", "--intent-to-add")
-    _, out = (await git(root, "diff", "--no-ext-diff", "--no-textconv", base) if base
-              else await git(root, "diff", "--no-ext-diff", "--no-textconv"))
+    _, out = await git(root, "diff", "--no-ext-diff", "--no-renames", "--name-status", base)
+    return [(ln[0], ln.split("\t", 1)[1]) for ln in out.splitlines() if "\t" in ln]
+
+
+async def diff(root: Path, base: str, max_chars: int = 60000, binary: bool = False) -> str:
+    await git(root, "add", "-A", "--intent-to-add")
+    opts = ["--no-ext-diff", "--no-textconv", *(["--binary"] if binary else [])]
+    _, out = await git(root, "diff", *opts, *([base] if base else []))
     if len(out) > max_chars:
         out = out[:max_chars] + f"\n...[diff cortado: {len(out) - max_chars} caracteres]"
     return out
@@ -157,7 +165,7 @@ async def deleted_count(root: Path, base: str) -> int:
 async def save_and_rollback(root: Path, base: str, patch_path: Path) -> str:
     """Guarda a tentativa como patch (na pasta de dados da plataforma) e volta o projeto
     ao ponto de restauração."""
-    patch = await diff(root, base, max_chars=5_000_000)
+    patch = await diff(root, base, max_chars=24_000_000, binary=True)
     if patch.strip():
         patch_path.parent.mkdir(parents=True, exist_ok=True)
         patch_path.write_text(patch, encoding="utf-8")

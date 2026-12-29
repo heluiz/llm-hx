@@ -61,6 +61,15 @@ As peças:
 
 
 ---------------------------------------------------------------------
+ MANUTENÇÃO DO PC (HX System Manager)
+---------------------------------------------------------------------
+ Painel -> Manutenção: lê o último relatório ou gera um novo (só
+ leitura; caminhos pessoais não vão para a distro). O atalho
+ "7-MANUTENCAO-DO-PC" gera o relatório e abre o painel completo no
+ navegador.
+
+
+---------------------------------------------------------------------
  ANEXOS: FOTOS, PRINTS E ARQUIVOS DE REFERÊNCIA
 ---------------------------------------------------------------------
  Para o projeto se basear ou comparar com alguma coisa ("faça a tela
@@ -132,6 +141,37 @@ As peças:
 
 
 ---------------------------------------------------------------------
+ O QUE PODE IR PARA A NUVEM
+---------------------------------------------------------------------
+ Configurações -> "Uso da nuvem" (o geral) ou aba Projetos,
+ coluna "uso da nuvem" (só aquele projeto; "Igual ao geral" segue
+ o de Configurações):
+   Automático         segue o orquestrador principal
+   Só no computador   nada sai daqui; o projeto nem aparece para o
+                      Claude ou o Codex
+   Econômico          a nuvem só destrava tarefa que falhou de novo
+   Computador, nuvem  começa aqui; a nuvem ajuda se falhar
+     de reserva
+   Híbrido            pedido difícil começa na nuvem
+   Nuvem primeiro     a nuvem planeja e revisa; aqui executa
+ Projeto "sensível" ou "secreto" é sempre só no computador. Escolher o
+ modelo local no Chat também prende aquele pedido ao computador. Se ele
+ levar anexo, o projeto todo passa a "Só no computador" (a tela avisa;
+ para liberar, mude na aba Projetos).
+
+
+---------------------------------------------------------------------
+ QUANDO UMA TAREFA ESTÁ PRONTA DE VERDADE
+---------------------------------------------------------------------
+ A tarefa só fica "concluída" com prova conferida pela plataforma, e o
+ cartão mostra qual: "testes passaram", "testes criados pelo pedido
+ passaram" ou "revisada, sem testes" (documentos).
+ Sem prova ela tenta de novo sozinha e as outras tarefas continuam.
+ Se mesmo assim não der, o cartão mostra "precisa de você", com o
+ motivo.
+
+
+---------------------------------------------------------------------
  PARAR
 ---------------------------------------------------------------------
  "3-PARADA-DE-EMERGENCIA"  derruba na hora todos os agentes e os
@@ -167,8 +207,8 @@ As peças:
      do pregão). Ligue o modelo; nada se perde.
  Orquestrador "indisponível"    a janela do 1-ABRIR-LLM-HX fechada,
      ou o Claude Code/Codex não está logado no Windows.
- Tarefa "bloqueada"             3 tentativas falharam: veja o erro no
-     cartão e use "repetir" com uma orientação.
+ Tarefa "precisa de você"       ela já tentou de novo sozinha: leia o
+     motivo no cartão e use "repetir" com uma orientação.
 
  Documentação completa (arquitetura, segurança, decisões, testes):
  pasta docs\hibrido do repositório.

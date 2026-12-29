@@ -145,6 +145,17 @@ def safe_for_cloud(text: str, project_level: str = "interno", limit: int = 20000
     return red
 
 
+def redact_tree(value):
+    """Redação em todo texto de uma resposta de ferramenta que vai para fora (MCP e API de nuvem)."""
+    if isinstance(value, str):
+        return redact(value, "sensivel")[0]
+    if isinstance(value, dict):
+        return {k: v if k == "_imagem" else redact_tree(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_tree(v) for v in value]
+    return value
+
+
 _SECRET_ENV = re.compile(r"(TOKEN|SECRET|PASSW|API_?KEY|ACCESS_?KEY|PRIVATE|CREDENTIAL|SESSION|COOKIE)", re.I)
 _SECRET_ENV_PREFIX = ("ANTHROPIC_", "OPENAI_", "CODEX_", "CLAUDE_CODE_OAUTH", "GH_", "GITHUB_", "AWS_", "AZURE_",
                       "GOOGLE_", "HF_", "HX_")

@@ -1,0 +1,9 @@
+[
+  {"id": "particle-ai/particle-1:free", "name": "Particle-1", "priority": 1, "context": 1048576, "image": true},
+  {"id": "nvidia/nemotron-3-ultra-550b-a55b:free", "name": "NVIDIA Nemotron 3 Ultra", "priority": 2, "context": 1000000},
+  {"id": "nvidia/nemotron-3.5-super-vl:free", "name": "NVIDIA Nemotron 3.5 Super VL", "priority": 3, "context": 1000000, "image": true},
+  {"id": "recursive/flint-v1.1:free", "name": "Recursive Flint 1.1", "priority": 4, "context": 262144},
+  {"id": "prime-intellect/intellect-4:free", "name": "Prime Intellect INTELLECT-4", "priority": 5, "context": 1048576},
+  {"id": "google/gemma-4-31b-it:free", "name": "Google Gemma 4 31B", "priority": 6, "context": 262144, "image": true},
+  {"id": "z-ai/glm-5.3:free", "name": "Z.ai GLM 5.3", "priority": 7, "context": 1048576}
+]

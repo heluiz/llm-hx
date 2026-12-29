@@ -48,8 +48,8 @@ de abrir uma página.
 
  Modelo recomendado para o agente: rode "1 - Texto (LLMs)\INSTALAR-
  ATUALIZAR" (fora do pregão). Ele baixa o Qwen3.6-35B-A3B OFICIAL
- (23 GB): o mesmo modelo do seu "heretic", mas sem a modificação
- "abliterated", que atrapalha o uso de ferramentas. Também atualiza o
+ (23 GB), sem a modificação "abliterated", que atrapalha o uso
+ de ferramentas. Também atualiza o
  llama.cpp, se houver versão nova. Depois rode o "OTIMIZAR" para
  ajustar a velocidade dele.
 
@@ -77,30 +77,27 @@ de abrir uma página.
     em diante recusam.
 
  Qual modelo usar:
-   qwen36-35b-a3b          OFICIAL - o mais indicado para o agente
+   qwen36-35b-a3b          OFICIAL - a reserva: usa menos RAM que o Qwen4
                            (baixe pelo INSTALAR-ATUALIZAR)
-   qwen36-35b-a3b-heretic  versão modificada: funciona, mas erra mais
-                           ao chamar ferramentas
-   gemma4-12b-heretic      o mais rápido, mas se perde mais em tarefas longas
    qwen38-35b-a3b-apex     versão modificada; pode se repetir em respostas longas
-   qwen3-coder-30b-a3b     OFICIAL - especialista em código da Qwen; chama
-                           ferramentas bem (atalho 5 em "1 - Texto")
-   qwen3-coder-30b-a3b-heretic
-                           especialista em código, versão destravada: erra
-                           mais ao chamar ferramentas (atalho 6)
-   gpt-oss-20b             OFICIAL (OpenAI) - menor e mais rápido, bom para
-                           alternar (atalho 7)
-   gpt-oss-20b-heretic     destravado (merge experimental): o menos
-                           previsível; para testes, não para trabalho
-                           sério no agente (atalho 8)
-   qwen4-35b-a3b           OFICIAL - Qwen 4 (dez/2026): o mais forte nos
+   qwen4-35b-a3b           OFICIAL, PADRÃO - Qwen 4: o mais forte nos
                            testes de agente; pensa antes de responder
                            (atalho 9)
-   qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas,
-                           mas erra mais ao chamar ferramentas; melhor
-                           no chat (atalho 10)
+   qwen4-35b-a3b-heretic   Qwen 4 sem censura (Heretic): menos recusas.
+                           Reserva do oficial: empatou com ele no teste
+                           das tarefas grandes, 3/3 (atalho 10)
 
- Os seis últimos também baixam com o INSTALAR-ATUALIZAR. Antes
+ Se faltar RAM livre para o modelo padrão, o servidor avisa e liga
+ sozinho a primeira reserva que couber (o Qwen4 pede cerca de 18 GB; o
+ apex, 9 GB). Modelo escolhido por você no menu é sempre respeitado.
+ Para mudar: "modelosReserva" e "trocarModeloSeFaltarRam" no
+ 9 - Sistema\agente\config.json.
+
+ O Qwen4 roda com limite de 8 GB de RAM: sem ele, chegava a 19 GB e
+ deixava o PC sem memória. O resto do modelo é relido do SSD, por isso
+ ele é mais lento.
+
+ Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao
  baixados", sem número; depois de baixados, ganham número sozinhos.
 
@@ -119,7 +116,9 @@ de abrir uma página.
       um projeto seu   ele lê e altera os arquivos daquele projeto
       rascunho         pasta livre, criada na hora: testes, dúvidas e
                        coisas rápidas
- 3. Escolha o agente: 1) OpenCode (padrão) ou 2) Claude Code.
+ 3. Escolha o agente: 1) OpenCode (padrão), 2) Claude Code ou
+    3) Qwen Code. Se já houver conversa desse projeto no modelo
+    local, ele oferece continuar a última: Enter = sim, n = nova.
  4. Abre a tela do chat. Digite o pedido e aperte Enter. Exemplos:
       crie um script Python que lê um CSV de operações e soma o
       resultado por dia, com teste
@@ -152,11 +151,57 @@ de abrir uma página.
      num projeto com conversa aberta. Use outro projeto ou o rascunho.
    - O modelo atende um pedido por vez: com o 3 rodando em outro
      projeto, os dois ficam mais lentos.
-   - A conversa vai enchendo o contexto (64K). Para assunto novo,
-     comece outra: no OpenCode Ctrl+X e depois N; no Claude Code e
-     no Qwen Code /clear. Ou saia e abra o 4 de novo.
+   - A tela mostra quanto do contexto (64K) já foi usado e avisa
+     quando o modelo sai do ar. No OpenCode aparecem também a
+     velocidade e quantos resumos já foram feitos. A conversa fica
+     salva: espere o modelo voltar e mande de novo.
+   - Contexto cheio: o agente resume a conversa e continua sozinho
+     (demora 1 a 2 minutos). No OpenCode e no Qwen Code, o que VOCÊ
+     escreveu volta ao pé da letra depois de cada resumo (até uns 8
+     mil caracteres; texto longo colado fica só com o começo).
+     Decisão que precisa valer em OUTRA conversa: peça para anotar no
+     MEMORIA.md do projeto e confira se o arquivo mudou.
+   - Para assunto novo, comece outra: no OpenCode Ctrl+X e depois N;
+     no Claude Code e no Qwen Code /clear. Ou saia, abra o 4 de novo
+     e responda n.
    - Projeto grande, que leva dias: use o chat para escrever o SPEC.md
      e o PLAN.md junto com ele, saia e rode o 3 (modo sozinho).
+
+ OPENROUTER GRATUITO COM TROCA PARA O MODELO LOCAL (opções 4 a 10):
+   - Ao lado da caixa de texto aparece o modelo que respondeu de
+     verdade e quantos pedidos gratuitos restam hoje. A cota renova às
+     21:00 (meia-noite UTC).
+   - Acabou a cota do dia: a mesma conversa segue no modelo local
+     ("LOCAL ..."), até você fechar a janela. Um limite passageiro de
+     um modelo não causa a troca.
+   - Na pausa do pregão ou com o 6-PAUSAR, o pedido fica esperando e
+     segue sozinho no fim da pausa. Esc duas vezes cancela.
+   - Conversa maior que a janela do modelo local: ele resume a parte
+     antiga e aparece "resumo". O original continua no OpenCode. O
+     primeiro resumo demora; depois só entra o trecho novo.
+   - Se a resposta for cortada no meio, nada é repetido: escreva
+     "continue".
+   - Janela fechada sem querer: abra o 4 de novo e use /sessions. Ao
+     retomar com um modelo do OpenRouter, o histórico inteiro vai para
+     ele, inclusive a parte que foi local. Com a opção 1 fica tudo aqui.
+   - MEMORIA.md na pasta do projeto é lida em toda conversa, com
+     qualquer modelo. Peça: "guarde isso no MEMORIA.md".
+   - TESTAR-TROCA-LOCAL.bat confere a troca com o seu modelo de
+     verdade, sem gastar cota. Rode fora do pregão.
+   - TESTAR-QWEN4.bat faz o mesmo teste com o Qwen4 oficial.
+
+ LIBERAR UMA PASTA DO SEU PC (só no OpenCode, atalho 4):
+   - Ao abrir a conversa, ele pergunta se quer liberar uma pasta.
+     Enter = não. Com "s", você escolhe a pasta na janela do Windows.
+   - 1) só ler, ou 2) ler e alterar (organizar, renomear, editar).
+   - Todo comando e toda edição pedem a sua confirmação.
+   - O acesso termina quando a conversa fecha.
+   - O que for apagado ali NÃO vai para a Lixeira. Ele é instruído a
+     mover para "_para_apagar" em vez de apagar: leia cada comando.
+   - Ficam de fora: Windows, programas, senhas, a pasta do NinjaTrader
+     e o próprio LLM_HX.
+   - Exemplo: "organize esta pasta por tipo de arquivo; mostre o plano
+     antes de mover".
 
 
 ---------------------------------------------------------------------
@@ -181,9 +226,9 @@ de abrir uma página.
    Python          bibliotecas para criar Word, Excel e PDF
    Qwen Code       o 3º agente (opção 3 no 3-RODAR e no 4-CONVERSAR)
    DCP             plugin do OpenCode que tira do contexto o que já
-                   não serve (leitura repetida, erro antigo) e resume
-                   trechos longos: a conversa dura mais antes de
-                   encher os 64K
+                   não serve. DESLIGADO: no teste de conversa longa
+                   com o modelo local, ficou mais lento e textos
+                   internos dele apareceram nas respostas
    Serena          MCP que acha e edita código por símbolo (função,
                    classe): o agente lê menos arquivo inteiro. No
                    Claude Code e no Qwen Code ele pede confirmação,
@@ -196,8 +241,7 @@ de abrir uma página.
                    (veja NINJASCRIPT mais abaixo)
 
  Onde funciona: nos dois modos (chat e sozinho), com as skills, o
- Pyright e o comando rea no terminal. O DCP vale no OpenCode, nos dois
- modos. Serena e busca na web: só no chat (padrão); para ligar também
+ Pyright e o comando rea no terminal. Serena e busca na web: só no chat (padrão); para ligar também
  no modo sozinho, troque para "sempre" no config.json (veja AJUSTES).
  O MCP do REA fica DESLIGADO: ele descreve 207 ferramentas em todo
  pedido, uns 60 mil tokens, quase todo o contexto de 64 mil do modelo.
@@ -285,6 +329,24 @@ de abrir uma página.
     anota no PROGRESS.md. O loop só marca [x] se a verificação passar.
     Se falhar 4 vezes, a tarefa vira [!] (bloqueada) e ele segue para
     a próxima; a tentativa ruim fica guardada no git stash.
+    "[x] ... (SEM PROVA: motivo)" = o agente disse que terminou, mas
+    não havia teste para conferir: olhe essa você mesmo. Teste que já
+    existia e o agente apagou volta antes da conferência; se ele
+    alterou um, isso aparece no relatório.
+    NinjaScript sai sempre "SEM PROVA: so compilou": código errado
+    também compila. Confira no gráfico e no Strategy Analyzer antes
+    de usar, e nunca direto na conta real.
+    Passou nos testes? Outro agente, começando do zero, confere a
+    tarefa só pela SPEC, com testes dele, e corrige o que achar
+    (aparece "conferindo com outro"). Leva uns 2 a 4 minutos a mais
+    por tarefa com o APEX; com o Qwen4 pode passar de 10. Existe porque quem escreve o código e os testes repete
+    o mesmo engano nos dois. Reduz os erros, mas não pega todos: SPEC
+    com exemplos ("pedido de 2 bolas a 10 = 20") ajuda muito.
+    Se essa conferência não acontecer (o conferente não trabalhou, ou
+    o modelo caiu 3 vezes nela), a tarefa sai "SEM PROVA": só valem os
+    testes do próprio agente.
+    Se o agente fechar com erro sem fazer nada 5 vezes seguidas, ele
+    para e avisa, sem gastar as tentativas das tarefas.
  4. O loop desfaz qualquer mudança do agente em SPEC.md, PLAN.md,
     AGENTS.md, CLAUDE.md e verificar.sh (para ele não "passar" na
     marra) e faz os commits ele mesmo.
@@ -329,6 +391,10 @@ de abrir uma página.
                   cópia do seu Documentos\NinjaTrader 8\bin\Custom
                   (os seus indicadores e os do próprio NinjaTrader)
                   e mostra primeiro os erros dos arquivos do projeto.
+                  Também recusa dois casos que compilam aqui e quebram
+                  no NinjaTrader: HX0001 (parâmetros da região gerada
+                  fora da ordem em que são declarados) e HX0002 (cópia
+                  solta de um arquivo @ do NinjaTrader na raiz).
  A cópia do Custom vai sozinha para dentro da distro quando você abre
  o 3 ou o 4 (e no ATUALIZAR-SCRIPTS), só se algo mudou (segundos).
  O agente só lê essa cópia: ele nunca mexe no seu NinjaTrader.
@@ -360,18 +426,20 @@ de abrir uma página.
    modeloPadrao          o modelo que vem marcado no 1-LIGAR-SERVIDOR.
    agentePadrao          "opencode", "claude" ou "qwen" (vem marcado no
                          3 e no 4).
-   dcp                   true = plugin DCP no OpenCode (poda o
-                         contexto); false desliga.
+   dcp                   false (padrão) ou true = plugin DCP no
+                         OpenCode (veja PLUGINS).
    serena, buscaWeb      "conversa" (só no chat, padrão), "sempre"
                          (chat e modo sozinho) ou "nunca".
    copiaNinjaTrader      true = leva a cópia do Custom do NinjaTrader
                          para o nt8-compilar; false = não leva.
    contexto              65536 (64K). Abaixo de 32768 não funciona.
-                         131072 (128K): o agente lembra mais e resume
-                         a conversa menos vezes, mas usa mais placa de
-                         vídeo e cada resposta sai um pouco mais lenta.
-   cacheRam              2048: MB de RAM para guardar conversas já
+                         131072 (128K) não coube neste PC: funciona,
+                         mas pede uns 2 GB a mais de RAM e, com o
+                         agente aberto, sobrou menos de 0,5 GB para o
+                         Windows (medido com o APEX em 26/12/2026).
+   cacheRam              3400: MB de RAM para guardar conversas já
                          lidas (sem isso o llama.cpp usaria 8 GB).
+                         No Qwen4 são sempre 256 (0 desliga).
    tentativasPorTarefa   4. Mais tentativas = mais chances e mais tempo.
    minutosPorRodada      60. Tempo máximo de cada rodada.
    rodadasMaximas        400. Freio geral de uma corrida.

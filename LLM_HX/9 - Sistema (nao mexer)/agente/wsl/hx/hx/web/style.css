@@ -1,4 +1,4 @@
-:root {
+:root { color-scheme: dark;
   --bg: #07090b; --bg2: #0c1013; --panel: #10161a; --panel2: #141c21; --line: #1d2a30;
   --text: #d6e2e6; --muted: #7d8f96; --neon: #39ff88; --neon-dim: #1fae5c; --cyan: #33d6ff;
   --amber: #ffb84d; --red: #ff4d5e; --blue: #5aa2ff; --violet: #b58cff;
@@ -26,6 +26,11 @@ h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppe
 /* topo */
 .topbar { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line);
           background: linear-gradient(180deg, #0b1013, #080b0d); position: sticky; top: 0; z-index: 5; }
+/* o botão de emergência nunca sai da tela: quem encolhe são as listas */
+.topbar > * { flex-shrink: 0; }
+.topbar > select, .topbar > .mini { flex-shrink: 1; min-width: 0; }
+.topbar select { min-width: 0; max-width: 190px; width: 100%; }
+@media (max-width: 1440px) { .topbar { gap: 7px; } .topbar .ver, .topbar #bridge-pill { display: none; } }
 .brand { font-family: var(--mono); font-weight: 700; letter-spacing: .12em; color: var(--neon); text-shadow: var(--glow); white-space: nowrap; }
 .brand.big { font-size: 26px; margin-bottom: 8px; }
 .logo { display: inline-block; transform: rotate(0deg); }
@@ -47,6 +52,7 @@ select:focus, input:focus, textarea:focus { outline: none; border-color: var(--n
 .btn.danger:hover { box-shadow: 0 0 .8rem rgba(255,77,94,.55); color: #fff; }
 .btn.small { padding: 3px 8px; font-size: 11px; }
 .btn.close { float: right; }
+.btn:disabled { filter: grayscale(1); opacity: .45; pointer-events: none; }
 
 /* layout */
 .layout { display: grid; grid-template-columns: 200px 1fr 290px; height: calc(100vh - 56px); }

@@ -48,13 +48,24 @@ function Select-Projeto {
     return $projList[$pickNum - 1]
 }
 
-function Select-Agente {
+function Select-Agente([switch]$ComOpenRouter) {
     $defaultAgent = "$($cfg.agentePadrao)"
     if (@('claude', 'qwen') -notcontains $defaultAgent) { $defaultAgent = 'opencode' }
     Write-Host ''
     Write-Host '  1) OpenCode     (open source; prompt menor, sobra mais contexto - recomendado)'
     Write-Host '  2) Claude Code  (o programa da Anthropic, falando so com o seu modelo local)'
     Write-Host '  3) Qwen Code    (feito pela Qwen para os modelos Qwen; prompt maior que o do OpenCode)'
+    if ($ComOpenRouter) {
+        $catalogPath = Join-Path $AgKit 'wsl\lib\openrouter-free.json'
+        $routerModels = @(Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json)
+        Write-Host ''
+        Write-Host '  OpenCode via OpenRouter gratuito - troca automatica ao atingir o limite do modelo' -ForegroundColor Cyan
+        for ($index = 0; $index -lt $routerModels.Count; $index++) {
+            $model = $routerModels[$index]
+            $inputs = if ($model.image) { 'texto e imagem' } else { 'texto' }
+            Write-Host ('  {0}) {1}  ({2:N0} tokens, {3})' -f ($index + 4), $model.name, $model.context, $inputs)
+        }
+    }
     $defaultNum = 1
     if ($defaultAgent -eq 'claude') { $defaultNum = 2 }
     if ($defaultAgent -eq 'qwen') { $defaultNum = 3 }
@@ -63,7 +74,60 @@ function Select-Agente {
     if ($agentAnswer -match '^\s*1\s*$') { $agentName = 'opencode' }
     if ($agentAnswer -match '^\s*2\s*$') { $agentName = 'claude' }
     if ($agentAnswer -match '^\s*3\s*$') { $agentName = 'qwen' }
+    if ($ComOpenRouter -and $agentAnswer.Trim()) {
+        if ($agentAnswer -notmatch '^\s*\d+\s*$') { throw 'Digite o numero do agente ou modelo.' }
+        $number = [int]$agentAnswer
+        if ($number -lt 1 -or $number -gt $routerModels.Count + 3) { throw 'Opcao de agente invalida.' }
+        if ($number -ge 4) { return $routerModels[$number - 4].id }
+    }
     return $agentName
+}
+
+function Get-AgOpenRouterKey {
+    if ($env:OPENROUTER_API_KEY) { return $env:OPENROUTER_API_KEY }
+    $path = Join-Path $env:USERPROFILE '.dsh\.credentials.yaml'
+    if (Test-Path -LiteralPath $path) {
+        $keys = [regex]::Matches([IO.File]::ReadAllText($path), '(?m)^[ \t]*OPENROUTER_FREE_API_KEY:[ \t]*["'']?(sk-or-v1-[A-Za-z0-9_-]+)["'']?[ \t]*\r?$')
+        if ($keys.Count -eq 1) { return $keys[0].Groups[1].Value }
+    }
+    throw 'Chave do OpenRouter indisponivel. Configure OPENROUTER_API_KEY ou salve a chave OpenRouter Free no DeepSeek Harness.'
+}
+
+# Pergunta se a conversa pode ver uma pasta do PC. Devolve $null (nao) ou a pasta e o modo.
+function Select-PastaPc([bool]$Nuvem) {
+    Write-Host ''
+    $wants = Read-Host 'Liberar uma pasta do seu PC so nesta conversa? [s/N]'
+    if ($wants -notmatch '^\s*[sSyY]') { return $null }
+    $picked = ''
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dialog.Description = 'Escolha a pasta que o agente pode ver nesta conversa'
+        $dialog.ShowNewFolderButton = $false
+        $topForm = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+        if ($dialog.ShowDialog($topForm) -eq [System.Windows.Forms.DialogResult]::OK) { $picked = $dialog.SelectedPath }
+        $topForm.Dispose()
+    } catch { $picked = Read-Host 'Caminho da pasta (ex.: C:\Users\voce\Downloads)' }
+    if (-not $picked) { Write-Host 'Nenhuma pasta escolhida: a conversa segue sem acesso ao PC.' -ForegroundColor Yellow; return $null }
+    $blocked = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:APPDATA, $env:LOCALAPPDATA) | Where-Object { $_ }
+    $kitRoot = Split-Path (Split-Path $AgKit -Parent) -Parent
+    $hidden = @($kitRoot, $AgRoot, (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'NinjaTrader 8'))
+    $check = Test-AgPastaPc $picked $env:USERPROFILE $blocked $hidden
+    if ($check.Motivo) { throw "Nao da para liberar $picked : $($check.Motivo)." }
+    if (-not (Test-Path -LiteralPath $check.Pasta -PathType Container)) { throw "Pasta nao encontrada: $($check.Pasta)" }
+    Write-Host "Pasta: $($check.Pasta)" -ForegroundColor Cyan
+    foreach ($sub in $check.Ocultar) { Write-Host "  fica escondida do agente: $sub" -ForegroundColor DarkGray }
+    if ($Nuvem) {
+        Write-Host 'ATENCAO: com um modelo do OpenRouter, o que ele ler nessa pasta vai para provedores externos.' -ForegroundColor Yellow
+        $sure = Read-Host 'Liberar mesmo assim? [s/N]'
+        if ($sure -notmatch '^\s*[sSyY]') { Write-Host 'A conversa segue sem acesso ao PC.' -ForegroundColor Yellow; return $null }
+    }
+    Write-Host '  1) So ler'
+    Write-Host '  2) Ler e alterar (organizar, renomear, editar; o que for apagado NAO vai para a Lixeira)'
+    $modeAnswer = Read-Host 'O que ele pode fazer [Enter = 1]'
+    $modeName = 'ler'
+    if ($modeAnswer -match '^\s*2\s*$') { $modeName = 'alterar' }
+    return [pscustomobject]@{ Pasta = $check.Pasta; Modo = $modeName; Ocultar = @($check.Ocultar) }
 }
 
 function Show-AvisoServidor([string]$Depois) {
@@ -137,26 +201,68 @@ switch ($Acao) {
             0 { Write-Host 'Terminou: todas as tarefas foram processadas. Leia o RELATORIO.md na pasta do projeto (8-ABRIR-PROJETOS).' -ForegroundColor Green }
             3 { Write-Host 'Parado a pedido. O RELATORIO.md mostra onde parou; rode de novo para continuar.' -ForegroundColor Green }
             4 { Write-Host 'Parou no limite de rodadas (config.json, rodadasMaximas). Rode de novo para continuar.' -ForegroundColor Yellow }
+            5 { Write-Host 'Parou porque o agente nao conseguiu trabalhar (veja o motivo acima). Nenhuma tarefa foi perdida: corrija e rode de novo.' -ForegroundColor Yellow }
             default { Write-Host "O agente saiu com codigo $loopExit. Veja as mensagens acima." -ForegroundColor Yellow }
         }
+        exit $loopExit
     }
     'conversar' {
         Assert-Instalado
         Write-Host ''
         Write-Host '=== Conversar com o agente (modo chat) ===' -ForegroundColor Cyan
         Write-Host 'Voce digita os pedidos e acompanha cada passo: ele le, cria e altera os arquivos do projeto'
-        Write-Host 'e roda comandos dentro da distro isolada, sempre com o seu modelo local.'
+        Write-Host 'e roda comandos dentro da distro isolada.'
         $projName = Select-Projeto 'Conversar em qual projeto' -ComRascunho
-        $agentName = Select-Agente
-        Sync-AgNt8 $cfg $distro
-        Show-AvisoServidor 'A conversa abre sozinha assim que o servidor responder.'
+        $agentName = Select-Agente -ComOpenRouter
+        $routerModel = $null
+        if ($agentName -like '*:free') {
+            $routerModel = $agentName
+            $apiKey = Get-AgOpenRouterKey
+            $agentName = 'opencode'
+            Write-Host 'O OpenRouter pode enviar o contexto a outros provedores gratuitos se o modelo falhar. Use /models para trocar o preferido.' -ForegroundColor Cyan
+        } else {
+            Sync-AgNt8 $cfg $distro
+            Show-AvisoServidor 'A conversa abre sozinha assim que o servidor responder.'
+        }
         $host.UI.RawUI.WindowTitle = "Agente HX - conversa - $projName ($agentName)"
         $chatArgs = @('-d', $distro, '--cd', '~', '-e', "$AgWslKit/bin/agente-conversar.sh", $projName,
                       '--agente', $agentName, '--porta', "$port") + (Get-AgFerramentasArgs $cfg 'conversa')
-        $ErrorActionPreference = 'Continue'
-        & wsl.exe @chatArgs
-        $chatExit = $LASTEXITCODE
-        $ErrorActionPreference = 'Stop'
+        $pcFolder = $null
+        if ($agentName -eq 'opencode') { $pcFolder = Select-PastaPc ([bool]$routerModel) }
+        $oldRouterKey = $env:OPENROUTER_API_KEY
+        $folderOpened = $false
+        try {
+            if ($pcFolder) {
+                $openArgs = @('-d', $distro, '-u', 'root', '--cd', '~', '-e', "$AgWslKit/bin/agente-pasta.sh", 'abrir', $projName,
+                              $pcFolder.Modo, (ConvertTo-AgB64 $pcFolder.Pasta)) + @($pcFolder.Ocultar | ForEach-Object { ConvertTo-AgB64 $_ })
+                $opened = Invoke-Wsl $openArgs
+                if ($opened.Code -ne 0) { throw "Nao consegui liberar a pasta: $($opened.Text)" }
+                $folderOpened = $true
+                $chatArgs += @('--pc', $pcFolder.Modo)
+                Write-Host 'Pasta liberada. O acesso termina quando esta conversa fechar.' -ForegroundColor Green
+            }
+            if ($routerModel) {
+                $chatArgs += @('--openrouter', $routerModel)
+                Write-Host "Cota diaria esgotada: continua no servidor local ou liga $($cfg.modeloPadrao), respeitando as pausas." -ForegroundColor Cyan
+                $nodeExe = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+                $env:OPENROUTER_API_KEY = $apiKey
+            }
+            $ErrorActionPreference = 'Continue'
+            if ($routerModel) {
+                & $nodeExe (Join-Path $AgKit 'agente-rota.mjs') @chatArgs
+            } else {
+                & wsl.exe @chatArgs
+            }
+            $chatExit = $LASTEXITCODE
+        } finally {
+            $env:OPENROUTER_API_KEY = $oldRouterKey
+            $ErrorActionPreference = 'Stop'
+            if ($folderOpened) {   # outra janela pode estar usando a pasta: so fecha quem abriu
+                $closed = Invoke-Wsl @('-d', $distro, '-u', 'root', '--cd', '~', '-e', "$AgWslKit/bin/agente-pasta.sh", 'fechar', $projName)
+                if ($closed.Code -eq 0) { Write-Host 'Acesso a pasta do PC encerrado.' -ForegroundColor Green }
+                else { Write-Host "ATENCAO: o acesso a pasta pode continuar aberto ($($closed.Text)). Para garantir: wsl --terminate $distro" -ForegroundColor Red }
+            }
+        }
         Write-Host ''
         if ($chatExit -eq 0) {
             Write-Host 'Conversa encerrada. O que ele fez ficou na pasta do projeto (8-ABRIR-PROJETOS).' -ForegroundColor Green

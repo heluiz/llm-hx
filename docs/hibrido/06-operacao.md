@@ -52,6 +52,7 @@
 | Usar o Qwen4 (oficial ou Heretic) | Ligue `qwen4-35b-a3b` ou `qwen4-35b-a3b-heretic` (aba **Modelos** → *usar este*). Orquestrado pelo Claude/Codex, ou sozinho com **Modelo local com ferramentas (Qwen4)**. Ver [6.6](#66-qwen4) |
 | Acompanhar | **Kanban** (tarefas), **Agentes** (quem está fazendo o quê), **Mapa**, **Logs**, **Recursos** (CPU/GPU/RAM/VRAM), **Uso** (tokens e custos) |
 | Revisar | O orquestrador revisa sozinho; você pode aprovar/devolver no cartão da tarefa (com o diff) |
+| Escolher o que pode ir para a nuvem | Configurações → **Uso da nuvem** (o geral) ou aba **Projetos**, coluna *uso da nuvem* (um só). Ver [6.7](#67-uso-da-nuvem-e-prova-de-conclusão) |
 | Trocar de orquestrador | Configurações → papéis (primário, secundário, contingência, revisor). O projeto continua de onde parou |
 | Pausar / retomar | Botões no topo do painel (ou `hx parar` / `hx retomar` dentro da distro) |
 | **Parar tudo agora** | Botão vermelho, ou `3-PARADA-DE-EMERGENCIA.bat`. O trabalho em andamento vira patch e cada projeto volta ao último ponto seguro |
@@ -87,7 +88,9 @@ continua sozinha quando o modelo volta. Os orquestradores da nuvem continuam pod
 | Tarefas paradas em “pronta” e aviso “servidor do modelo fora do ar” | Modelo desligado, PAUSADO ou pausa do pregão | Ligue o modelo (ou espere o fim da pausa); nada é perdido |
 | Orquestrador “indisponível” | CLI não instalado/logado no Windows ou a ponte fechada | Deixe a janela do `1-ABRIR-LLM-HX` aberta; rode `claude` / `codex login` uma vez |
 | Orquestrador parou com “limite” | Limite da assinatura | A cadeia passa para o próximo (secundário → local) com o estado do projeto |
-| Tarefa “bloqueada” | 3 tentativas falharam, revisão rejeitada 3 vezes ou alteração destrutiva | Veja o erro no cartão; *repetir* com uma orientação, ou peça ao orquestrador para replanejar |
+| Cartão “precisa de você” | A plataforma já tentou de novo sozinha e não conseguiu provar que ficou pronto | Leia o motivo no cartão; *repetir* com uma orientação ou aprovar, se você conferiu |
+| Cartão “sem prova ainda” | Nenhum teste nem critério comprovou a entrega | Espere: ela ganha outra chance sozinha. As tarefas que não dependem dela continuam |
+| Tarefa “bloqueada” | 3 tentativas falharam, revisão rejeitada 3 vezes ou alteração destrutiva | Se foi por tentativas, ela ganha outra chance sozinha. Veja o erro no cartão; *repetir* com uma orientação, ou peça ao orquestrador para replanejar |
 | Pedido de aprovação esperando | Autonomia `supervisionado`/`manual` | Aprove/negue no topo do painel (expira em 15 min = negado) |
 | Painel pede token | Aba nova sem o token | Use o link aberto pelo `1-ABRIR-LLM-HX` ou `hx token` |
 | Entre 9h e 13h30 o orquestrador local “parou (indisponível)” | A **pausa do pregão** (`pausaPregao` no `config.json`, seg–sex) desliga o servidor do modelo | Agora o pedido fica *esperando o modelo local* (com o motivo, que a ponte informa) e começa sozinho quando o servidor volta; dá para cancelar no chat. Para usar durante a pausa: `"ativa": false` e reabrir o `1-LIGAR-SERVIDOR` |
@@ -143,3 +146,24 @@ um arquivo de saída esperado, um binário para engenharia reversa.
 - **OpenCode e Claude Code locais como executores:** com o Qwen4, raciocínio ligado e devolvido ao modelo
   (`interleaved: reasoning_content`) e 16 384 tokens de saída.
 
+
+## 6.7 Uso da nuvem e prova de conclusão
+
+**Uso da nuvem.** Vale o modo do projeto; sem ele, o geral.
+
+| Modo | O que acontece |
+|---|---|
+| Automático (no projeto: *Igual ao geral*) | Segue o orquestrador principal. Com o principal local, tarefa parada não vai à nuvem |
+| Só no computador | Nada vai para a nuvem e o projeto não aparece para o Claude nem o Codex |
+| Econômico | Trabalha no computador; a nuvem só destrava tarefa que falhou duas vezes aqui (10% do orçamento) |
+| Computador, nuvem de reserva | Começa no computador; a nuvem ajuda se ele falhar |
+| Híbrido | Pedido difícil começa na nuvem; o resto, no computador |
+| Nuvem primeiro | A nuvem planeja e revisa; o computador executa |
+
+Projeto *sensível* ou *secreto* é sempre “Só no computador”. Escolher o modelo local no chat também prende aquele
+pedido ao computador; se ele levar anexo, o projeto todo passa a “Só no computador” (com aviso). Há um teto diário de 3 milhões de tokens de nuvem, além do orçamento de cada projeto.
+
+**Prova de conclusão.** Uma tarefa só vira *concluída* com prova conferida pela plataforma, mostrada no cartão:
+*testes passaram*, *testes criados pelo pedido passaram* ou *revisada, sem testes* (documentos). Teste escrito pelo
+próprio agente não basta: a plataforma ainda procura item do pedido que ficou faltando. Sem prova, ela
+ganha até duas novas chances (uma na nuvem, se o modo permitir, e uma no computador) e só então pede você.

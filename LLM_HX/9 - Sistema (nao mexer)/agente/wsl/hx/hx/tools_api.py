@@ -10,21 +10,31 @@ sempre redigido e respeitando a classificação do projeto.
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import json
 import re
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
 from .agents.registry import agent_states
 from .agents.tools import t_list_dir, t_read_file
 from .attachments import AttachmentError
+from .engine import engine as engine_mod
 from .engine import gitops
 from .engine.engine import Engine, LimitError
 from .engine.verify import run_verification
+from .orchestrators import politica
 from .security.policy import CommandPolicy, PathJail
-from .security.redact import level_rank, safe_for_cloud
-from .store import DONE, FINAL_STATES, REVIEW
+from .security.redact import level_rank, redact_tree, safe_for_cloud
+from .store import DONE, FINAL_STATES, REVIEW, RUNNING, WAITING_APPROVAL
+
+# ligada quando quem chama a ferramenta está fora do computador (MCP ou orquestrador de nuvem em processo)
+EXTERNO: ContextVar[bool] = ContextVar("hx_externo", default=False)
+RECUSA = ("este trabalho fica só no computador (projeto sensível/secreto, modo 'Só no computador' ou pedido feito "
+          "ao modelo local): não é acessível pelo Claude, pelo Codex nem pelo MCP")
 
 ORCHESTRATOR_GUIDE = """Você é o ORQUESTRADOR do LLM-HX: planeja, delega e revisa. Quem executa são os agentes
 locais (modelos na máquina do usuário), por meio das ferramentas hx_*.
@@ -41,6 +51,9 @@ Fluxo:
    tarefa aberta, a resposta já traz os testes do projeto: não rode hx_run_tests de novo.
 5. Tarefa 'bloqueada': reescreva menor, dê instruções mais precisas (hx_retry_task) ou corrija você mesmo
    com hx_apply_patch (último recurso). Nunca crie subtarefas em cadeia sem fim.
+   Toda entrega traz a evidência conferida pela plataforma ('evidencia'). Sem prova ("nenhuma") a tarefa fica em
+   revisão: peça testes. Tarefa parada é resgatada uma vez; se chegar a você assim, use hx_retry_task com instrução
+   nova, hx_apply_patch com task_id ou hx_review_task.
 6. Termine com um resumo curto do que foi entregue.
 Anexos do usuário (fotos, prints, binários, documentos para basear ou comparar) ficam em anexos/ no projeto:
 veja com hx_list_attachments e hx_read_attachment (imagem vem como imagem; binário vem com a ficha: tipo,
@@ -62,6 +75,48 @@ class HxTools:
         self.store = engine.store
         self.orchestrators = orchestrators  # OrchestratorManager (para revisão por outro orquestrador)
         self.metrics = metrics  # callable -> dict de recursos
+        # um só ponto de controle para tudo que o MCP e os orquestradores chamam
+        for name in _METHOD.values():
+            setattr(self, name, self._guardado(getattr(self, name)))
+
+    # ------------------------------------------------------------------ o que pode sair do computador
+    def _guardado(self, fn):
+        sig = inspect.signature(fn)
+
+        @functools.wraps(fn)
+        async def chamada(*args, **kwargs):
+            if not EXTERNO.get():
+                return await fn(*args, **kwargs)
+            a = sig.bind(*args, **kwargs).arguments
+            if a.get("project"):
+                self._exige_exposto(self._project(a["project"]))
+            for tid in [a.get("task_id"), a.get("parent_id"), *(a.get("task_ids") or [])]:
+                if tid:
+                    t = self._task(tid)
+                    self._exige_exposto(self._project(t["project_id"]), t)
+            return redact_tree(await fn(*args, **kwargs))
+
+        return chamada
+
+    def _exige_exposto(self, project: dict, task: dict | None = None) -> None:
+        if politica.so_local(self.store, project) or (task and self.engine.is_local_only(task)):
+            raise PermissionError(RECUSA)
+
+    def _visivel(self, task_id: str) -> bool:
+        if not EXTERNO.get():
+            return True
+        t = self.store.get_task(task_id)
+        return not t or not self.engine.is_local_only(t)
+
+    def estado(self, project_id: str, max_chars: int = 12000) -> dict:
+        """Estado do projeto; para quem está fora, sem as tarefas e decisões que ficam só no computador."""
+        snap = self.engine.snapshot(project_id, max_chars)
+        if EXTERNO.get():
+            snap["tarefas"] = [t for t in snap["tarefas"] if self._visivel(t["id"])]
+            ocultas = {(d["title"], d["content"][:400]) for d in self.store.list_memory(project_id, "decisao", limit=200)
+                       if str(d.get("source") or "").startswith("so_local:")}
+            snap["decisoes"] = [d for d in snap["decisoes"] if (d["titulo"], d["texto"]) not in ocultas]
+        return snap
 
     # ------------------------------------------------------------------ util
     def _project(self, ref: str) -> dict:
@@ -82,9 +137,11 @@ class HxTools:
     def _brief(self, t: dict) -> dict:
         r = _result(t)
         v = r.get("verification") or {}
+        e = r.get("evidencia") or {}
         return {"id": t["id"], "titulo": t["title"], "status": t["status"], "agente": t.get("assigned_agent"),
                 "tentativas": t.get("attempts"), "revisao": t.get("review_status"),
                 "testes": None if not v else ("passou" if v.get("passed") else "falhou") if v.get("ran") else "sem testes",
+                "evidencia": {"nivel": e.get("nivel"), "motivo": str(e.get("motivo") or "")[:240]} if e else None,
                 "erro": (t.get("error") or "")[:240]}
 
     def _compact(self, t: dict) -> dict:
@@ -108,14 +165,16 @@ class HxTools:
     async def list_projects(self) -> dict:
         out = []
         for p in self.store.list_projects():
-            tasks = self.store.list_tasks(p["id"])
+            if EXTERNO.get() and politica.so_local(self.store, p):
+                continue
+            tasks = [t for t in self.store.list_tasks(p["id"]) if self._visivel(t["id"])]
             out.append({"id": p["id"], "nome": p["name"], "classificacao": p["classification"],
                         "tarefas": len(tasks), "concluidas": sum(1 for t in tasks if t["status"] == DONE)})
         return {"projetos": out}
 
     async def resume_project(self, project: str) -> dict:
         p = self._project(project)
-        snap = self.engine.snapshot(p["id"])
+        snap = self.estado(p["id"])
         if level_rank(p["classification"]) >= level_rank("sensivel"):
             for t in snap["tarefas"]:
                 t["resumo"] = "[retido localmente]"
@@ -130,7 +189,8 @@ class HxTools:
         if task_id:
             return self._brief(self._task(task_id))
         p = self._project(project)
-        return {"projeto": p["name"], "tarefas": [self._brief(t) for t in self.store.list_tasks(p["id"])]}
+        return {"projeto": p["name"], "tarefas": [self._brief(t) for t in self.store.list_tasks(p["id"])
+                                                 if self._visivel(t["id"])]}
 
     async def wait(self, task_ids: list[str], timeout_s: int = 90, mode: str = "any") -> dict:
         """Espera até alguma (mode=any) ou todas (all) saírem de execução, ou o tempo acabar."""
@@ -208,11 +268,20 @@ class HxTools:
     async def memory_search(self, query: str, project: str = "") -> dict:
         pid = self._project(project)["id"] if project else None
         rows = self.store.search_memory(query, pid, limit=8)
+        if EXTERNO.get():
+            rows = [r for r in rows if self._memoria_exposta(r)]
         p = self._project(project) if project else {"classification": "interno"}
         return {"resultados": [{"tipo": r["kind"], "titulo": r["title"],
                                 "texto": self._cloud_text(str(r["content"]), {"classification": max(
                                     r.get("classification") or "interno", p["classification"], key=level_rank)}, 800)}
                                for r in rows]}
+
+    def _memoria_exposta(self, row: dict) -> bool:
+        source = str(row.get("source") or "")
+        if source.startswith("so_local:") or (source.startswith("tarefa:") and not self._visivel(source[7:])):
+            return False
+        p = self.store.get_project(row["project_id"]) if row.get("project_id") else None
+        return not (p and politica.so_local(self.store, p)) and not politica.privado(row)
 
     # ------------------------------------------------------------------ anexos do usuário
     async def list_attachments(self, project: str) -> dict:
@@ -268,6 +337,8 @@ class HxTools:
         if classification not in ("publico", "interno", "pessoal", "sensivel", "secreto"):
             classification = "interno"
         p = await self.engine.create_project(name, description, classification, orchestrator=by)
+        if engine_mod.SO_LOCAL.get():  # nasce de um pedido local: nome e descrição também ficam aqui
+            self.store.set_setting(f"nuvem.modo:{p['id']}", "so_local")
         return {"id": p["id"], "nome": p["name"], "classificacao": p["classification"]}
 
     async def create_tasks(self, project: str, tasks: list[dict[str, Any]], by: str = "orquestrador",
@@ -312,7 +383,8 @@ class HxTools:
         t = self.engine.review(task_id, bool(approve), feedback, by)
         out = self._brief(t)
         if approve:
-            abertas = [x for x in self.store.list_tasks(t["project_id"]) if x["status"] not in FINAL_STATES]
+            abertas = [x for x in self.store.list_tasks(t["project_id"])
+                       if x["status"] not in FINAL_STATES and self._visivel(x["id"])]
             out["tarefas_abertas"] = len(abertas)
             if not abertas:  # era a última: os testes do projeto vêm junto (poupa o hx_run_tests)
                 out["testes_do_projeto"] = await self.run_tests(t["project_id"])
@@ -332,17 +404,33 @@ class HxTools:
             if not d.allowed:
                 raise PermissionError(f"comando recusado pela política: {d.reason}")
         v = await run_verification(root, self.engine.sandbox, self.engine.cfg.limits.max_command_seconds, command)
-        self.engine.bus.publish("testes", f"testes do projeto {p['name']}: {'ok' if v.passed else 'falhou'}",
+        resultado = ("ok" if v.passed else "falhou") if v.ran else "nenhum teste para rodar"
+        self.engine.bus.publish("testes", f"testes do projeto {p['name']}: {resultado}",
                                 project_id=p["id"], data=v.as_dict())
-        return {"comando": v.command or "(nenhum teste encontrado)", "passou": v.passed, "codigo": v.exit_code,
+        return {"comando": v.command or "(nenhum teste encontrado)", "rodou": v.ran, "passou": v.passed,
+                "codigo": v.exit_code,
                 "fim_da_saida": self._cloud_text("\n".join(v.output.splitlines()[-40:]), p, 5000)}
 
     async def apply_patch(self, project: str, patch: str, message: str = "correção do orquestrador",
-                          by: str = "orquestrador") -> dict:
+                          by: str = "orquestrador", task_id: str = "") -> dict:
         p = self._project(project)
         root = Path(p["path"])
+        if task_id:
+            t = self._task(task_id)
+            if t["project_id"] != p["id"]:
+                raise ValueError("essa tarefa é de outro projeto")
+            if t["status"] in (RUNNING, WAITING_APPROVAL):
+                raise ValueError("a tarefa ainda está executando: espere ou cancele antes do patch")
         if len(patch) > 400_000:
             raise ValueError("patch grande demais: divida em partes")
+        lock = self.engine.project_lock(p["id"])
+        if lock.locked():
+            raise ValueError("há uma tarefa executando neste projeto: se ela falhar, o projeto volta atrás e o patch se "
+                             "perderia. Espere com hx_wait (ou cancele a tarefa) e mande de novo")
+        async with lock:
+            return await self._apply_patch(p, root, patch, message, by, task_id)
+
+    async def _apply_patch(self, p: dict, root: Path, patch: str, message: str, by: str, task_id: str) -> dict:
         jail = PathJail(root)
         for path in set(re.findall(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", patch, re.M)):
             if path != "/dev/null":
@@ -356,13 +444,17 @@ class HxTools:
         commit = await gitops.checkpoint(root, f"hx: {message[:150]} (por {by})")
         self.engine.audit.record(by, "patch.aplicar", p["id"], details={"mensagem": message, "base": base, "commit": commit})
         self.engine.bus.publish("patch", f"{by} aplicou um patch: {message}", project_id=p["id"])
-        return {"aplicado": True, "commit": commit, "diff_stat": await gitops.diff_stat(root, base) if base else ""}
+        out = {"aplicado": True, "commit": commit, "diff_stat": await gitops.diff_stat(root, base) if base else ""}
+        if task_id:
+            out["tarefa"] = self._brief(await self.engine.external_delivery(task_id, base, by))
+        return out
 
     async def memory_add(self, project: str, kind: str, title: str, content: str, by: str = "orquestrador") -> dict:
         p = self._project(project)
         if kind not in ("decisao", "nota", "preferencia", "documentacao", "solucao", "erro"):
             kind = "nota"
-        mid = self.store.add_memory(kind, title[:200], content[:8000], p["id"], [], p["classification"], by)
+        source = f"so_local:{by}" if engine_mod.SO_LOCAL.get() else by
+        mid = self.store.add_memory(kind, title[:200], content[:8000], p["id"], [], p["classification"], source)
         return {"id": mid}
 
     async def request_review(self, task_id: str, reviewer: str = "", by: str = "orquestrador") -> dict:
@@ -414,7 +506,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any], list[str]]] = [
      {"project": {"type": "string"}, "path": {"type": "string"}, "start_line": {"type": "integer"},
       "max_lines": {"type": "integer"}}, ["project", "path"]),
     ("hx_apply_patch", "Aplica um diff unificado no projeto (último recurso; fica auditado).",
-     {"project": {"type": "string"}, "patch": {"type": "string"}, "message": {"type": "string"}}, ["project", "patch"]),
+     {"project": {"type": "string"}, "patch": {"type": "string"}, "message": {"type": "string"},
+      "task_id": {"type": "string", "description": "tarefa que este patch resolve"}}, ["project", "patch"]),
     ("hx_memory_search", "Busca na memória persistente (decisões, erros, soluções).",
      {"query": {"type": "string"}, "project": {"type": "string"}}, ["query"]),
     ("hx_memory_add", "Registra decisão/nota na memória do projeto.",
@@ -455,7 +548,8 @@ async def call_tool(tools: HxTools, name: str, args: dict[str, Any], actor: str,
     if not meth:
         return {"erro": f"ferramenta desconhecida: {name}"}
     fn = getattr(tools, meth)
-    kwargs = {k: v for k, v in (args or {}).items() if k in fn.__code__.co_varnames}
+    params = inspect.signature(fn).parameters
+    kwargs = {k: v for k, v in (args or {}).items() if k in params}
     if name in _ACTOR_TOOLS:
         kwargs["by"] = actor
     try:
