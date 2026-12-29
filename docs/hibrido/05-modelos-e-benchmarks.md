@@ -196,7 +196,25 @@ tempo, então o valor real tende a ser um pouco menor. São poucas rodadas e um 
 Consumo durante estas medidas (214 amostras): processo do modelo com 10,7 a 13,0 GB de RAM, 6,9 GB de VRAM, GPU em
 38% na mediana e RAM livre do Windows entre 2,5 e 6,8 GB.
 
-O Qwen4 oficial não entrou: ele pede 18 GB de RAM livres e havia 13,3. Com menos que isso, o servidor usa a reserva.
+O Qwen4 oficial não entrou nesta rodada: ele pede 18 GB de RAM livres e havia 13,3. Com menos que isso, o servidor usa a reserva.
+
+### Qwen4 no cenário C, no Predator (22/12/2026)
+
+Medidas tiradas do banco da plataforma em 29/12/2026. Uma rodada, com a versão anterior à "conclusão com prova". O modelo
+registrado em cada execução foi o da coluna; sem nuvem e sem intervenção.
+
+| Tarefa | Qwen4 oficial | Qwen4-Heretic |
+|---|---|---|
+| `t1-texto` | passou, 153,0 s | não medido |
+| `t2-carrinho` | passou, 38,0 s | não medido |
+| `t3-tarefas` | passou, 78,2 s | não medido |
+| `g1-estoque` | passou, 224,1 s | passou, 267,2 s |
+| `g2-calculadora` | passou, 476,0 s | passou, 269,6 s |
+| `g3-biblioteca` | passou, 244,1 s | passou, 93,2 s |
+
+Nas tarefas pequenas, o APEX também passou em tudo, na versão anterior, em 32 a 48 s, 20 a 24 s e 42 a 64 s. As grandes não
+foram medidas com o APEX no cenário C. Em uso real (28/12/2026), a mediana foi de 50,8 tokens/s no APEX, 26 a 27 no Heretic
+e 14 a 17 no oficial. Faltam, para o oficial: RAM, VRAM e tempo até o primeiro token durante o cenário C.
 
 ### Conversa longa e modo sozinho: OpenCode × Qwen Code, no Predator (26/12/2026)
 
