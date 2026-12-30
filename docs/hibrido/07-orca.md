@@ -59,6 +59,8 @@ orca automations create --name "relatorio" --trigger weekdays --time 19:00 --pro
 
 ## Cuidados
 
+- Conversa terminada continua ocupando RAM até ser fechada. Feche as que não usa, principalmente antes do pregão:
+  `orca terminal close --worktree <seletor> --all`.
 - O Orca confia sozinho nas pastas que abre e carrega os hooks do projeto. Não abra nele repositório de terceiros sem ler antes.
 - O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python
   fora do perfil do usuário; o do Antigravity exige também leitura para `ALL APPLICATION PACKAGES` (AppContainer) na pasta.
