@@ -1,0 +1,62 @@
+# 7. Orca: central de agentes
+
+Decisão e motivos: [ADR-010](adr/ADR-010-orca.md).
+
+| Camada | Papel |
+|---|---|
+| Orca | Abre e acompanha agentes, worktrees, orquestração e automações |
+| LLM-HX | Modelo local, pausa do pregão, política de segurança e agentes isolados na distro |
+| Nuvem | Claude Code, Codex e Antigravity, pelos CLIs oficiais e assinaturas já logadas |
+| Local | OpenCode no Windows, falando só com o llama-server do kit (`127.0.0.1:8090`) |
+
+## Qual agente usar
+
+| Tarefa | Agente e modelo |
+|---|---|
+| Arquitetura, coordenação, decisão difícil | `claude`, `claude-opus-5-6` |
+| Execução, revisão, documentação | `claude`, `claude-sonnet-5-6` |
+| Implementação e segunda opinião | `codex` |
+| Planejamento no Google | `antigravity`, `gemini-4-neon-high` ou `gemini-4-carbon-high` |
+| Testes e automação no Google | `antigravity`, `gemini-helium-medium` ou `gemini-4-hydrogen-medium` |
+| Dado que não pode ir para a nuvem | `opencode` com o modelo local, ou a plataforma híbrida (isolada) |
+
+Se um agente falhar ou ficar sem cota, repita a tarefa com o seguinte da mesma linha de trabalho. Não insista no mesmo.
+
+## Uso
+
+```powershell
+orca status --json
+orca agent launch --agent claude --model claude-opus-5-6 --worktree name:<projeto> --prompt "..."
+orca worktree create --repo name:<projeto> --name <tarefa> --no-parent --setup skip
+orca agent list --json
+```
+
+Para dividir uma tarefa, peça ao Claude no próprio Orca: "coordene com `orca orchestration`: codex implementa,
+antigravity testa, sonnet revisa".
+
+Modelo local: abra `4 - Agente\1-LIGAR-SERVIDOR` e depois
+`orca agent launch --agent opencode --model llamacpp/<modelo> --worktree <seletor>`. Com `--model`, a worktree precisa já existir.
+
+## Trava de recursos
+
+`agente/orca-precheck.ps1 -Agentes N` sai com 0 se dá para rodar N agentes agora. Qualquer erro também pula a rodada.
+
+| Perfil | Quando | Agentes |
+|---|---|---|
+| TRADING | pausa do pregão ou `PAUSADO.flag` | 0 |
+| EQUILIBRADO | NinjaTrader aberto | até 2, com 8 GB de folga |
+| INTENSIVO | demais horários, inclusive à noite | até 4, com 3 GB de folga |
+
+A conta é 1 GB por agente (medido: até 0,8 GB). Ela vale para automações agendadas; o que você abre à mão, e o botão "Run now",
+não passam por ela. Um agente que já estava rodando às 9h também não é interrompido.
+
+```powershell
+orca automations create --name "..." --trigger weekdays --time 19:00 --provider claude --workspace name:<projeto> `
+  --precheck 'powershell -NoProfile -ExecutionPolicy Bypass -File "<kit>\agente\orca-precheck.ps1" -Agentes 1' --prompt "..."
+```
+
+## Cuidados
+
+- O Orca confia sozinho nas pastas que abre e carrega os hooks do projeto. Não abra nele repositório de terceiros sem ler antes.
+- O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python fora do perfil do usuário.
+- Bots, celular e plugins de terceiros vêm desligados ou sem uso: cada um amplia quem pode mandar no computador.
