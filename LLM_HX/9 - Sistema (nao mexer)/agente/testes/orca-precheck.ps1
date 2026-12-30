@@ -14,6 +14,12 @@ Assert ((Get-OrcaPerfil '' $true 8.9).Max -eq 0) 'NinjaTrader aberto e pouca RAM
 Assert ((Get-OrcaPerfil '' $false 20).Max -eq 4) 'sem NinjaTrader: no maximo 4'
 Assert ((Get-OrcaPerfil '' $false 4.5).Max -eq 1) '4,5 GB livres: cabe 1'
 Assert ((Get-OrcaPerfil '' $false 1).Max -eq 0) 'RAM no fim: nenhum'
+$h = 3600000
+$runs = '[{"title":"rel run 2","status":"dispatched","dispatchedAt":36000000},{"title":"rel run 1","status":"completed","dispatchedAt":35000000},{"title":"velha run 1","status":"dispatched","dispatchedAt":0}]' | ConvertFrom-Json
+Assert (Test-OrcaRodando $runs 'rel' (11 * $h)) 'rodada anterior ativa: sobrepoe'
+Assert (-not (Test-OrcaRodando $runs 're' (11 * $h))) 'nome parecido nao conta'
+Assert (-not (Test-OrcaRodando $runs 'velha' (11 * $h))) 'rodada presa ha mais de 6 h nao bloqueia'
+Assert (-not (Test-OrcaRodando @() 'rel' (11 * $h))) 'sem rodadas: livre'
 # processo de verdade, com uma copia do kit em pasta temporaria
 $tmp = Join-Path $env:TEMP ('orca-pre-' + $PID)
 New-Item -ItemType Directory -Force $tmp | Out-Null

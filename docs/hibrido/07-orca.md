@@ -40,6 +40,8 @@ Modelo local: abra `4 - Agente\1-LIGAR-SERVIDOR` e depois
 ## Trava de recursos
 
 `agente/orca-precheck.ps1 -Agentes N` sai com 0 se dá para rodar N agentes agora. Qualquer erro também pula a rodada.
+Com `-Nome "<nome da automação>"`, pula também se a rodada anterior ainda estiver ativa. Use sempre: o Orca 1.4.327 sobrepõe
+rodadas (testado). Uma rodada presa deixa de contar após 6 horas; para liberar antes, `orca automations cancel-run`.
 
 | Perfil | Quando | Agentes |
 |---|---|---|
@@ -51,12 +53,13 @@ A conta é 1 GB por agente (medido: até 0,8 GB). Ela vale para automações age
 não passam por ela. Um agente que já estava rodando às 9h também não é interrompido.
 
 ```powershell
-orca automations create --name "..." --trigger weekdays --time 19:00 --provider claude --workspace name:<projeto> `
-  --precheck 'powershell -NoProfile -ExecutionPolicy Bypass -File "<kit>\agente\orca-precheck.ps1" -Agentes 1' --prompt "..."
+orca automations create --name "relatorio" --trigger weekdays --time 19:00 --provider claude --workspace name:<projeto> `
+  --precheck 'powershell -NoProfile -ExecutionPolicy Bypass -File "<kit>\agente\orca-precheck.ps1" -Agentes 1 -Nome relatorio' --prompt "..."
 ```
 
 ## Cuidados
 
 - O Orca confia sozinho nas pastas que abre e carrega os hooks do projeto. Não abra nele repositório de terceiros sem ler antes.
-- O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python fora do perfil do usuário.
+- O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python
+  fora do perfil do usuário; o do Antigravity exige também leitura para `ALL APPLICATION PACKAGES` (AppContainer) na pasta.
 - Bots, celular e plugins de terceiros vêm desligados ou sem uso: cada um amplia quem pode mandar no computador.
