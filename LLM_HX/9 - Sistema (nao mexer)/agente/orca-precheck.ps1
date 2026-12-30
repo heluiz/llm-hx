@@ -16,6 +16,13 @@ function Get-OrcaPerfil([string]$Pausa, [bool]$NinjaAberto, [double]$LivreGb) {
     return [pscustomobject]@{ Nome = $nome; Max = $cabem; Motivo = ('{0:N1} GB livres, folga de {1} GB' -f $LivreGb, $folga) }
 }
 
+# Get-AgPauseReason devolve '' quando o horario ou os dias estao errados no config.json: aqui isso tem de barrar.
+function Test-OrcaPausaValida($Pausa) {
+    if (-not $Pausa -or -not $Pausa.ativa) { return $true }
+    $hora = '^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+    return ("$($Pausa.inicio)" -match $hora -and "$($Pausa.fim)" -match $hora -and "$($Pausa.dias)" -match '(^|[,; ])(dom|seg|ter|qua|qui|sex|s.b)')
+}
+
 # Rodada 'dispatched' = em andamento. Depois de 6 horas conta como presa (o Orca nao a encerra sozinho se for reiniciado).
 function Test-OrcaRodando($Runs, [string]$Nome, [double]$AgoraMs) {
     $padrao = '^' + [regex]::Escape($Nome) + ' run \d+$'
@@ -23,8 +30,7 @@ function Test-OrcaRodando($Runs, [string]$Nome, [double]$AgoraMs) {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    # Get-AgPauseReason devolve '' se o config.json falhar; ler antes faz o erro pular a rodada.
-    [void](Get-AgConfig)
+    if (-not (Test-OrcaPausaValida (Get-AgConfig).pausaPregao)) { throw 'pausaPregao com horario ou dias invalidos no config.json.' }
     $livre = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
     $ninja = [bool](Get-Process -Name 'NinjaTrader' -ErrorAction SilentlyContinue)
     $perfil = Get-OrcaPerfil (Get-AgPauseReason) $ninja $livre
@@ -33,8 +39,8 @@ if ($MyInvocation.InvocationName -ne '.') {
     if (-not $pode) { exit 1 }
     if ($Nome) {
         $orca = Join-Path $env:LOCALAPPDATA 'Programs\Orca\resources\bin\orca.exe'
-        $resp = (& $orca automations runs --limit 100 --json) -join "`n" | ConvertFrom-Json
-        if (-not $resp.ok) { throw 'O Orca nao informou as rodadas.' }
+        $resp = (& $orca automations runs --json) -join "`n" | ConvertFrom-Json
+        if (-not $resp.ok -or $null -eq $resp.result.runs) { throw 'O Orca nao informou as rodadas.' }
         if (Test-OrcaRodando $resp.result.runs $Nome ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())) {
             Write-Host "a rodada anterior de '$Nome' ainda esta ativa"
             exit 1

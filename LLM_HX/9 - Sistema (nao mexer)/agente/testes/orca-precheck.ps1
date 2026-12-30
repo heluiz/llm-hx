@@ -20,9 +20,14 @@ Assert (Test-OrcaRodando $runs 'rel' (11 * $h)) 'rodada anterior ativa: sobrepoe
 Assert (-not (Test-OrcaRodando $runs 're' (11 * $h))) 'nome parecido nao conta'
 Assert (-not (Test-OrcaRodando $runs 'velha' (11 * $h))) 'rodada presa ha mais de 6 h nao bloqueia'
 Assert (-not (Test-OrcaRodando @() 'rel' (11 * $h))) 'sem rodadas: livre'
+function Pausa($Inicio, $Fim, $Dias) { [pscustomobject]@{ ativa = $true; inicio = $Inicio; fim = $Fim; dias = $Dias } }
+Assert (Test-OrcaPausaValida (Pausa '09:00' '13:30' 'seg,ter')) 'pausa bem escrita: aceita'
+Assert (-not (Test-OrcaPausaValida (Pausa '09:xx' '13:30' 'seg'))) 'horario errado: recusa'
+Assert (-not (Test-OrcaPausaValida (Pausa '9' '13:30' 'seg'))) 'horario sem minutos (o .NET le como 9 dias): recusa'
+Assert (-not (Test-OrcaPausaValida (Pausa '09:00' '13:30' ''))) 'pausa ativa sem dias: recusa'
 # processo de verdade, com uma copia do kit em pasta temporaria
-$tmp = Join-Path $env:TEMP ('orca-pre-' + $PID)
-New-Item -ItemType Directory -Force $tmp | Out-Null
+$tmp = Join-Path $env:TEMP ('orca-pre-' + [guid]::NewGuid())
+New-Item -ItemType Directory $tmp | Out-Null
 try {
     Copy-Item (Join-Path $kit 'agente-comum.ps1'), (Join-Path $kit 'orca-precheck.ps1') $tmp
     function Rodar { $ErrorActionPreference = 'Continue'; & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tmp 'orca-precheck.ps1') 2>&1 | Out-Null; return $LASTEXITCODE }
@@ -31,7 +36,12 @@ try {
     Assert ((Rodar) -ne 0) 'config.json estragado: pula'
     Set-Content (Join-Path $tmp 'config.json') '{"pausaPregao":{"ativa":true,"dias":"dom,seg,ter,qua,qui,sex,sab","inicio":"00:00","fim":"23:59:59"}}' -Encoding ASCII
     Assert ((Rodar) -eq 1) 'pregao o dia todo: pula'
+    Set-Content (Join-Path $tmp 'config.json') '{"pausaPregao":{"ativa":true,"dias":"seg,ter,qua,qui,sex","inicio":"09:xx","fim":"13:30"}}' -Encoding ASCII
+    Assert ((Rodar) -ne 0) 'horario errado no config.json: pula'
     Set-Content (Join-Path $tmp 'config.json') '{}' -Encoding ASCII
+    # controle: com config boa ele chega ao fim. Liberar ou nao depende da RAM do momento; errar, nao pode.
+    $saida = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tmp 'orca-precheck.ps1')
+    Assert ("$saida" -match 'pode=(True|False)' -and ($LASTEXITCODE -eq 0) -eq ("$saida" -match 'pode=True')) "config boa: decide pela RAM ($saida)"
     Set-Content (Join-Path $tmp 'PAUSADO.flag') '' -Encoding ASCII
     Assert ((Rodar) -eq 1) 'PAUSADO.flag: pula'
 } finally { Remove-Item $tmp -Recurse -Force }

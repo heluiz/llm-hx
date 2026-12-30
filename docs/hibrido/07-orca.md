@@ -18,7 +18,7 @@ Decisão e motivos: [ADR-010](adr/ADR-010-orca.md).
 | Implementação e segunda opinião | `codex` |
 | Planejamento no Google | `antigravity`, `gemini-4-neon-high` ou `gemini-4-carbon-high` |
 | Testes e automação no Google | `antigravity`, `gemini-helium-medium` ou `gemini-4-hydrogen-medium` |
-| Dado que não pode ir para a nuvem | `opencode` com o modelo local, ou a plataforma híbrida (isolada) |
+| Dado que não pode ir para a nuvem | plataforma híbrida (isolada). O `opencode` local só tem o provedor local e a web negada, mas roda fora de sandbox |
 
 Se um agente falhar ou ficar sem cota, repita a tarefa com o seguinte da mesma linha de trabalho. Não insista no mesmo.
 
@@ -41,7 +41,7 @@ Modelo local: abra `4 - Agente\1-LIGAR-SERVIDOR` e depois
 
 `agente/orca-precheck.ps1 -Agentes N` sai com 0 se dá para rodar N agentes agora. Qualquer erro também pula a rodada.
 Com `-Nome "<nome da automação>"`, pula também se a rodada anterior ainda estiver ativa. Use sempre: o Orca 1.4.327 sobrepõe
-rodadas (testado). Uma rodada presa deixa de contar após 6 horas; para liberar antes, `orca automations cancel-run`.
+rodadas (testado). Uma rodada deixa de contar após 6 horas, mesmo que ainda rode; para liberar antes, `orca automations cancel-run`.
 
 | Perfil | Quando | Agentes |
 |---|---|---|
@@ -50,7 +50,7 @@ rodadas (testado). Uma rodada presa deixa de contar após 6 horas; para liberar 
 | INTENSIVO | demais horários, inclusive à noite | até 4, com 3 GB de folga |
 
 A conta é 1 GB por agente (medido: até 0,8 GB nos de nuvem). O OpenCode chega a 1,9 GB: use `-Agentes 2` para ele. Ela vale para automações agendadas; o que você abre à mão, e o botão "Run now",
-não passam por ela. Um agente que já estava rodando às 9h também não é interrompido.
+não passam por ela. Duas automações no mesmo minuto medem a mesma RAM: use horários diferentes. Um agente que já estava rodando às 9h também não é interrompido.
 
 ```powershell
 orca automations create --name "relatorio" --trigger weekdays --time 19:00 --provider claude --workspace name:<projeto> `

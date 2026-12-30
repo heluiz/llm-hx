@@ -4,10 +4,11 @@
 # Mantenha este arquivo so com ASCII.
 param([switch] $Forcar)
 
-function Get-OrcaProcs {
-    @(Get-CimInstance Win32_Process -Filter "Name='Orca.exe'" -ErrorAction Stop | Where-Object {
-        $_.ExecutablePath -like "$env:LOCALAPPDATA\Orca\*" -or $_.ExecutablePath -like "$env:LOCALAPPDATA\Programs\Orca\*" })
+# Inclui os auxiliares (orca-sidecar, orca-runtime, orca-terminal-host). Sem caminho legivel conta como do Orca: na duvida, avisa.
+function Test-OrcaDaqui($Proc) {
+    -not $Proc.ExecutablePath -or $Proc.ExecutablePath -like "$env:LOCALAPPDATA\Orca\*" -or $Proc.ExecutablePath -like "$env:LOCALAPPDATA\Programs\Orca\*"
 }
+function Get-OrcaProcs { @(Get-CimInstance Win32_Process -Filter "Name LIKE 'orca%.exe'" -ErrorAction Stop | Where-Object { Test-OrcaDaqui $_ }) }
 function Get-OrcaResposta { (& "$env:LOCALAPPDATA\Programs\Orca\resources\bin\orca.exe" agent list --json) -join "`n" | ConvertFrom-Json }
 function Stop-OrcaProc([int]$Id) { & taskkill.exe /T /F /PID $Id 2>&1 | Out-Null }
 
@@ -17,8 +18,11 @@ function Invoke-OrcaEncerrar([bool]$Forcar, [int]$Tentativas = 10) {
     if (-not $procs) { Write-Host 'O Orca ja esta fechado.'; return 0 }
     if (-not $Forcar) {
         $resp = $null
-        try { $resp = Get-OrcaResposta } catch { }
-        if (-not $resp -or -not $resp.ok) { Write-Host 'O Orca nao respondeu quais agentes estao ativos. Abra o Orca e tente de novo, ou use -Forcar.'; return 1 }
+        for ($i = 0; $i -lt 3 -and -not $resp.ok; $i++) {   # o 'agent list' as vezes falha por um instante
+            if ($i) { Start-Sleep -Seconds 1 }
+            try { $resp = Get-OrcaResposta } catch { }
+        }
+        if (-not $resp.ok -or $null -eq $resp.result.agents) { Write-Host 'O Orca nao respondeu quais agentes estao ativos. Abra o Orca e tente de novo, ou use -Forcar.'; return 1 }
         $ativos = @($resp.result.agents | Where-Object { $_.state -ne 'done' })
         if ($ativos.Count) {
             Write-Host 'Nada foi encerrado. Agentes ainda ativos:'
