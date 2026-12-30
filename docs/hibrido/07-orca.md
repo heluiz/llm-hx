@@ -18,7 +18,7 @@ Decisão e motivos: [ADR-010](adr/ADR-010-orca.md).
 | Implementação e segunda opinião | `codex` |
 | Planejamento no Google | `antigravity`, `gemini-4-neon-high` ou `gemini-4-carbon-high` |
 | Testes e automação no Google | `antigravity`, `gemini-helium-medium` ou `gemini-4-hydrogen-medium` |
-| Dado que não pode ir para a nuvem | plataforma híbrida (isolada). O `opencode` local só tem o provedor local e a web negada, mas roda fora de sandbox |
+| Dado que não pode ir para a nuvem | direto no painel da plataforma híbrida, com o projeto em “Só no computador” (ou classificado como sensível) e o modelo local no Chat; nos outros modos ela usa a nuvem, e pedir pelo Claude ou Codex também. O `opencode` local só tem o provedor local e a web negada, mas roda fora de sandbox |
 
 Se um agente falhar ou ficar sem cota, repita a tarefa com o seguinte da mesma linha de trabalho. Não insista no mesmo.
 
