@@ -93,9 +93,10 @@ de abrir uma página.
  Para mudar: "modelosReserva" e "trocarModeloSeFaltarRam" no
  9 - Sistema\agente\config.json.
 
- O Qwen4 roda com limite de 8 GB de RAM: sem ele, chegava a 19 GB e
- deixava o PC sem memória. O resto do modelo é relido do SSD, por isso
- ele é mais lento.
+ O Qwen4 roda com limite de RAM: sem ele, chegava a 19 GB e deixava o
+ PC sem memória. O limite varia de 8 a 14 GB conforme a RAM livre e
+ fica em 8 GB com o NinjaTrader aberto. O resto do modelo é relido do
+ SSD: quanto menor o limite, mais lento.
 
  Os três últimos também baixam com o INSTALAR-ATUALIZAR. Antes
  disso, aparecem no fim do menu do 1-LIGAR-SERVIDOR, em "Ainda nao

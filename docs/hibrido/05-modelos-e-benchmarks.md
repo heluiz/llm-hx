@@ -212,9 +212,10 @@ registrado em cada execução foi o da coluna; sem nuvem e sem intervenção.
 | `g2-calculadora` | passou, 476,0 s | passou, 269,6 s |
 | `g3-biblioteca` | passou, 244,1 s | passou, 93,2 s |
 
-Nas tarefas pequenas, o APEX também passou em tudo, na versão anterior, em 32 a 48 s, 20 a 24 s e 42 a 64 s. As grandes não
-foram medidas com o APEX no cenário C. Em uso real (28/12/2026), a mediana foi de 50,8 tokens/s no APEX, 26 a 27 no Heretic
-e 14 a 17 no oficial. Faltam, para o oficial: RAM, VRAM e tempo até o primeiro token durante o cenário C.
+Nas tarefas pequenas, o APEX também passou em tudo, na versão anterior, em 32 a 48 s, 20 a 24 s e 42 a 64 s. As grandes só
+foram medidas com o APEX em 29/12/2026 (próxima seção). Em uso real (28/12/2026), a mediana foi de 50,8 tokens/s no APEX, 26 a 27 no Heretic
+e 14 a 17 no oficial. RAM e VRAM do oficial também
+estão na próxima seção; falta o tempo até o primeiro token durante o cenário C.
 
 ### Qwen4 oficial × APEX no cenário C, no Predator (29/12/2026)
 
