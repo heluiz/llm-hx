@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 29/12/2026 (autonomia confiável e aba Manutenção juntadas na `main`).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 30/12/2026 (Orca como central de agentes, `07-orca.md`).
 
 ## Fases
 
@@ -33,6 +33,8 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 | Atualização da instalação em uso | ✅ Windows e distro; tarefa real concluída com prova no modo com usuários separados |
 | Aba Manutenção (relatório do HX System Manager) | ✅ `ce32612`; ler, gerar e aviso com a ponte desligada conferidos no Chrome |
 | Atalhos `1-ABRIR-LLM-HX.bat` e `7-MANUTENCAO-DO-PC.bat` | ✅ testados no Windows em 29/12/2026 |
+| Limite de RAM do Qwen4 variável, de 8 a 14 GB | ✅ PR nº 20, 29/12/2026; medidas em `05-modelos-e-benchmarks.md` |
+| Orca como central de agentes (ADR-010) | ✅ PR nº 21, 30/12/2026; trava das automações sem teste em pregão real |
 | Qwen4 em tarefas reais, Claude e Codex reais, corrida longa | ⬜ não testados com estas mudanças |
 
 ## Critérios de aceitação
@@ -54,6 +56,9 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 
 ## Verificações automáticas (última rodada)
 
+- 30/12/2026, na branch `orca-ajustes`: `pytest` com 200 passando e 2 pulados, `agente-rota` 21/21, `falas` 8/8 e os demais testes de
+  `agente/testes` sem falhas. Rodar o `pytest` com um `HOME` vazio e sem `~/.opencode/bin`: num shell sem login, dois testes acham o
+  OpenCode instalado e falham por não encontrá-lo no `PATH`.
 - Antes do PR nº 15: `pytest` com 200 passando e 2 pulados (com um substituto temporário do `pytest-asyncio`) e
   `testes/hx-manutencao.ps1` sem falhas. Os demais testes de `agente/testes` passaram em 29/12/2026, já com a `main` atualizada. Os itens
   abaixo são de rodadas anteriores (a do `pytest`, de 16/12/2026).
@@ -201,9 +206,8 @@ carregado), mas o log mostrou duas falhas, agora corrigidas.
 
 ## Próximos passos (na sua máquina)
 
-1. Atualizar a pasta `LLM_HX` com a correção (o mesmo bloco de PowerShell da instalação) e reabrir
-   `5 - Plataforma Hibrida\1-ABRIR-LLM-HX` — ele atualiza a distro e reinicia a plataforma sozinho.
-2. Repetir o cenário C com o Qwen4-35B-A3B e o APEX no mesmo dia, com pelo menos 18 GB de RAM livres, para medir consumo e
-   comparar. O Qwen4 já passou nas 6 tarefas em 22/12/2026 (`05-modelos-e-benchmarks.md`, 5.3).
+1. Repetir a comparação do Qwen4 oficial com o APEX no cenário C usando o limite de RAM variável: a de 29/12/2026 usou 8 GB
+   fixos (`05-modelos-e-benchmarks.md`).
+2. Testar o Qwen4 em tarefas reais, o Claude e o Codex reais e a corrida longa com a autonomia confiável.
 3. Se algo falhar, o diagnóstico está em Configurações → Diagnóstico (`hx doctor`) e nos logs em
    `/var/lib/hx/logs`.
