@@ -56,6 +56,9 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 
 ## Verificações automáticas (última rodada)
 
+- 30/12/2026, na branch `orca-ajustes`: `pytest` com 200 passando e 2 pulados, `agente-rota` 21/21, `falas` 8/8 e os demais testes de
+  `agente/testes` sem falhas. Rodar o `pytest` com um `HOME` vazio e sem `~/.opencode/bin`: num shell sem login, dois testes acham o
+  OpenCode instalado e falham por não encontrá-lo no `PATH`.
 - Antes do PR nº 15: `pytest` com 200 passando e 2 pulados (com um substituto temporário do `pytest-asyncio`) e
   `testes/hx-manutencao.ps1` sem falhas. Os demais testes de `agente/testes` passaram em 29/12/2026, já com a `main` atualizada. Os itens
   abaixo são de rodadas anteriores (a do `pytest`, de 16/12/2026).

@@ -60,8 +60,12 @@ orca automations create --name "relatorio" --trigger weekdays --time 19:00 --pro
 ## Cuidados
 
 - **Antes do pregão, use `5 - Plataforma Hibrida\8-ENCERRAR-ORCA`.** Fechar a janela, e até o "Sair Completamente", deixa os chats
-  vivos em segundo plano (medido: 2,6 GB). O atalho recusa se houver agente trabalhando; as conversas voltam ao reabrir.
+  vivos em segundo plano (medido: 2,6 GB). O atalho recusa se houver agente trabalhando e avisa se algo não
+  fechou. As conversas voltam ao reabrir; terminal comum aberto no Orca se perde.
 - O Orca confia sozinho nas pastas que abre e carrega os hooks do projeto. Não abra nele repositório de terceiros sem ler antes.
 - O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python
   fora do perfil do usuário; o do Antigravity exige também leitura para `ALL APPLICATION PACKAGES` (AppContainer) na pasta.
-- Bots, celular e plugins de terceiros vêm desligados ou sem uso: cada um amplia quem pode mandar no computador.
+- Bots e plugins de terceiros ficam sem uso: cada um amplia quem pode mandar no computador.
+- Celular: parear faz o Orca escutar na rede (porta 6768), não só em `127.0.0.1`. O aparelho precisa do código, que não deve ir
+  para captura de tela nem mensagem. Em Wi-Fi público, bloqueie o Orca no firewall. Para revogar: Configurações → Celular → lixeira.
+- Para um agente aberto pelo Orca usar as ferramentas `hx_*`, ligue a plataforma e rode `2-CONECTAR-CLAUDE-CODE-E-CODEX`.
