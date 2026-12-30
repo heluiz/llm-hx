@@ -49,7 +49,7 @@ rodadas (testado). Uma rodada presa deixa de contar após 6 horas; para liberar 
 | EQUILIBRADO | NinjaTrader aberto | até 2, com 8 GB de folga |
 | INTENSIVO | demais horários, inclusive à noite | até 4, com 3 GB de folga |
 
-A conta é 1 GB por agente (medido: até 0,8 GB). Ela vale para automações agendadas; o que você abre à mão, e o botão "Run now",
+A conta é 1 GB por agente (medido: até 0,8 GB nos de nuvem). O OpenCode chega a 1,9 GB: use `-Agentes 2` para ele. Ela vale para automações agendadas; o que você abre à mão, e o botão "Run now",
 não passam por ela. Um agente que já estava rodando às 9h também não é interrompido.
 
 ```powershell
@@ -59,8 +59,8 @@ orca automations create --name "relatorio" --trigger weekdays --time 19:00 --pro
 
 ## Cuidados
 
-- Conversa terminada continua ocupando RAM até ser fechada. Feche as que não usa, principalmente antes do pregão:
-  `orca terminal close --worktree <seletor> --all`.
+- **Antes do pregão, use `5 - Plataforma Hibrida\8-ENCERRAR-ORCA`.** Fechar a janela, e até o "Sair Completamente", deixa os chats
+  vivos em segundo plano (medido: 2,6 GB). O atalho recusa se houver agente trabalhando; as conversas voltam ao reabrir.
 - O Orca confia sozinho nas pastas que abre e carrega os hooks do projeto. Não abra nele repositório de terceiros sem ler antes.
 - O Python da Microsoft Store não executa no sandbox do Codex e do Antigravity. Eles precisam de um Python
   fora do perfil do usuário; o do Antigravity exige também leitura para `ALL APPLICATION PACKAGES` (AppContainer) na pasta.
