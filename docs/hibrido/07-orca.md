@@ -68,4 +68,5 @@ orca automations create --name "relatorio" --trigger weekdays --time 19:00 --pro
 - Bots e plugins de terceiros ficam sem uso: cada um amplia quem pode mandar no computador.
 - Celular: parear faz o Orca escutar na rede (porta 6768), não só em `127.0.0.1`. O aparelho precisa do código, que não deve ir
   para captura de tela nem mensagem. Em Wi-Fi público, bloqueie o Orca no firewall. Para revogar: Configurações → Celular → lixeira.
-- Para um agente aberto pelo Orca usar as ferramentas `hx_*`, ligue a plataforma e rode `2-CONECTAR-CLAUDE-CODE-E-CODEX`.
+- Para um agente aberto pelo Orca usar as ferramentas `hx_*`, ligue a plataforma e rode `2-CONECTAR-CLAUDE-CODE-E-CODEX` uma vez (testado: o Claude
+  delegou ao APEX e recebeu a prova dos testes). O modelo, a distro e o Orca juntos deixam de 2 a 5 GB livres: um agente por vez.
