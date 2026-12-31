@@ -210,8 +210,5 @@ As peças:
  Tarefa "precisa de você"       ela já tentou de novo sozinha: leia o
      motivo no cartão e use "repetir" com uma orientação.
 
- Orca (docs\hibrido\07-orca.md): antes do pregão, use o
-     8-ENCERRAR-ORCA para devolver a memória. As conversas voltam.
-
  Documentação completa (arquitetura, segurança, decisões, testes):
  pasta docs\hibrido do repositório.
