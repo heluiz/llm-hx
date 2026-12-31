@@ -15,8 +15,7 @@ plataforma, então dá para trocar de orquestrador sem perder contexto.
 | [04-seguranca.md](04-seguranca.md) | Modelo de ameaças, separação de privilégios, controles e os testes executados |
 | [05-modelos-e-benchmarks.md](05-modelos-e-benchmarks.md) | Modelos para 8 GB de VRAM, metodologia dos cenários A–D e resultados |
 | [06-operacao.md](06-operacao.md) | Instalação, uso diário, onde ficam as coisas, problemas comuns |
-| [07-orca.md](07-orca.md) | Orca: central de agentes, escolha do agente, trava de recursos |
-| [adr/](adr/) | Decisões de arquitetura (ADR-001 a ADR-010) |
+| [adr/](adr/) | Decisões de arquitetura (ADR-001 a ADR-009) |
 | [PROGRESSO.md](PROGRESSO.md) | Registro persistente do andamento: o que está pronto, testado e pendente |
 
 **Código:** `LLM_HX/9 - Sistema (nao mexer)/agente/wsl/hx` (Python 3.12, ~7 mil linhas, testes em `tests/`).

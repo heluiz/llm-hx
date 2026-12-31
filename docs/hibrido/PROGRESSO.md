@@ -1,6 +1,6 @@
 # Registro de progresso — plataforma híbrida LLM-HX
 
-Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 30/12/2026 (Orca como central de agentes, `07-orca.md`).
+Desenvolvida na branch `hibrido-orquestracao` e juntada na `main` em 06/12/2026, depois da validação no Predator. Última atualização: 31/12/2026 (Orca retirado).
 
 ## Fases
 
@@ -34,7 +34,7 @@ foi atualizada em 26/12/2026, às 16h44, pelo `ATUALIZAR-INSTALACAO.ps1` da past
 | Aba Manutenção (relatório do HX System Manager) | ✅ `ce32612`; ler, gerar e aviso com a ponte desligada conferidos no Chrome |
 | Atalhos `1-ABRIR-LLM-HX.bat` e `7-MANUTENCAO-DO-PC.bat` | ✅ testados no Windows em 29/12/2026 |
 | Limite de RAM do Qwen4 variável, de 8 a 14 GB | ✅ PR nº 20, 29/12/2026; medidas em `05-modelos-e-benchmarks.md` |
-| Orca como central de agentes (ADR-010) | ✅ PR nº 21, 30/12/2026; trava das automações sem teste em pregão real |
+| Orca como central de agentes | ❌ PR nº 21, 30/12/2026; retirado em 31/12/2026: repetia o que o kit já faz e gastava mais RAM |
 | Qwen4 em tarefas reais, Claude e Codex reais, corrida longa | ⬜ não testados com estas mudanças |
 
 ## Critérios de aceitação
